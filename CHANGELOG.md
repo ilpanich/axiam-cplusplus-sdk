@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-05
+
+### Changed
+
+- Maintenance release — no notable changes since v1.4.1.
+
 ## [1.4.1] - 2026-12-05
 
 ### Changed
