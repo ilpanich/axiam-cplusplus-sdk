@@ -6,6 +6,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
 ### Added
 
 - **Contract 1.71 (CONTRACT.md §34.15): ECDSA P-384 and P-521 keys.** `CONTRACT.md`, `openapi.json`
@@ -20,11 +22,15 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   real P-384 and P-521 mTLS handshake. The generator now keeps a Markdown table in a spec
   description on separate lines instead of reflowing it into prose.
 
+- Contract 1.71 ECDSA P-384 / P-521 tests, posture and ABI 7 (§34.15)
+
 ### Changed
 
 - **`AXIAM_SOVERSION` is now 7 (`libaxiam_cpp.so.7`).** The two new `KeyAlgorithm` enumerators sit
   ahead of `KeyAlgorithm::Unknown`, which renumbers it; a binary built against an earlier header
   must be rebuilt. The package version is unchanged.
+
+- re-vendor contract 1.71 and regenerate KeyAlgorithm (§34.15 a-c)
 
 ## [1.4.2] - 2026-12-05
 
