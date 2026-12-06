@@ -1132,7 +1132,7 @@ supported answer, and "declines on transport X, because …" is.
 | go | _pending_ | _pending_ | _pending_ |
 | swift | _pending_ | _pending_ | _pending_ |
 | c | _pending_ | _pending_ | _pending_ |
-| cplusplus | _pending_ | _pending_ | _pending_ |
+| cplusplus | REST: libcurl + OpenSSL (`CURLOPT_SSL_EC_CURVES` per easy handle, `*X25519MLKEM768:*X25519:P-256:P-384`) / gRPC: declines, because the SDK ships no gRPC transport / AMQP: declines, because the SDK ships no AMQP transport | REST: libcurl ≥ 7.73.0 whose active TLS backend is OpenSSL ≥ 3.5 and is the OpenSSL the SDK links; negotiated group via `Client::negotiated_key_exchange_group()` (OpenSSL 3.0+ backends) | no group list is set, OpenSSL's classical defaults apply (X25519 first), `post_quantum_kex_available().rest` is `false`, nothing fails; also `false` for a caller-supplied `Builder::transport()` |
 
 ---
 

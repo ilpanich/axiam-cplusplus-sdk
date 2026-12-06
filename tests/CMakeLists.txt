@@ -57,6 +57,9 @@ add_executable(axiam_cpp_tests
   # CONTRACT.md §34.15 (contract 1.71): KeyAlgorithm's EcdsaP384 / EcdsaP521 decoded as an open
   # enum and sent as given, and a real P-384 / P-521 mTLS handshake both ways.
   test_contract_171.cpp
+  # CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange -- the capability query, and a
+  # real handshake against a hybrid-only and an X25519-only local TLS 1.3 server.
+  test_contract_170.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.
   test_acting_tenant.cpp

@@ -44,6 +44,22 @@ public:
     /// so the cookie engine and TLS material are shared for the client's lifetime.
     static Transport make_transport(TlsConfig cfg);
 
+    /// CONTRACT.md §6.2 rule 4 (contract 1.70): whether a CurlTransport offers
+    /// `X25519MLKEM768` -- first, with X25519, P-256 and P-384 behind it -- in this
+    /// process. True only when the libcurl loaded at run time uses OpenSSL 3.5 or
+    /// later as its TLS backend, that OpenSSL is the one this library links, and
+    /// that OpenSSL accepts the group (a FIPS-only provider, say, may not). Any
+    /// other backend or version is left on its own defaults and reported `false`.
+    /// Computed once from the loaded libraries; no network I/O.
+    static bool offers_post_quantum_kex();
+
+    /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
+    /// handshake on this transport negotiated, as its `NamedGroup` name
+    /// (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, ...). Empty before the
+    /// first completed exchange, or where the stack cannot report it (a TLS
+    /// backend other than OpenSSL 3.0+). For diagnostics; not a secret.
+    std::string negotiated_key_exchange_group() const;
+
 private:
     struct Impl;
     struct HandleLease;
@@ -67,5 +83,11 @@ private:
 
 /// Process-wide libcurl init/cleanup guard (idempotent).
 void ensure_curl_global_init();
+
+/// CONTRACT.md §6.2 rule 4 (contract 1.70), for the bundled libcurl transport:
+/// what a Client built WITHOUT `Builder::transport()` reports. A client given its
+/// own transport is answered by `Client::post_quantum_kex_available()`, which
+/// reports `false` for it (the SDK cannot know what a caller's transport offers).
+PostQuantumKexAvailability post_quantum_kex_available();
 
 }  // namespace axiam

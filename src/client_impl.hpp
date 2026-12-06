@@ -57,8 +57,16 @@ inline std::function<void()>& oidc_refresh_published_hook() {
 
 using json = nlohmann::json;
 
+class CurlTransport;
+
 struct Client::Impl {
     Transport transport;
+    // CONTRACT.md §6.2 (contract 1.70): the bundled libcurl transport behind
+    // `transport`, when the client built it (empty when the caller injected one).
+    // Weak, so close() dropping `transport` still releases the handle pool; the
+    // capability query and the negotiated-group diagnostic read through it.
+    std::weak_ptr<CurlTransport> curl;
+    bool bundled_transport = false;
     std::string base_url;
     std::string tenant_header;  // value for X-Tenant-ID (slug or id)
 

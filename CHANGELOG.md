@@ -6,6 +6,20 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Added
+
+- **Contract 1.70 (CONTRACT.md §6.2): post-quantum key exchange.** The bundled libcurl transport offers
+  `X25519MLKEM768` as its first key-exchange group (key shares for it and X25519; X25519, P-256 and P-384
+  still offered) when the loaded libcurl runs on OpenSSL 3.5 or later -- set per easy handle through
+  `CURLOPT_SSL_EC_CURVES`, never through global OpenSSL state, and never required. Below that floor the
+  stack's classical defaults apply and nothing fails. New capability query `axiam::post_quantum_kex_available()`
+  / `Client::post_quantum_kex_available()` (`PostQuantumKexAvailability{ rest }`; `false` for a caller-supplied
+  transport), `CurlTransport::offers_post_quantum_kex()`, and the rule 5 diagnostic
+  `Client::negotiated_key_exchange_group()` / `CurlTransport::negotiated_key_exchange_group()`. New
+  `tests/test_contract_170.cpp` (hybrid-only, X25519-only and no-global-state tests against local TLS 1.3
+  servers); CI installs Go so the hybrid-only server also runs on the OpenSSL 3.0 legs. No public type
+  changes size or layout, so the ABI version is unchanged.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
