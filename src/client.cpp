@@ -299,7 +299,14 @@ Client Client::Builder::build() {
         tls.connect_timeout_ms = static_cast<long>(connect_timeout_.count());
         tls.request_timeout_ms = static_cast<long>(request_timeout_.count());
         tls.max_concurrent_requests = max_concurrent_requests_;
-        impl->transport = CurlTransport::make_transport(std::move(tls));
+        // make_transport()'s shape, kept open here so the client holds a weak
+        // reference for the §6.2 diagnostics (see Client::Impl::curl).
+        auto curl = std::make_shared<CurlTransport>(std::move(tls));
+        impl->curl = curl;
+        impl->bundled_transport = true;
+        impl->transport = [curl](const HttpRequest& req) -> HttpResponse {
+            return curl->perform(req);
+        };
     }
     // §6.1 is all-or-nothing: with_client_cert refuses a half-configured pair,
     // so either half implies both. Recorded independently of the transport so a
@@ -1187,6 +1194,22 @@ bool Client::has_session() const {
 JwksVerifier& Client::jwks() { return *p_->jwks_verifier; }
 
 const std::string& Client::tenant_header() const { return p_->tenant_header; }
+
+PostQuantumKexAvailability Client::post_quantum_kex_available() const {
+    PostQuantumKexAvailability out;
+    // §6.2 rule 3/4: a transport the caller supplied is the caller's; the SDK did not
+    // configure it and cannot tell what it offers, so it does not claim it does.
+    out.rest = p_->bundled_transport && CurlTransport::offers_post_quantum_kex();
+    return out;
+}
+
+std::optional<std::string> Client::negotiated_key_exchange_group() const {
+    if (auto curl = p_->curl.lock()) {
+        std::string group = curl->negotiated_key_exchange_group();
+        if (!group.empty()) return group;
+    }
+    return std::nullopt;
+}
 
 // ---------------------------------------------------------------------------
 // §20 UMA 2.0 — Protection API and ticket grant

@@ -60,6 +60,14 @@ absent claim distinct from `[]` (`roles_claim_present`), and `require_scope` rea
 refused as `unknown_kid`, so a token from a server older than 1.69 (which signed it with none) is refused; §10.1 rules 10 and 11 stay off
 the logout-token and ID-token paths.
 
+Contract 1.70 (§6.2, post-quantum key exchange) is implemented for the one TLS transport this SDK ships,
+REST: the bundled libcurl transport offers the hybrid group `X25519MLKEM768` **first** (X25519, P-256 and P-384
+behind it) wherever the loaded libcurl runs on OpenSSL 3.5 or later, never requires it, touches no process-global
+TLS state, and reports what it does through `axiam::post_quantum_kex_available()` /
+`Client::post_quantum_kex_available()` (`{ rest }`) and `Client::negotiated_key_exchange_group()`. There is no
+gRPC or AMQP transport to configure. Floors and behaviour below them: see
+[Post-quantum key exchange](#post-quantum-key-exchange-contract-170-§62).
+
 Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) the re-vendored spec gives the generated
 `KeyAlgorithm` `EcdsaP384` and `EcdsaP521`; (b) `key_algorithm` on `CaCertificate`, `GeneratedCaCertificate`, `Certificate`,
 `GeneratedCertificate` and every list of them decodes as an open enum, an unrecognised value reading as
@@ -685,6 +693,65 @@ an AXIAM listener presenting a P-384 or P-521 leaf under a P-384 or P-521 CA tru
 runs a real loopback TLS 1.3 handshake for each curve, client and server side together. This
 holds for the libcurl + OpenSSL build the SDK requires; a libcurl built on another TLS backend is
 outside what is tested here. Nothing here touches process-global TLS state.
+
+### Post-quantum key exchange (contract 1.70, §6.2)
+
+AXIAM's listeners (REST and gRPC, device mTLS included) accept the hybrid group `X25519MLKEM768`
+(ML-KEM-768 + X25519), but rustls picks the first group **in the client's order**, so a connection is
+post-quantum only if the client asks. This SDK's REST transport asks, per connection:
+
+| Transport | TLS stack | Offers `X25519MLKEM768` (first) from | Below that floor |
+|---|---|---|---|
+| REST | libcurl + OpenSSL | libcurl ≥ 7.73.0 whose active TLS backend is **OpenSSL ≥ 3.5**, the same OpenSSL this library links (e.g. Debian 13, Ubuntu 26.04) | classical key exchange (OpenSSL's own defaults: X25519 first), `rest == false`, nothing fails |
+| gRPC, AMQP | — | not shipped by this SDK | — |
+
+* **How.** The transport hands libcurl `CURLOPT_SSL_EC_CURVES = "*X25519MLKEM768:*X25519:P-256:P-384"`
+  on each easy handle it owns, which libcurl's OpenSSL backend applies to the `SSL_CTX` it builds for
+  that connection: the hybrid group first, a key share for it **and** for X25519 (so a classical-only
+  server answers without a `HelloRetryRequest`), P-256 and P-384 still offered. OpenSSL 3.5's built-in
+  default happens to put the hybrid group first too, but a system `openssl.cnf` can change that default;
+  setting the list explicitly is what makes it the first preference whatever the host's configuration.
+* **Below the floor** -- OpenSSL 3.0 to 3.4 (Ubuntu 24.04 ships 3.0.13), a libcurl on another backend
+  (GnuTLS, wolfSSL, mbedTLS, Schannel, Secure Transport, BoringSSL, AWS-LC, LibreSSL), a libcurl whose
+  OpenSSL is not the one this library links, an OpenSSL whose providers do not accept the group (a
+  FIPS-only configuration, say), or a build compiled against libcurl < 7.73.0 / OpenSSL < 3.5 headers --
+  the SDK sets **no** group list (naming a group the library does not know would fail the connection),
+  the stack's classical defaults apply, `post_quantum_kex_available().rest` is `false`, and nothing fails.
+* **Never required.** A server without the hybrid group is answered over X25519 or a NIST curve. There
+  is no "require post-quantum" switch.
+* **Nothing global.** No `OPENSSL_CONF`, no global OpenSSL configuration, no `curl_global_sslset`: only
+  the handles the transport creates are configured. `tests/test_contract_170.cpp` asserts a fresh default
+  `SSL_CTX` offers the same groups, and `OPENSSL_CONF` is unchanged, after a client has completed a handshake.
+* **Honest about your transport.** `axiam::post_quantum_kex_available()` reports the bundled transport.
+  `Client::post_quantum_kex_available()` reports the client's own: `rest` is `false` for a client built
+  with `Builder::transport(...)`, because that transport is yours -- the SDK neither configures nor
+  inspects it. Both answers are computed from the libraries actually loaded (libcurl's
+  `curl_version_info()`, `OpenSSL_version()`, a probe on a throwaway `SSL_CTX`), never hard-coded, and
+  do no network I/O.
+* **Negotiated group (§6.2 rule 5).** `Client::negotiated_key_exchange_group()` returns the group the
+  most recent handshake negotiated, by `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`),
+  read from libcurl's `CURLINFO_TLS_SSL_PTR` during the exchange. It is `std::nullopt` before the first
+  completed request, after `close()`, for a caller-supplied transport, and where the stack cannot report
+  it: any libcurl backend other than OpenSSL 3.0+ (the same library this one links).
+
+```cpp
+auto client = axiam::Client::builder()
+    .base_url("https://axiam.example.com")
+    .tenant_slug("acme")
+    .build();
+if (!client.post_quantum_kex_available().rest) {
+    // OpenSSL < 3.5 (or another libcurl backend): classical key exchange, still strict TLS.
+}
+client.uma_discover();  // any request
+auto group = client.negotiated_key_exchange_group();  // e.g. "X25519MLKEM768"
+```
+
+`tests/test_contract_170.cpp` runs §6.2's three required tests against local TLS 1.3 servers trusted
+through `with_custom_ca`: a hybrid-only server (in-process OpenSSL where the linked OpenSSL has ML-KEM,
+otherwise a small Go ≥ 1.24 program built at test time; the handshake must succeed and read
+`X25519MLKEM768` where `rest` is true, and must **fail** where it is false), an X25519-only server
+(succeeds everywhere, reads `x25519`), and the no-global-state check. If neither a 3.5+ OpenSSL nor Go
+is available, only the hybrid-server half is skipped, with a message.
 
 ### RFC 8705 §5 `mtls_endpoint_aliases` (contract 1.40, CONTRACT.md §21.3 rule 2)
 

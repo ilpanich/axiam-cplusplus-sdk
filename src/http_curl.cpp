@@ -1,10 +1,14 @@
 #include "axiam/http_curl.hpp"
 
 #include <curl/curl.h>
+#include <openssl/crypto.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 
 #include <condition_variable>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace axiam {
@@ -22,8 +26,94 @@ size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     return size * nmemb;
 }
 
+// ---- CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange. ----
+//
+// The group list this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
+// OpenSSL backend passes to SSL_CTX_set1_groups_list on the SSL_CTX it creates for
+// each connection -- never a process-wide setting, rule 3). The hybrid group is the
+// client's FIRST preference (rule 1; AXIAM's rustls listener picks the first group in
+// the CLIENT's order that it supports), X25519 is the fallback and P-256 / P-384 stay
+// offered for peers that support nothing else. The `*` prefix asks OpenSSL 3.5 for a
+// key share on both X25519MLKEM768 and X25519 in the ClientHello, so a classical-only
+// server answers without a HelloRetryRequest.
+//
+// Set ONLY when offers_post_quantum_kex() is true: OpenSSL older than 3.5 does not
+// know the hybrid group, and a list naming a group the library does not know fails
+// the connection, so below the floor the handshake keeps the library's own classical
+// defaults instead (rule 6: nothing fails, the query reports false).
+constexpr const char* kPostQuantumGroups = "*X25519MLKEM768:*X25519:P-256:P-384";
+
+/// The OpenSSL version libcurl reports it was loaded with (`OpenSSL/3.5.10`) as
+/// "3.5.10", or "" when libcurl's active TLS backend is not OpenSSL (GnuTLS,
+/// wolfSSL, BoringSSL, AWS-LC, LibreSSL, Schannel, ...). A libcurl built with
+/// several backends lists the inactive ones in parentheses; only the active one
+/// (the first, unbracketed) counts.
+std::string curl_openssl_version() {
+    const curl_version_info_data* v = curl_version_info(CURLVERSION_NOW);
+    if (v == nullptr || v->ssl_version == nullptr) return {};
+    const std::string s = v->ssl_version;
+    static const std::string prefix = "OpenSSL/";
+    if (s.compare(0, prefix.size(), prefix) != 0) return {};
+    const std::size_t end = s.find_first_of(" (", prefix.size());
+    return s.substr(prefix.size(), end == std::string::npos ? std::string::npos
+                                                             : end - prefix.size());
+}
+
+/// Whether the OpenSSL libcurl runs on is the very library this one links: same
+/// version string, so the SSL* libcurl exposes (rule 5) can be read with this
+/// library's OpenSSL functions, and a probe of this library's OpenSSL (rule 4)
+/// answers for libcurl's connections too.
+bool curl_uses_linked_openssl() {
+    static const bool same = [] {
+        const std::string curl_side = curl_openssl_version();
+        if (curl_side.empty()) return false;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+        const char* linked = OpenSSL_version(OPENSSL_VERSION_STRING);  // "3.5.10"
+        return linked != nullptr && curl_side == linked;
+#else
+        return false;
+#endif
+    }();
+    return same;
+}
+
+/// The group the handshake of `h`'s live connection negotiated, or "" where the
+/// stack cannot say. Read from inside a callback of the transfer, while libcurl
+/// still holds the connection: CURLINFO_TLS_SSL_PTR is only valid then.
+std::string read_negotiated_group(CURL* h) {
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L && LIBCURL_VERSION_NUM >= 0x073000  // 7.48.0
+    if (!curl_uses_linked_openssl()) return {};
+    struct curl_tlssessioninfo* info = nullptr;
+    if (curl_easy_getinfo(h, CURLINFO_TLS_SSL_PTR, &info) != CURLE_OK || info == nullptr ||
+        info->backend != CURLSSLBACKEND_OPENSSL || info->internals == nullptr) {
+        return {};
+    }
+    SSL* ssl = static_cast<SSL*>(info->internals);
+    const int group = SSL_get_negotiated_group(ssl);
+    if (group == 0) return {};
+    const char* name = SSL_group_to_name(ssl, group);
+    return name != nullptr ? std::string(name) : std::string();
+#else
+    (void)h;
+    return {};
+#endif
+}
+
+/// What the header callback writes to: the response, plus the negotiated group, read
+/// while the connection is live. Re-read on every header line and the last non-empty
+/// answer kept, so the headers of a proxy's CONNECT reply (before the origin handshake)
+/// cannot leave it empty or pointing at the proxy's session.
+struct HeaderSink {
+    HttpResponse* resp = nullptr;
+    CURL* handle = nullptr;
+    std::string group;
+};
+
 size_t header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
-    auto* resp = static_cast<HttpResponse*>(userdata);
+    auto* sink = static_cast<HeaderSink*>(userdata);
+    std::string group = read_negotiated_group(sink->handle);
+    if (!group.empty()) sink->group = std::move(group);
+    HttpResponse* resp = sink->resp;
     const size_t len = size * nitems;
     std::string line(buffer, len);
     // Strip trailing CRLF.
@@ -164,6 +254,10 @@ struct CurlTransport::Impl {
     // holds n pooled handles and n cookie-less ones at most -- never an unbounded number of
     // connections -- and a burst of /oauth2/* calls waits for a handle exactly as any other
     // request does. Two pools, not one shared count, so neither can starve the other.
+    // §6.2 rule 5: the group the most recent completed exchange negotiated.
+    mutable std::mutex group_mtx;
+    std::string last_group;
+
     std::mutex plain_mtx;
     std::condition_variable plain_cv;
     std::vector<CURL*> plain_idle;
@@ -522,12 +616,26 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     // Response capture.
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, write_body_cb);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &resp.body);
+    HeaderSink sink;
+    sink.resp = &resp;
+    sink.handle = h;
     curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, header_cb);
-    curl_easy_setopt(h, CURLOPT_HEADERDATA, &resp);
+    curl_easy_setopt(h, CURLOPT_HEADERDATA, &sink);
 
     // ---- §6 strict TLS: ALWAYS verify peer + host. Never disabled. ----
     curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 2L);
+
+    // §6.2 (contract 1.70): offer X25519MLKEM768 first where the loaded stack can
+    // (see kPostQuantumGroups). A per-handle option, applied to the SSL_CTX libcurl
+    // builds for this connection only -- no OPENSSL_CONF, no global OpenSSL state
+    // (rule 3). Never a requirement (rule 2): a server without the hybrid group is
+    // answered over X25519 or a NIST curve.
+#if LIBCURL_VERSION_NUM >= 0x074900  // 7.73.0: CURLOPT_SSL_EC_CURVES
+    if (offers_post_quantum_kex()) {
+        curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES, kPostQuantumGroups);
+    }
+#endif
 
     // Optional custom CA added to the trust chain (in-memory blob; §6).
     if (impl_->cfg.has_custom_ca()) {
@@ -605,6 +713,13 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     }
 #endif
     window.leave();
+
+    // `sink` dies with this frame; detach it so the pooled handle keeps no pointer to it.
+    curl_easy_setopt(h, CURLOPT_HEADERDATA, nullptr);
+    if (!sink.group.empty()) {
+        std::lock_guard<std::mutex> lock(impl_->group_mtx);
+        impl_->last_group = sink.group;
+    }
 
     if (rc == CURLE_OK) {
         long status = 0;
@@ -707,6 +822,49 @@ HttpResponse CurlTransport::perform_isolated(const HttpRequest& req) {
         merge_into_shared_jar(req.url, resp.set_cookies);
     }
     return resp;
+}
+
+bool CurlTransport::offers_post_quantum_kex() {
+    static const bool offered = [] {
+#if LIBCURL_VERSION_NUM >= 0x074900 && OPENSSL_VERSION_NUMBER >= 0x30500000L
+        // The RUNTIME libraries, not the headers: libcurl must have CURLOPT_SSL_EC_CURVES
+        // and run on OpenSSL, and that OpenSSL must be the one linked here, 3.5 or later
+        // (the first release with ML-KEM in its default provider).
+        ensure_curl_global_init();
+        const curl_version_info_data* v = curl_version_info(CURLVERSION_NOW);
+        if (v == nullptr || v->version_num < 0x074900) return false;
+        if (!curl_uses_linked_openssl()) return false;
+        if (OpenSSL_version_num() < 0x30500000L) return false;
+        // And that this OpenSSL, as configured, accepts the group on a client context:
+        // a FIPS-only provider set, say, may not offer ML-KEM. The probe touches a
+        // context of its own, freed at once -- nothing global.
+        SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
+        if (ctx == nullptr) {
+            ERR_clear_error();
+            return false;
+        }
+        const bool ok = SSL_CTX_set1_groups_list(ctx, kPostQuantumGroups) == 1;
+        SSL_CTX_free(ctx);
+        ERR_clear_error();
+        return ok;
+#else
+        // Built against headers older than libcurl 7.73.0 or OpenSSL 3.5: the option or
+        // the group is not available to this build, whatever is loaded at run time.
+        return false;
+#endif
+    }();
+    return offered;
+}
+
+std::string CurlTransport::negotiated_key_exchange_group() const {
+    std::lock_guard<std::mutex> lock(impl_->group_mtx);
+    return impl_->last_group;
+}
+
+PostQuantumKexAvailability post_quantum_kex_available() {
+    PostQuantumKexAvailability out;
+    out.rest = CurlTransport::offers_post_quantum_kex();
+    return out;
 }
 
 Transport CurlTransport::make_transport(TlsConfig cfg) {
