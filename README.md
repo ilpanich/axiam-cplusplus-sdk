@@ -60,6 +60,15 @@ absent claim distinct from `[]` (`roles_claim_present`), and `require_scope` rea
 refused as `unknown_kid`, so a token from a server older than 1.69 (which signed it with none) is refused; §10.1 rules 10 and 11 stay off
 the logout-token and ID-token paths.
 
+Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) the re-vendored spec gives the generated
+`KeyAlgorithm` `EcdsaP384` and `EcdsaP521`; (b) `key_algorithm` on `CaCertificate`, `GeneratedCaCertificate`, `Certificate`,
+`GeneratedCertificate` and every list of them decodes as an open enum, an unrecognised value reading as
+`KeyAlgorithm::Unknown` (whose text is not kept, exactly like `CertificateType`, §27.13 rule 2) rather than failing the response;
+(c) request builders take both new values, and a decoded `Unknown` is refused locally with `std::invalid_argument` before any
+request (§34.4 R-22); (d) and (e) hold over the libcurl + OpenSSL transport, see [TLS & mTLS](#tls--mtls-§6--§61). The two
+enumerators sit ahead of `Unknown`, which renumbers it, so the ABI is 7 (`libaxiam_cpp.so.7`). For a `Server` certificate a
+browser will validate, issue `EcdsaP384` (or `Rsa4096`): browsers refuse an Ed25519 certificate and a P-521 TLS leaf.
+
 Contract 1.64 (§34.8) is the **1.1.2** release and ports one rule: a `429 rate_limit_exceeded` on a
 device-code poll is waited out, not terminal (§14.2 rule 9) -- `device_login` waits `Retry-After` (a minimum,
 capped at the `expires_in` deadline), counts it as one interval, leaves the interval unchanged and polls again;
@@ -128,7 +137,7 @@ the AXIAM platform releases, also add members, and the ABI bump below covers the
 The shared library's `SOVERSION` is its ABI version and moves independently of that SemVer: a
 public type that grows (as `ApplyReport`, `PlannedChange`, `ManifestEntity` and `ConflictError`
 did in 1.1.0, `PageRequest` in 1.1.1, and `OAuthProtocolError` and `NetworkReplyProfile` in 1.1.2, and the generated management structs of contract 1.65, and `AuditLogEntry` and `JwtVerification` in 1.4.0) bumps it, so
-the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, and a binary built
+the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, and a binary built
 against an earlier ABI must be rebuilt rather than loaded against it.
 
 Sections are named individually rather than folded into ranges: widening a
@@ -666,6 +675,16 @@ no temporary files touch disk. The mTLS private key is held behind
 
 `with_custom_ca` / `with_client_cert` accept **PEM only**; a non-PEM value throws
 `std::invalid_argument` at construction.
+
+**ECDSA P-384 and P-521 (contract 1.71, §34.15 (d)/(e)).** The client identity may be a PEM PKCS#8
+ECDSA P-384 **or P-521** key (as well as RSA and Ed25519): libcurl hands it to OpenSSL, which signs
+with both curves, so a §6.1 device holding a P-384 or P-521 key under a P-384 or P-521 CA presents
+it with no extra configuration -- there is no curve this SDK must refuse at construction. Likewise
+an AXIAM listener presenting a P-384 or P-521 leaf under a P-384 or P-521 CA trusted through
+`with_custom_ca` verifies like any other chain; OpenSSL verifies both. `tests/test_contract_171.cpp`
+runs a real loopback TLS 1.3 handshake for each curve, client and server side together. This
+holds for the libcurl + OpenSSL build the SDK requires; a libcurl built on another TLS backend is
+outside what is tested here. Nothing here touches process-global TLS state.
 
 ### RFC 8705 §5 `mtls_endpoint_aliases` (contract 1.40, CONTRACT.md §21.3 rule 2)
 

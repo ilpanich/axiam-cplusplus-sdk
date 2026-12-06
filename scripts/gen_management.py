@@ -771,6 +771,13 @@ def doc(text: str, indent: str = "", width: int = 96) -> list[str]:
     for para in paragraphs or [""]:
         if not first:
             out.append(f"{indent}///")
+        rows = [r.strip() for r in para.strip().split("\n")]
+        if all(r.startswith("|") for r in rows):
+            # A Markdown table (e.g. `KeyAlgorithm`, contract 1.71): reflowing it into prose
+            # would run its rows together, so each row is kept on a line of its own.
+            out.extend(f"{indent}/// {escape(r)}".rstrip() for r in rows)
+            first = False
+            continue
         for line in wrap(escape(para), width - len(indent) - 4):
             out.append(f"{indent}/// {line}".rstrip())
         first = False
