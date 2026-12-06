@@ -54,6 +54,9 @@ add_executable(axiam_cpp_tests
   # the update_stream call-site text, an assigned null being "none", the server's own
   # expected_updated_at string, and the untyped request user_id.
   test_contract_162.cpp
+  # CONTRACT.md §34.15 (contract 1.71): KeyAlgorithm's EcdsaP384 / EcdsaP521 decoded as an open
+  # enum and sent as given, and a real P-384 / P-521 mTLS handshake both ways.
+  test_contract_171.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.
   test_acting_tenant.cpp
@@ -199,8 +202,8 @@ add_test(NAME axiam_cpp_tests COMMAND axiam_cpp_tests)
 set_tests_properties(axiam_cpp_tests PROPERTIES TIMEOUT 120)
 
 # C162-02, C165-03: the ABI version. A public type the caller holds grew in 1.1.0, in 1.1.1, in 1.1.2, with
-# contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), so the shared library
-# is libaxiam_cpp.so.6 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
+# contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), and contract 1.71
+# renumbered `KeyAlgorithm::Unknown`, so the shared library is libaxiam_cpp.so.7 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
 # shared ELF build has a SONAME to read.
 if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE)
   find_program(AXIAM_READELF readelf)

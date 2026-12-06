@@ -112,10 +112,12 @@ endif()
 # PageRequest (`site`), so it is 3; 1.3.1 grew OAuthProtocolError (`retry_after`, `http_status`) and
 # NetworkReplyProfile (the two `*_wire` members), so it is 4; contract 1.65 grew the generated management
 # structs (FederationConfigResponse and seven more), so it is 5; 1.4.2 / contract 1.67 grew AuditLogEntry (`organization_id`, mid-struct) and
-# JwtVerification (`detail`), so it is 6 while the package is still 1.x). The file is
+# JwtVerification (`detail`), so it was 6; contract 1.71 added KeyAlgorithm::EcdsaP384 and EcdsaP521
+# AHEAD of KeyAlgorithm::Unknown, which renumbers Unknown -- a binary built against the old header would
+# have its Unknown read as EcdsaP384 -- so it is 7 while the package is still 1.x). The file is
 # libaxiam_cpp.so.${PROJECT_VERSION} with SONAME
 # libaxiam_cpp.so.${AXIAM_SOVERSION}; tests/CMakeLists.txt (abi_soname) pins it.
-set(AXIAM_SOVERSION 6)
+set(AXIAM_SOVERSION 7)
 
 set_target_properties(axiam_cpp PROPERTIES
   VERSION ${PROJECT_VERSION}

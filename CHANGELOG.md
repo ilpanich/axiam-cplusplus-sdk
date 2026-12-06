@@ -6,6 +6,26 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Added
+
+- **Contract 1.71 (CONTRACT.md §34.15): ECDSA P-384 and P-521 keys.** `CONTRACT.md`, `openapi.json`
+  and `management-registry.json` are re-vendored and the §27 surface regenerated: `KeyAlgorithm`
+  gains `EcdsaP384` and `EcdsaP521`, accepted by every request builder that takes one
+  (`ca_certificates.generate`, the tenant signing CA / intermediate routes, `certificates.generate`)
+  and decoded on every `key_algorithm` read. Decoding stays open -- an unrecognised value is
+  `KeyAlgorithm::Unknown`, not a failed response -- and `Unknown` is still never sent (§34.4 R-22).
+  A §6.1 client identity may be a PEM PKCS#8 P-384 or P-521 key, and a P-384 / P-521 server chain
+  trusted through `with_custom_ca` verifies (OpenSSL handles both). `EcdsaP384` is the value for a
+  `Server` certificate a browser will validate. New `tests/test_contract_171.cpp`, including a
+  real P-384 and P-521 mTLS handshake. The generator now keeps a Markdown table in a spec
+  description on separate lines instead of reflowing it into prose.
+
+### Changed
+
+- **`AXIAM_SOVERSION` is now 7 (`libaxiam_cpp.so.7`).** The two new `KeyAlgorithm` enumerators sit
+  ahead of `KeyAlgorithm::Unknown`, which renumbers it; a binary built against an earlier header
+  must be rebuilt. The package version is unchanged.
+
 ## [1.4.2] - 2026-12-05
 
 ### Changed
