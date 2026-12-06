@@ -625,6 +625,8 @@ std::string to_wire(KeyAlgorithm value) {
     switch (value) {
         case KeyAlgorithm::Rsa4096: return "Rsa4096";
         case KeyAlgorithm::Ed25519: return "Ed25519";
+        case KeyAlgorithm::EcdsaP384: return "EcdsaP384";
+        case KeyAlgorithm::EcdsaP521: return "EcdsaP521";
         // The empty string, which no server value is. For display only: send_wire() below
         // refuses to put it on the wire.
         case KeyAlgorithm::Unknown: return "";
@@ -637,6 +639,8 @@ std::string to_wire(KeyAlgorithm value) {
 KeyAlgorithm key_algorithm_from_wire(const std::string& value) {
     if (value == "Rsa4096") return KeyAlgorithm::Rsa4096;
     if (value == "Ed25519") return KeyAlgorithm::Ed25519;
+    if (value == "EcdsaP384") return KeyAlgorithm::EcdsaP384;
+    if (value == "EcdsaP521") return KeyAlgorithm::EcdsaP521;
     // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
     // whole response the value arrived in, so one field of one record takes down the page it
     // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new

@@ -2967,6 +2967,10 @@ AXIAM_TEST("management enum KeyAlgorithm maps every value both ways") {
     AXIAM_CHECK(key_algorithm_from_wire("Rsa4096") == KeyAlgorithm::Rsa4096);
     AXIAM_CHECK(to_wire(KeyAlgorithm::Ed25519) == "Ed25519");
     AXIAM_CHECK(key_algorithm_from_wire("Ed25519") == KeyAlgorithm::Ed25519);
+    AXIAM_CHECK(to_wire(KeyAlgorithm::EcdsaP384) == "EcdsaP384");
+    AXIAM_CHECK(key_algorithm_from_wire("EcdsaP384") == KeyAlgorithm::EcdsaP384);
+    AXIAM_CHECK(to_wire(KeyAlgorithm::EcdsaP521) == "EcdsaP521");
+    AXIAM_CHECK(key_algorithm_from_wire("EcdsaP521") == KeyAlgorithm::EcdsaP521);
 
     // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
     // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
@@ -2975,6 +2979,8 @@ AXIAM_TEST("management enum KeyAlgorithm maps every value both ways") {
     AXIAM_CHECK(key_algorithm_from_wire("__not_a_key_algorithm__") == KeyAlgorithm::Unknown);
     AXIAM_CHECK(KeyAlgorithm::Unknown != KeyAlgorithm::Rsa4096);
     AXIAM_CHECK(KeyAlgorithm::Unknown != KeyAlgorithm::Ed25519);
+    AXIAM_CHECK(KeyAlgorithm::Unknown != KeyAlgorithm::EcdsaP384);
+    AXIAM_CHECK(KeyAlgorithm::Unknown != KeyAlgorithm::EcdsaP521);
     // The empty string, which no server value is -- for display only. Sending it is refused
     // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
     // body goes through throws.
