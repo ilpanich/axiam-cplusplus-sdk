@@ -6,6 +6,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-07
+
 ### Added
 
 - **Contract 1.70 (CONTRACT.md §6.2): post-quantum key exchange.** The bundled libcurl transport offers
@@ -19,6 +21,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `tests/test_contract_170.cpp` (hybrid-only, X25519-only and no-global-state tests against local TLS 1.3
   servers); CI installs Go so the hybrid-only server also runs on the OpenSSL 3.0 legs. No public type
   changes size or layout, so the ABI version is unchanged.
+
+- Offer X25519MLKEM768 first on the REST transport (contract 1.70 §6.2)
+
+### Changed
+
+- Bump softprops/action-gh-release
+
+- re-sync CONTRACT.md at contract version 1.71
+
+- re-sync CONTRACT.md with all eleven §6.2 posture rows
 
 ## [1.5.0] - 2026-12-06
 
