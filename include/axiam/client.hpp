@@ -1469,6 +1469,26 @@ public:
     /// Tenant identifier injected as X-Tenant-ID on every request (§5).
     const std::string& tenant_header() const;
 
+    /// CONTRACT.md §6.2 rule 4 (contract 1.70): whether this client's REST
+    /// transport -- the only TLS transport this SDK ships -- offers the hybrid
+    /// post-quantum group `X25519MLKEM768` (first, with X25519 as fallback).
+    ///
+    /// `rest` is true when the client built its own libcurl transport and the
+    /// loaded libcurl runs on OpenSSL 3.5 or later (see
+    /// `CurlTransport::offers_post_quantum_kex`). It is false for a client given
+    /// its own `Builder::transport()`: that transport is the caller's, the SDK did
+    /// not configure it and does not claim to know what it offers. Below the
+    /// floor the handshake uses classical key exchange and nothing fails. No I/O.
+    PostQuantumKexAvailability post_quantum_kex_available() const;
+
+    /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
+    /// handshake of this client's bundled transport negotiated, by its
+    /// `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, ...). `nullopt` before
+    /// the first completed request, after close(), for a caller-supplied
+    /// transport, or where libcurl's TLS backend cannot report it (anything but
+    /// OpenSSL 3.0+). Diagnostics only; not a secret.
+    std::optional<std::string> negotiated_key_exchange_group() const;
+
     /// Deterministic shutdown (CONTRACT.md §18).
     ///
     /// Releases the transport and its connection pool, and clears the cookie

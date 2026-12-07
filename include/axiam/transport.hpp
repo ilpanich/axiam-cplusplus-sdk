@@ -125,4 +125,17 @@ struct TlsConfig {
     bool has_custom_ca() const { return !custom_ca_pem.empty(); }
 };
 
+/// CONTRACT.md §6.2 rule 4 (contract 1.70): whether each TLS transport this SDK
+/// ships will offer the hybrid post-quantum group `X25519MLKEM768`, in this
+/// runtime, as configured. This SDK ships one TLS transport, REST, so there is
+/// one member; it has no gRPC or AMQP transport to report on.
+///
+/// Derived from the stack actually loaded (libcurl's TLS backend and its
+/// version) and from whether the caller injected its own transport, never
+/// hard-coded; computing it performs no network I/O. `false` means the
+/// handshake proceeds with classical key exchange, not that anything fails.
+struct PostQuantumKexAvailability {
+    bool rest = false;
+};
+
 }  // namespace axiam

@@ -81,6 +81,18 @@ jobs:
           $SUDO apt-get install -y cmake ninja-build libcurl4-openssl-dev libssl-dev ${{ matrix.pkgs }}
           ${{ matrix.cxx }} --version
 
+      # CONTRACT.md §6.2 (contract 1.70), required test 1: a server that accepts ONLY
+      # X25519MLKEM768. Where the linked OpenSSL is 3.5+ (the gcc:16 / trixie and 26.04 legs)
+      # tests/test_contract_170.cpp serves it in-process; where it is 3.0 (the 24.04 legs) the
+      # test builds a small Go >= 1.24 server instead, which is what proves the capability
+      # query's `false` honest there (the handshake must FAIL). Without Go that half would be
+      # skipped, so Go is installed on every leg. Test-time only; the SDK never needs it.
+      - name: Set up Go (test-time TLS server for §6.2)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.25"
+          cache: false
+
       - name: Configure
         env:
           CC: ${{ matrix.cc }}
