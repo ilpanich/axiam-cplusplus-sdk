@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-15
+
+### Changed
+
+- re-sync CONTRACT.md, openapi.json and the management registry
+
 ## [1.5.6] - 2026-12-10
 
 ### Changed
