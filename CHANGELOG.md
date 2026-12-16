@@ -61,6 +61,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   (for example `/usr/local/lib` while the SDK lives elsewhere) is no longer found;
   set `AXIAM_OPAQUE_LIBRARY` to its absolute path.
 
+## [1.6.0] - 2026-12-16
+
+### Changed
+
+- Maintenance release — no notable changes since v1.5.7.
+
 ## [1.5.7] - 2026-12-15
 
 ### Changed
