@@ -14,8 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Publishing force-pushes gh-pages, so it must only ever run for commits that
+  # are on main: a v* tag cut from a side branch, or a manual dispatch from any
+  # other ref, is refused.
+  verify-on-main:
+    name: Verify the ref is on main
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Assert the commit is an ancestor of origin/main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${REF}" != "refs/heads/main" ]; then
+            echo "::error::Manual docs publish must be dispatched from main, not ${REF_NAME} - refusing."
+            exit 1
+          fi
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
+            echo "::error::${REF_NAME} is not on origin/main - refusing to publish docs."
+            exit 1
+          fi
+          echo "OK: ${REF_NAME} is on origin/main."
+
   doxygen:
     name: build & publish Doxygen HTML to gh-pages
+    needs: verify-on-main
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
