@@ -46,7 +46,9 @@ namespace opaque {
 namespace {
 
 // The library's file name per platform. On ELF it is handed to dlopen bare:
-// glibc's search never includes the working directory. On Apple it is only
+// glibc's search does not include the working directory unless LD_LIBRARY_PATH has
+// an empty or relative element (refused in detail::library_path) or the host binary
+// carries a relative DT_RUNPATH (the deployer's). On Apple it is only
 // ever joined to an absolute directory — see detail::library_path().
 constexpr const char* kElfLibrary = "libaxiam_opaque_ffi.so";
 constexpr const char* kDarwinLibrary = "libaxiam_opaque_ffi.dylib";
@@ -283,7 +285,8 @@ Native* load_locked() {
     attempted_slot() = true;
 
     // SB-31 (N27): the one string dlopen is handed comes from library_path().
-    const auto path = detail::library_path(kHostOs, std::getenv(kLibraryPathEnv), detail::sdk_dir());
+    const auto path = detail::library_path(kHostOs, std::getenv(kLibraryPathEnv), detail::sdk_dir(),
+                                         std::getenv("LD_LIBRARY_PATH"));
     if (!path) return nullptr;
 
     auto loaded = DynamicNative::open(path->c_str());
@@ -306,8 +309,10 @@ Native& require_native() {
                         "`libaxiam_opaque_ffi` could not be loaded. Download the asset for "
                         "your platform, then set ") +
                 kLibraryPathEnv +
-                " to its absolute path (on Linux, the system library path also works; on "
-                "macOS the only default is the directory of the image that holds this SDK).",
+                " to its absolute path (on Linux, the system library path also works unless "
+                "LD_LIBRARY_PATH has an empty or relative element, which is refused: fix it "
+                "or set the variable; on macOS the only default is the directory of the image "
+                "that holds this SDK).",
             "opaque_library_missing");
     }
     return *lib;
@@ -340,8 +345,21 @@ void require_no_embedded_nul(const std::string& password) {
 
 namespace detail {
 
+bool ld_library_path_is_safe(const char* ld_library_path) {
+    if (ld_library_path == nullptr || ld_library_path[0] == '\0') return true;
+    const char* p = ld_library_path;
+    for (;;) {
+        // Empty (read as the working directory) or relative: refuse.
+        if (*p != '/') return false;
+        const char* colon = std::strchr(p, ':');
+        if (colon == nullptr) return true;
+        p = colon + 1;  // a trailing colon leaves an empty last element
+    }
+}
+
 std::optional<std::string> library_path(LoaderOs os, const char* override_path,
-                                        const std::string& sdk_dir) {
+                                        const std::string& sdk_dir,
+                                        const char* ld_library_path) {
     if (override_path != nullptr && override_path[0] != '\0') {
         // An operator's override is taken as given — but only as an absolute
         // path. A relative one resolves against the working directory, which
@@ -354,6 +372,10 @@ std::optional<std::string> library_path(LoaderOs os, const char* override_path,
         if (sdk_dir.empty() || sdk_dir[0] != '/') return std::nullopt;
         return sdk_dir + "/" + kDarwinLibrary;
     }
+    // The bare name goes through the loader's search, which reads the working
+    // directory when LD_LIBRARY_PATH names it (relative element) or omits it
+    // (empty element).
+    if (!ld_library_path_is_safe(ld_library_path)) return std::nullopt;
     return std::string(kElfLibrary);
 }
 
@@ -367,6 +389,8 @@ std::string sdk_dir() {
 
     Dl_info info{};
     if (::dladdr(addr, &info) == 0 || info.dli_fname == nullptr) return {};
+    // A relative name would be resolved by realpath against the working directory.
+    if (info.dli_fname[0] != '/') return {};
 
     char resolved[PATH_MAX];
     if (::realpath(info.dli_fname, resolved) == nullptr || resolved[0] != '/') return {};

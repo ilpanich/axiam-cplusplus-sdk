@@ -209,33 +209,49 @@ AXIAM_TEST("opaque: a relative override is refused, not resolved against the cwd
 }
 
 AXIAM_TEST("opaque: on macOS the default is an absolute path beside the SDK image") {
-    const auto path = library_path(LoaderOs::Darwin, nullptr, "/opt/axiam/lib");
+    const auto path = library_path(LoaderOs::Darwin, nullptr, "/opt/axiam/lib", nullptr);
     AXIAM_REQUIRE(path.has_value());
     AXIAM_CHECK(*path == "/opt/axiam/lib/libaxiam_opaque_ffi.dylib");
-    const auto empty_override = library_path(LoaderOs::Darwin, "", "/opt/axiam/lib");
+    const auto empty_override = library_path(LoaderOs::Darwin, "", "/opt/axiam/lib", nullptr);
     AXIAM_REQUIRE(empty_override.has_value());
     AXIAM_CHECK((*empty_override)[0] == '/');
 }
 
 AXIAM_TEST("opaque: on macOS without an absolute directory nothing is loaded, never a bare name") {
-    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "").has_value());
-    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "lib").has_value());
+    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "", nullptr).has_value());
+    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "lib", nullptr).has_value());
 }
 
 AXIAM_TEST("opaque: an override must be absolute on every platform") {
     for (LoaderOs os : {LoaderOs::Elf, LoaderOs::Darwin}) {
-        const auto ok = library_path(os, "/srv/libx.dylib", "/ignored");
+        const auto ok = library_path(os, "/srv/libx.dylib", "/ignored", nullptr);
         AXIAM_REQUIRE(ok.has_value());
         AXIAM_CHECK(*ok == "/srv/libx.dylib");
-        AXIAM_CHECK_FALSE(library_path(os, "libx.dylib", "/ignored").has_value());
-        AXIAM_CHECK_FALSE(library_path(os, "./libx.dylib", "").has_value());
+        AXIAM_CHECK_FALSE(library_path(os, "libx.dylib", "/ignored", nullptr).has_value());
+        AXIAM_CHECK_FALSE(library_path(os, "./libx.dylib", "", nullptr).has_value());
     }
 }
 
-AXIAM_TEST("opaque: ELF keeps the loader search, which never reads the cwd") {
-    const auto path = library_path(LoaderOs::Elf, nullptr, "");
-    AXIAM_REQUIRE(path.has_value());
-    AXIAM_CHECK(*path == "libaxiam_opaque_ffi.so");
+AXIAM_TEST("opaque: ELF keeps the bare name when LD_LIBRARY_PATH is unset or all absolute") {
+    for (const char* ok : {static_cast<const char*>(nullptr), "", "/usr/local/lib",
+                           "/usr/local/lib:/opt/axiam/lib", "/a:/b:/c"}) {
+        const auto path = library_path(LoaderOs::Elf, nullptr, "", ok);
+        AXIAM_REQUIRE(path.has_value());
+        AXIAM_CHECK(*path == "libaxiam_opaque_ffi.so");
+    }
+}
+
+// Review L1: an empty LD_LIBRARY_PATH element means "." and a relative one is
+// resolved against the working directory; the bare name would find a planted file.
+AXIAM_TEST("opaque: ELF refuses the bare name when LD_LIBRARY_PATH has an empty or relative element") {
+    for (const char* bad : {"/usr/local/lib:", ":/usr/local/lib", "/a::/b", "lib", "/a:rel/dir", ".",
+                            "/a:.", ":", "::"}) {
+        AXIAM_CHECK_FALSE(library_path(LoaderOs::Elf, nullptr, "", bad).has_value());
+    }
+    // An explicit absolute override never goes through the search.
+    const auto ov = library_path(LoaderOs::Elf, "/srv/lib.so", "", ":");
+    AXIAM_REQUIRE(ov.has_value());
+    AXIAM_CHECK(*ov == "/srv/lib.so");
 }
 
 AXIAM_TEST("opaque: the SDK directory is absolute and exists") {

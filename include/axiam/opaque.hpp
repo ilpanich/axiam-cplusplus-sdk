@@ -29,7 +29,8 @@
 /// `false`. Set `AXIAM_OPAQUE_LIBRARY` to its absolute path; without it, macOS
 /// looks only beside the image that holds this SDK (never a bare name, which
 /// dyld may resolve from the working directory), and Linux uses the dynamic
-/// loader's own search path.
+/// loader's own search path (refused when LD_LIBRARY_PATH has an empty or
+/// relative element, which the loader reads against the working directory).
 ///
 /// **The conditional support this replaces is gone.** The SRP client needed
 /// OpenSSL >= 3.2 for Argon2id, so a build against an older libcrypto could not

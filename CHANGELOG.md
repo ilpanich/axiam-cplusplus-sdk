@@ -14,11 +14,17 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   include the working directory — to pick the image that later receives the password.
   On macOS the only default is now `libaxiam_opaque_ffi.dylib` beside the image that
   holds this SDK, by absolute path; with neither that file nor the variable, OPAQUE
-  reports unavailable. Linux keeps the loader's search, which never reads the
-  working directory.
+  reports unavailable. Linux keeps the loader's search, which reads the working
+  directory only through an empty or relative `LD_LIBRARY_PATH` element (refused
+  below) or a relative `DT_RUNPATH`/`DT_RPATH` in the host binary (the deployer's).
 - **`AXIAM_OPAQUE_LIBRARY` must be an absolute path** on every platform. A relative
   value was resolved against the working directory; it is now refused and OPAQUE
   reports unavailable.
+- **Linux: an `LD_LIBRARY_PATH` with an empty or relative element is refused** when
+  `AXIAM_OPAQUE_LIBRARY` is unset (wave-7 review): the loader reads such an element as
+  the working directory, so the bare name could find a planted library. OPAQUE then
+  reports unavailable, naming both variables. The SDK-directory helper also refuses a
+  non-absolute `dli_fname`.
 - **Upgrade note (macOS):** a library installed only on dyld's default search path
   (for example `/usr/local/lib` while the SDK lives elsewhere) is no longer found;
   set `AXIAM_OPAQUE_LIBRARY` to its absolute path.
