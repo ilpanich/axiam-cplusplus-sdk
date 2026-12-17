@@ -271,8 +271,8 @@ jobs:
           fetch-depth: 0
       - name: Ensure the tag commit is contained in main
         run: |
-          git fetch origin main --depth=100
-          if git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
             echo "Tag commit is on main."
           else
             echo "::error::tag ${GITHUB_REF_NAME} is not an ancestor of main"
@@ -287,6 +287,12 @@ jobs:
     needs: [build-test, management-drift-check, tls-bypass-gate, secret-scan-gate, validate-packaging, verify-tag-on-main]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # This job mints the Sigstore OIDC identity (id-token: write), so it runs
+    # under a protected environment. The maintainer must create the `release`
+    # environment in the repository settings with required reviewers and a
+    # deployment-tag rule limited to v* tags; an unprotected environment adds
+    # no gate.
+    environment: release
     permissions:
       contents: write        # attach the tarball to the GitHub Release
       id-token: write        # mint the Sigstore OIDC identity for provenance
@@ -305,7 +311,9 @@ jobs:
       # T-148 / H-1: a build-provenance attestation over the exact bytes
       # attached below, so an integrator can prove where the tarball came from:
       #
-      #   gh attestation verify axiam-cpp-sdk-<version>.tar.gz --repo ilpanich/axiam-cplusplus-sdk
+      #   gh attestation verify axiam-cpp-sdk-<version>.tar.gz --repo ilpanich/axiam-cplusplus-sdk \
+      #       --signer-workflow ilpanich/axiam-cplusplus-sdk/.github/workflows/sdk-ci-cpp.yml \
+      #       --source-ref refs/tags/v<version>
       #
       # Deliberately BEFORE the upload: a release that cannot be attested should
       # not exist, and attesting afterwards would leave a published asset with

@@ -26,6 +26,7 @@
 // refusal, and the string/handle ownership rules all run against a real dynamic
 // object rather than a fake this file wrote by hand.
 
+#include <climits>
 #include <cstdlib>
 #include <random>
 #include <string>
@@ -34,6 +35,10 @@
 #include "axiam/errors.hpp"
 #include "axiam/opaque.hpp"
 #include "opaque_fake.hpp"
+#include "opaque_loader.hpp"
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 using axiam::AuthError;
 using axiam::NetworkError;
@@ -170,6 +175,92 @@ AXIAM_TEST("opaque: the real loader resolves a real library and memoizes it") {
     AXIAM_CHECK(lib->available());
     // Memoized: a second call is the same pointer, not a second dlopen.
     AXIAM_CHECK(axiam::opaque::native() == lib);
+}
+
+// ---------------------------------------------------------------------------
+// Which file the loader is allowed to open (SB-31, N27)
+//
+// dyld may resolve a slash-free name from the working directory, so on macOS
+// the loader must never hand dlopen a bare name: it is the override, as an
+// absolute path, or the library beside this SDK's own image, or nothing. No
+// runner of this repository is macOS, so the Darwin rule is driven through the
+// injectable detail::library_path(); the relative-override refusal is
+// observable on Linux and goes through the real loader.
+// ---------------------------------------------------------------------------
+
+using axiam::opaque::detail::LoaderOs;
+using axiam::opaque::detail::library_path;
+
+AXIAM_TEST("opaque: a relative override is refused, not resolved against the cwd") {
+    std::string stub_dir(AXIAM_OPAQUE_STUB_PATH);
+    stub_dir.erase(stub_dir.rfind('/'));
+    char cwd[PATH_MAX];
+    AXIAM_REQUIRE(::getcwd(cwd, sizeof(cwd)) != nullptr);
+    AXIAM_REQUIRE(::chdir(stub_dir.c_str()) == 0);
+
+    // The stub IS in the working directory; a relative name must not find it.
+    axiam::opaque::Native* lib = nullptr;
+    {
+        StubScope scope("./libaxiam_opaque_stub.so");
+        lib = axiam::opaque::native();
+    }
+    AXIAM_REQUIRE(::chdir(cwd) == 0);
+    AXIAM_CHECK(lib == nullptr);
+}
+
+AXIAM_TEST("opaque: on macOS the default is an absolute path beside the SDK image") {
+    const auto path = library_path(LoaderOs::Darwin, nullptr, "/opt/axiam/lib", nullptr);
+    AXIAM_REQUIRE(path.has_value());
+    AXIAM_CHECK(*path == "/opt/axiam/lib/libaxiam_opaque_ffi.dylib");
+    const auto empty_override = library_path(LoaderOs::Darwin, "", "/opt/axiam/lib", nullptr);
+    AXIAM_REQUIRE(empty_override.has_value());
+    AXIAM_CHECK((*empty_override)[0] == '/');
+}
+
+AXIAM_TEST("opaque: on macOS without an absolute directory nothing is loaded, never a bare name") {
+    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "", nullptr).has_value());
+    AXIAM_CHECK_FALSE(library_path(LoaderOs::Darwin, nullptr, "lib", nullptr).has_value());
+}
+
+AXIAM_TEST("opaque: an override must be absolute on every platform") {
+    for (LoaderOs os : {LoaderOs::Elf, LoaderOs::Darwin}) {
+        const auto ok = library_path(os, "/srv/libx.dylib", "/ignored", nullptr);
+        AXIAM_REQUIRE(ok.has_value());
+        AXIAM_CHECK(*ok == "/srv/libx.dylib");
+        AXIAM_CHECK_FALSE(library_path(os, "libx.dylib", "/ignored", nullptr).has_value());
+        AXIAM_CHECK_FALSE(library_path(os, "./libx.dylib", "", nullptr).has_value());
+    }
+}
+
+AXIAM_TEST("opaque: ELF keeps the bare name when LD_LIBRARY_PATH is unset or all absolute") {
+    for (const char* ok : {static_cast<const char*>(nullptr), "", "/usr/local/lib",
+                           "/usr/local/lib:/opt/axiam/lib", "/a:/b:/c"}) {
+        const auto path = library_path(LoaderOs::Elf, nullptr, "", ok);
+        AXIAM_REQUIRE(path.has_value());
+        AXIAM_CHECK(*path == "libaxiam_opaque_ffi.so");
+    }
+}
+
+// Review L1: an empty LD_LIBRARY_PATH element means "." and a relative one is
+// resolved against the working directory; the bare name would find a planted file.
+AXIAM_TEST("opaque: ELF refuses the bare name when LD_LIBRARY_PATH has an empty or relative element") {
+    for (const char* bad : {"/usr/local/lib:", ":/usr/local/lib", "/a::/b", "lib", "/a:rel/dir", ".",
+                            "/a:.", ":", "::"}) {
+        AXIAM_CHECK_FALSE(library_path(LoaderOs::Elf, nullptr, "", bad).has_value());
+    }
+    // An explicit absolute override never goes through the search.
+    const auto ov = library_path(LoaderOs::Elf, "/srv/lib.so", "", ":");
+    AXIAM_REQUIRE(ov.has_value());
+    AXIAM_CHECK(*ov == "/srv/lib.so");
+}
+
+AXIAM_TEST("opaque: the SDK directory is absolute and exists") {
+    const std::string dir = axiam::opaque::detail::sdk_dir();
+    AXIAM_REQUIRE(!dir.empty());
+    AXIAM_CHECK(dir[0] == '/');
+    struct stat st {};
+    AXIAM_REQUIRE(::stat(dir.c_str(), &st) == 0);
+    AXIAM_CHECK(S_ISDIR(st.st_mode));
 }
 
 AXIAM_TEST("opaque: a library missing one export is refused") {
