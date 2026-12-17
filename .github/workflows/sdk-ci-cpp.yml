@@ -305,7 +305,9 @@ jobs:
       # T-148 / H-1: a build-provenance attestation over the exact bytes
       # attached below, so an integrator can prove where the tarball came from:
       #
-      #   gh attestation verify axiam-cpp-sdk-<version>.tar.gz --repo ilpanich/axiam-cplusplus-sdk
+      #   gh attestation verify axiam-cpp-sdk-<version>.tar.gz --repo ilpanich/axiam-cplusplus-sdk \
+      #       --signer-workflow ilpanich/axiam-cplusplus-sdk/.github/workflows/sdk-ci-cpp.yml \
+      #       --source-ref refs/tags/v<version>
       #
       # Deliberately BEFORE the upload: a release that cannot be attested should
       # not exist, and attesting afterwards would leave a published asset with
