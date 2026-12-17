@@ -3,6 +3,7 @@ name: coverage
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -84,9 +85,40 @@ jobs:
             echo "::error::coverage ${total}% is below the 98% floor"; exit 1;
           }
 
+      # SonarQube Cloud has no llvm-cov import; its generic coverage XML is
+      # converted from the same lcov the floor above measures. The conversion
+      # runs here because the lcov holds this runner's absolute checkout paths;
+      # --root strips them to the repo-relative paths the scanner resolves.
+      - name: Convert lcov to Sonar generic coverage
+        run: |
+          python3 scripts/lcov-to-sonar-generic.py \
+            --root "${GITHUB_WORKSPACE}" \
+            --output build/sonar-coverage.xml \
+            build/coverage.lcov
+
+      - name: Upload coverage for SonarQube
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sonar-coverage
+          path: build/sonar-coverage.xml
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload to Coveralls
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329  # v2.3.8
         with:
           file: build/coverage.lcov
           format: lcov
         continue-on-error: true
+
+  # Runs after coverage so the analysis can import its report. Skipped for fork
+  # PRs, which get no OIDC token.
+  sonarqube:
+    name: SonarQube Cloud
+    needs: [coverage]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: ./.github/workflows/sonarqube.yml
