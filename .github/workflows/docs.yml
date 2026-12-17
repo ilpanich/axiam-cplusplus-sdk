@@ -48,6 +48,11 @@ jobs:
     name: build & publish Doxygen HTML to gh-pages
     needs: verify-on-main
     runs-on: ubuntu-24.04
+    # The hosted control: the `docs` environment's required reviewers and its `v*`
+    # deployment-tag rule live in repository settings, where a branch edit to this
+    # file cannot remove them. Do not rename it to `github-pages`.
+    environment:
+      name: docs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install Doxygen
