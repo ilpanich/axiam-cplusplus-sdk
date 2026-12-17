@@ -24,8 +24,11 @@
 //     file never frees one afterwards.
 
 #include "axiam/opaque.hpp"
+#include "opaque_loader.hpp"
 
 #include <dlfcn.h>
+
+#include <climits>
 
 #include <cstdlib>
 #include <cstring>
@@ -42,12 +45,16 @@ namespace axiam {
 namespace opaque {
 namespace {
 
-// The platform default. A bare name, so the dynamic loader resolves it from its
-// own search path — dlopen is handed the string as-is.
+// The library's file name per platform. On ELF it is handed to dlopen bare:
+// glibc's search never includes the working directory. On Apple it is only
+// ever joined to an absolute directory — see detail::library_path().
+constexpr const char* kElfLibrary = "libaxiam_opaque_ffi.so";
+constexpr const char* kDarwinLibrary = "libaxiam_opaque_ffi.dylib";
+
 #if defined(__APPLE__)
-constexpr const char* kDefaultLibrary = "libaxiam_opaque_ffi.dylib";
+constexpr detail::LoaderOs kHostOs = detail::LoaderOs::Darwin;
 #else
-constexpr const char* kDefaultLibrary = "libaxiam_opaque_ffi.so";
+constexpr detail::LoaderOs kHostOs = detail::LoaderOs::Elf;
 #endif
 
 // The bands this SDK will act on, per field. The library range-checks too;
@@ -275,11 +282,11 @@ Native* load_locked() {
     if (attempted_slot()) return native_slot();
     attempted_slot() = true;
 
-    const char* override_path = std::getenv(kLibraryPathEnv);
-    const char* path =
-        (override_path != nullptr && override_path[0] != '\0') ? override_path : kDefaultLibrary;
+    // SB-31 (N27): the one string dlopen is handed comes from library_path().
+    const auto path = detail::library_path(kHostOs, std::getenv(kLibraryPathEnv), detail::sdk_dir());
+    if (!path) return nullptr;
 
-    auto loaded = DynamicNative::open(path);
+    auto loaded = DynamicNative::open(path->c_str());
     if (!loaded || !loaded->available()) return nullptr;
 
     dynamic_slot() = std::move(loaded);
@@ -297,8 +304,10 @@ Native& require_native() {
         throw NetworkError(
             std::string("OPAQUE is not available: the shared library "
                         "`libaxiam_opaque_ffi` could not be loaded. Download the asset for "
-                        "your platform, then put it on the system library path or set ") +
-                kLibraryPathEnv + " to its full path.",
+                        "your platform, then set ") +
+                kLibraryPathEnv +
+                " to its absolute path (on Linux, the system library path also works; on "
+                "macOS the only default is the directory of the image that holds this SDK).",
             "opaque_library_missing");
     }
     return *lib;
@@ -328,6 +337,47 @@ void require_no_embedded_nul(const std::string& password) {
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
+
+namespace detail {
+
+std::optional<std::string> library_path(LoaderOs os, const char* override_path,
+                                        const std::string& sdk_dir) {
+    if (override_path != nullptr && override_path[0] != '\0') {
+        // An operator's override is taken as given — but only as an absolute
+        // path. A relative one resolves against the working directory, which
+        // is exactly the search this function exists to keep out.
+        if (override_path[0] != '/') return std::nullopt;
+        return std::string(override_path);
+    }
+    if (os == LoaderOs::Darwin) {
+        // Beside the image that holds this SDK, or nothing: no bare-name fallback.
+        if (sdk_dir.empty() || sdk_dir[0] != '/') return std::nullopt;
+        return sdk_dir + "/" + kDarwinLibrary;
+    }
+    return std::string(kElfLibrary);
+}
+
+std::string sdk_dir() {
+    // Any function of this SDK names the image it was linked into. The memcpy
+    // is the same function-to-object pointer conversion bind() makes the other
+    // way.
+    bool (*self)() = &available;
+    void* addr = nullptr;
+    std::memcpy(&addr, &self, sizeof(addr));
+
+    Dl_info info{};
+    if (::dladdr(addr, &info) == 0 || info.dli_fname == nullptr) return {};
+
+    char resolved[PATH_MAX];
+    if (::realpath(info.dli_fname, resolved) == nullptr || resolved[0] != '/') return {};
+
+    std::string dir(resolved);
+    const auto slash = dir.rfind('/');
+    dir.erase(slash == 0 ? 1 : slash);  // an image sitting in "/" keeps the "/"
+    return dir;
+}
+
+}  // namespace detail
 
 Native* native() {
     std::lock_guard<std::mutex> lock(native_mutex());

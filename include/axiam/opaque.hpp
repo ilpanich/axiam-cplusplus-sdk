@@ -26,8 +26,10 @@
 /// That library is a per-platform release asset, resolved with `dlopen` at run
 /// time rather than linked. A consumer who never uses OPAQUE therefore needs
 /// nothing extra, and \ref axiam::opaque::available can honestly answer
-/// `false`. Install the library where the dynamic loader looks, or set
-/// `AXIAM_OPAQUE_LIBRARY` to its full path.
+/// `false`. Set `AXIAM_OPAQUE_LIBRARY` to its absolute path; without it, macOS
+/// looks only beside the image that holds this SDK (never a bare name, which
+/// dyld may resolve from the working directory), and Linux uses the dynamic
+/// loader's own search path.
 ///
 /// **The conditional support this replaces is gone.** The SRP client needed
 /// OpenSSL >= 3.2 for Argon2id, so a build against an older libcrypto could not
@@ -178,11 +180,12 @@ public:
 /// a promise that every tenant will work.
 bool available();
 
-/// The environment variable naming the full path to `libaxiam_opaque_ffi`.
+/// The environment variable naming the absolute path to `libaxiam_opaque_ffi`.
 ///
-/// Checked before the platform's own search path, which is the normal case for
-/// a container image that ships the artifact alongside the application rather
-/// than installing it system-wide.
+/// When set it is the only candidate, which is the normal case for a container
+/// image that ships the artifact alongside the application rather than
+/// installing it system-wide. A relative value is refused: it would resolve
+/// against the working directory.
 constexpr const char* kLibraryPathEnv = "AXIAM_OPAQUE_LIBRARY";
 
 /// The loaded library, or `nullptr` when it is absent.

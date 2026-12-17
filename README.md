@@ -880,8 +880,20 @@ The library is a **per-platform release asset** of
 [`ilpanich/axiam-opaque`](https://github.com/ilpanich/axiam-opaque), resolved
 with `dlopen` at **run time** rather than linked. A consumer who never uses
 OPAQUE therefore needs nothing extra at build time — and
-`Client::opaque_available()` can honestly answer `false`. Install the library
-where the dynamic loader looks, or point `AXIAM_OPAQUE_LIBRARY` at it:
+`Client::opaque_available()` can honestly answer `false`. Where it is looked for:
+
+- **`AXIAM_OPAQUE_LIBRARY`**, when set, is the only candidate. It must be an
+  **absolute** path; a relative one is refused (it would resolve against the
+  process working directory).
+- **macOS:** otherwise only `libaxiam_opaque_ffi.dylib` in the directory of the
+  image that holds this SDK — the shared `axiam_cpp` library, or your executable
+  when you link the static one — opened by absolute path. The SDK never hands
+  `dlopen` a bare name there, because dyld's leaf-name search may consult the
+  working directory. If that file is absent, OPAQUE is unavailable until
+  `AXIAM_OPAQUE_LIBRARY` is set.
+- **Linux and other ELF platforms:** otherwise the bare `libaxiam_opaque_ffi.so`
+  through the dynamic loader's own search, which never includes the working
+  directory.
 
 ```sh
 export AXIAM_OPAQUE_LIBRARY=/usr/local/lib/libaxiam_opaque_ffi.so
