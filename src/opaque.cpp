@@ -389,11 +389,21 @@ std::string sdk_dir() {
 
     Dl_info info{};
     if (::dladdr(addr, &info) == 0 || info.dli_fname == nullptr) return {};
-    // A relative name would be resolved by realpath against the working directory.
-    if (info.dli_fname[0] != '/') return {};
-
     char resolved[PATH_MAX];
-    if (::realpath(info.dli_fname, resolved) == nullptr || resolved[0] != '/') return {};
+    if (info.dli_fname[0] == '/') {
+        if (::realpath(info.dli_fname, resolved) == nullptr || resolved[0] != '/') return {};
+    } else {
+#if defined(__linux__)
+        // glibc reports the main executable's name as argv[0], as given, so a
+        // relative name is normal there. realpath() would resolve it against the
+        // working directory, which a caller of ours can point anywhere; the
+        // kernel's own record of the running image does not depend on it.
+        if (::realpath("/proc/self/exe", resolved) == nullptr || resolved[0] != '/') return {};
+#else
+        // A relative name would be resolved by realpath against the working directory.
+        return {};
+#endif
+    }
 
     std::string dir(resolved);
     const auto slash = dir.rfind('/');

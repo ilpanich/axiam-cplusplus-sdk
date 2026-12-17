@@ -204,6 +204,15 @@ target_compile_definitions(axiam_cpp_tests PRIVATE
 add_test(NAME axiam_cpp_tests COMMAND axiam_cpp_tests)
 set_tests_properties(axiam_cpp_tests PROPERTIES TIMEOUT 120)
 
+# glibc reports the main executable's dladdr name as argv[0], as given. Start the binary by a
+# RELATIVE path (the coverage workflow does) and require the SDK directory to still resolve.
+if(UNIX AND NOT APPLE)
+  add_test(NAME opaque_sdk_dir_relative_launch
+    COMMAND sh -c "cd \"$1\" && AXIAM_TEST_FILTER='the SDK directory is absolute' ./\"$2\""
+            sh "$<TARGET_FILE_DIR:axiam_cpp_tests>/.." "tests/$<TARGET_FILE_NAME:axiam_cpp_tests>")
+  set_tests_properties(opaque_sdk_dir_relative_launch PROPERTIES TIMEOUT 60)
+endif()
+
 # C162-02, C165-03: the ABI version. A public type the caller holds grew in 1.1.0, in 1.1.1, in 1.1.2, with
 # contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), and contract 1.71
 # renumbered `KeyAlgorithm::Unknown`, so the shared library is libaxiam_cpp.so.7 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
