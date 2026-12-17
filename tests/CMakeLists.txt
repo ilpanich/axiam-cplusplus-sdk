@@ -60,6 +60,9 @@ add_executable(axiam_cpp_tests
   # CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange -- the capability query, and a
   # real handshake against a hybrid-only and an X25519-only local TLS 1.3 server.
   test_contract_170.cpp
+  # CONTRACT.md §6.3 (contract 1.72): TLS 1.3 minimum -- a TLS 1.2-only local server is refused,
+  # a TLS 1.3 one reached.
+  test_contract_172.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.
   test_acting_tenant.cpp

@@ -43,6 +43,23 @@ size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
 // defaults instead (rule 6: nothing fails, the query reports false).
 constexpr const char* kPostQuantumGroups = "*X25519MLKEM768:*X25519:P-256:P-384";
 
+// ---- CONTRACT.md §6.3 (contract 1.72): TLS 1.3 minimum. ----
+//
+// Every easy handle this transport creates refuses anything below TLS 1.3 (rule 1). The floor
+// is a per-handle option set once at creation -- the SSL_CTX libcurl builds for the handle's
+// connections inherits it, nothing process-wide changes (rule 2) -- and no API lowers it
+// (rule 3): a TLS 1.2-only peer fails the handshake as a transport error.
+#if LIBCURL_VERSION_NUM < 0x073400  // 7.52.0: CURL_SSLVERSION_TLSv1_3
+#error "AXIAM requires libcurl >= 7.52.0 to enforce the TLS 1.3 minimum (CONTRACT.md §6.3)"
+#endif
+
+/// A new easy handle with the §6.3 TLS 1.3 floor, or nullptr when libcurl cannot allocate one.
+CURL* new_tls13_handle() {
+    CURL* h = curl_easy_init();
+    if (h != nullptr) curl_easy_setopt(h, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_3);
+    return h;
+}
+
 /// The OpenSSL version libcurl reports it was loaded with (`OpenSSL/3.5.10`) as
 /// "3.5.10", or "" when libcurl's active TLS backend is not OpenSSL (GnuTLS,
 /// wolfSSL, BoringSSL, AWS-LC, LibreSSL, Schannel, ...). A libcurl built with
@@ -319,7 +336,7 @@ struct CurlTransport::Impl {
                 return h;
             }
             if (all.size() < cfg.max_concurrent_requests) {
-                CURL* h = curl_easy_init();
+                CURL* h = new_tls13_handle();
                 if (h == nullptr) return nullptr;
                 configure_new_handle(h);
                 all.push_back(h);
@@ -339,7 +356,7 @@ struct CurlTransport::Impl {
                 return h;
             }
             if (plain_all.size() < cfg.max_concurrent_requests) {
-                CURL* h = curl_easy_init();
+                CURL* h = new_tls13_handle();
                 if (h == nullptr) return nullptr;
                 apply_connection_reuse_options(h);  // connection-scoped only; no cookie/share option here.
                 plain_all.push_back(h);
@@ -623,6 +640,7 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     curl_easy_setopt(h, CURLOPT_HEADERDATA, &sink);
 
     // ---- §6 strict TLS: ALWAYS verify peer + host. Never disabled. ----
+    // (The §6.3 TLS 1.3 floor is set once, when the handle is created: new_tls13_handle().)
     curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 2L);
 
@@ -684,6 +702,12 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, impl_->cfg.request_timeout_ms);
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
 
+    // libcurl's detail for a failed transfer -- for a refused TLS 1.2 peer (§6.3 rule 3), the
+    // TLS stack's own "protocol version" reason, which curl_easy_strerror() alone does not
+    // carry. Detached after the transfer, like `sink`, so the pooled handle keeps no pointer.
+    char error_detail[CURL_ERROR_SIZE] = {};
+    curl_easy_setopt(h, CURLOPT_ERRORBUFFER, error_detail);
+
     // Issue #83: see CookieWindow. Declared before perform and reset right
     // after it, so no handle ever keeps a pointer to this stack object -- a
     // later curl_easy_cleanup() that reports "closing connection" through the
@@ -716,6 +740,7 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
 
     // `sink` dies with this frame; detach it so the pooled handle keeps no pointer to it.
     curl_easy_setopt(h, CURLOPT_HEADERDATA, nullptr);
+    curl_easy_setopt(h, CURLOPT_ERRORBUFFER, nullptr);
     if (!sink.group.empty()) {
         std::lock_guard<std::mutex> lock(impl_->group_mtx);
         impl_->last_group = sink.group;
@@ -727,6 +752,10 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
         resp.status = status;
     } else {
         resp.transport_error = curl_easy_strerror(rc);
+        if (error_detail[0] != '\0') {
+            resp.transport_error += ": ";
+            resp.transport_error += error_detail;
+        }
     }
 
     if (header_list != nullptr) curl_slist_free_all(header_list);
@@ -839,7 +868,8 @@ bool CurlTransport::offers_post_quantum_kex() {
         // a FIPS-only provider set, say, may not offer ML-KEM. The probe touches a
         // context of its own, freed at once -- nothing global.
         SSL_CTX* ctx = SSL_CTX_new(TLS_client_method());
-        if (ctx == nullptr) {
+        if (ctx == nullptr || SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) != 1) {
+            SSL_CTX_free(ctx);
             ERR_clear_error();
             return false;
         }

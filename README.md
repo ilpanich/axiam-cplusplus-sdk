@@ -68,6 +68,10 @@ TLS state, and reports what it does through `axiam::post_quantum_kex_available()
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
 [Post-quantum key exchange](#post-quantum-key-exchange-contract-170-§62).
 
+Contract 1.72 (§6.3, TLS 1.3 minimum) is implemented for the same transport: every libcurl handle the SDK
+creates refuses anything below TLS 1.3, per handle and with no opt-out; see
+[TLS 1.3 minimum](#tls-13-minimum-contract-172-§63).
+
 Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) the re-vendored spec gives the generated
 `KeyAlgorithm` `EcdsaP384` and `EcdsaP521`; (b) `key_algorithm` on `CaCertificate`, `GeneratedCaCertificate`, `Certificate`,
 `GeneratedCertificate` and every list of them decodes as an open enum, an unrecognised value reading as
@@ -752,6 +756,20 @@ otherwise a small Go ≥ 1.24 program built at test time; the handshake must suc
 `X25519MLKEM768` where `rest` is true, and must **fail** where it is false), an X25519-only server
 (succeeds everywhere, reads `x25519`), and the no-global-state check. If neither a 3.5+ OpenSSL nor Go
 is available, only the hybrid-server half is skipped, with a message.
+
+### TLS 1.3 minimum (contract 1.72, §6.3)
+
+Every connection the bundled libcurl transport opens -- REST calls, JWKS and discovery fetches, and
+§6.1 mTLS -- requires **TLS 1.3**: each easy handle is created with
+`CURLOPT_SSLVERSION = CURL_SSLVERSION_TLSv1_3`, so TLS 1.2 and older are never offered. The floor is
+per handle (no global OpenSSL or libcurl setting changes), sits alongside the §6.2 group list above,
+and has no opt-out. A peer that speaks only TLS 1.2 -- a load balancer or ingress in front of AXIAM,
+say -- fails the handshake with a `NetworkError` whose message carries OpenSSL's reason (e.g.
+`tlsv1 alert protocol version`). Building needs libcurl ≥ 7.52.0, the first with the option.
+
+Floor enforced by the caller: a transport supplied through `Builder::transport(...)` is yours, and
+its TLS settings are too. `tests/test_contract_172.cpp` checks that a local TLS 1.2-only server is
+refused and a TLS 1.3 one reached, both trusted through `with_custom_ca`.
 
 ### RFC 8705 §5 `mtls_endpoint_aliases` (contract 1.40, CONTRACT.md §21.3 rule 2)
 

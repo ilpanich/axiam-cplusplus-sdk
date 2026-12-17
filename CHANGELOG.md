@@ -9,11 +9,22 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 ### Changed
 
 - CI: the docs workflow now publishes to `gh-pages` from a job under the `docs` environment, so required reviewers and a `v*` deployment-tag rule configured in repository settings gate the force-push (O-6).
-- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
-  new operation.
+- Contract 1.72: re-vendored `CONTRACT.md` at the server's 1.72, which adds §6.3 (TLS 1.3 minimum, see
+  Security; §34.16). This SDK conforms to §34.16 (a), (b) and (d), and records the (c) exception for a
+  caller-supplied transport in the README.
 
 ### Security
 
+- **Contract 1.72 (CONTRACT.md §6.3): TLS 1.3 minimum.** Every libcurl handle the bundled transport
+  creates sets `CURLOPT_SSLVERSION` to `CURL_SSLVERSION_TLSv1_3`, so a TLS 1.2-only peer is refused
+  rather than negotiated down; the floor is per handle, has no opt-out, and leaves the §6.2 group
+  preference unchanged. A failed transfer's `NetworkError` now carries libcurl's detail (for a refused
+  peer, OpenSSL's "protocol version" reason). The OpenSSL probe behind `post_quantum_kex_available()`
+  uses a TLS 1.3-only context too. Requires libcurl ≥ 7.52.0 (SonarQube cpp:S4423).
+- CI: workflow-level `GITHUB_TOKEN` permissions are read-only in `sdk-ci-cpp` and `docs`; only the
+  release and gh-pages publishing jobs get `contents: write` (githubactions:S8233). The apt.llvm.org
+  source is added directly with a fingerprint-checked signing key instead of running a downloaded
+  `llvm.sh` as root (S6506), and `conan` is installed pinned and wheel-only (S8544, S8541).
 - **The OPAQUE library is never handed to `dlopen` by bare name on macOS (SB-31,
   audit lead N27).** With `AXIAM_OPAQUE_LIBRARY` unset, `DynamicNative::open` was
   given `libaxiam_opaque_ffi.dylib` as a leaf name, leaving dyld's search — which may
