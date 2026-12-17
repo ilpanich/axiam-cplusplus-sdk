@@ -1,4 +1,4 @@
-// A local TLS test server and its throwaway PKI, shared by the contract 1.70 (§6.2) and 1.72
+// A local TLS test server and its throwaway PKI, shared by the contract 1.70 (§6.2) and 1.73
 // (§6.3) handshake tests.
 //
 // The PKI is generated at test time with the `openssl` CLI into a temp directory removed on

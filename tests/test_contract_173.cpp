@@ -1,4 +1,4 @@
-// CONTRACT.md §6.3 (contract 1.72) -- TLS 1.3 minimum.
+// CONTRACT.md §6.3 (contract 1.73) -- TLS 1.3 minimum.
 //
 // The REST transport (libcurl) is the only TLS transport this SDK ships; JWKS / discovery
 // fetches and §6.1 mTLS ride on the same easy handles, so the floor is tested once, on it.
@@ -35,7 +35,7 @@ Client client_for(const axtest::Pki& pki, int port) {
 
 }  // namespace
 
-AXIAM_TEST("§6.3 rule 5 contract 1.72: a server capped at TLS 1.2 is refused") {
+AXIAM_TEST("§6.3 rule 5 contract 1.73: a server capped at TLS 1.2 is refused") {
     axtest::Pki pki;
     AXIAM_REQUIRE(pki.ok);
     axtest::OpenSslServer tls12(pki, "X25519", TLS1_2_VERSION, TLS1_2_VERSION);
@@ -55,7 +55,7 @@ AXIAM_TEST("§6.3 rule 5 contract 1.72: a server capped at TLS 1.2 is refused") 
     AXIAM_CHECK(error.find("protocol") != std::string::npos);
 }
 
-AXIAM_TEST("§6.3 rule 5 contract 1.72: a TLS 1.3 server is reached") {
+AXIAM_TEST("§6.3 rule 5 contract 1.73: a TLS 1.3 server is reached") {
     axtest::Pki pki;
     AXIAM_REQUIRE(pki.ok);
     axtest::OpenSslServer tls13(pki, "X25519");  // TLS 1.3 only

@@ -43,7 +43,7 @@ size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
 // defaults instead (rule 6: nothing fails, the query reports false).
 constexpr const char* kPostQuantumGroups = "*X25519MLKEM768:*X25519:P-256:P-384";
 
-// ---- CONTRACT.md §6.3 (contract 1.72): TLS 1.3 minimum. ----
+// ---- CONTRACT.md §6.3 (contract 1.73): TLS 1.3 minimum. ----
 //
 // Every easy handle this transport creates refuses anything below TLS 1.3 (rule 1). The floor
 // is a per-handle option set once at creation -- the SSL_CTX libcurl builds for the handle's

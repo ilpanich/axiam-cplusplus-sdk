@@ -9,13 +9,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 ### Changed
 
 - CI: the docs workflow now publishes to `gh-pages` from a job under the `docs` environment, so required reviewers and a `v*` deployment-tag rule configured in repository settings gate the force-push (O-6).
-- Contract 1.72: re-vendored `CONTRACT.md` at the server's 1.72, which adds §6.3 (TLS 1.3 minimum, see
-  Security; §34.16). This SDK conforms to §34.16 (a), (b) and (d), and records the (c) exception for a
+- Contract 1.73: re-vendored `CONTRACT.md` at the server's 1.73, which adds §6.3 (TLS 1.3 minimum, see
+  Security; §34.17). This SDK conforms to §34.17 (a), (b) and (d), and records the (c) exception for a
   caller-supplied transport in the README.
 
 ### Security
 
-- **Contract 1.72 (CONTRACT.md §6.3): TLS 1.3 minimum.** Every libcurl handle the bundled transport
+- **Contract 1.73 (CONTRACT.md §6.3): TLS 1.3 minimum.** Every libcurl handle the bundled transport
   creates sets `CURLOPT_SSLVERSION` to `CURL_SSLVERSION_TLSv1_3`, so a TLS 1.2-only peer is refused
   rather than negotiated down; the floor is per handle, has no opt-out, and leaves the §6.2 group
   preference unchanged. A failed transfer's `NetworkError` now carries libcurl's detail (for a refused
