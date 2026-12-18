@@ -15,6 +15,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Security
 
+- **The OPAQUE loader ignores its environment in a set-user-ID program.** `AXIAM_OPAQUE_LIBRARY`
+  and `LD_LIBRARY_PATH` are read with `secure_getenv()` (glibc) or behind `issetugid()` (BSD,
+  macOS), so a set-user-ID or set-group-ID program never lets the invoking user choose the
+  library `dlopen()` loads (SonarQube S2083/S5334 review).
+
 - **Contract 1.73 (CONTRACT.md §6.3): TLS 1.3 minimum.** Every libcurl handle the bundled transport
   creates sets `CURLOPT_SSLVERSION` to `CURL_SSLVERSION_TLSv1_3`, so a TLS 1.2-only peer is refused
   rather than negotiated down; the floor is per handle, has no opt-out, and leaves the §6.2 group
