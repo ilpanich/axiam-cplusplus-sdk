@@ -7,8 +7,9 @@ on:
   pull_request:
     branches: [main]
 
+# Read-only by default; the release job grants itself the write scopes it needs.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-test:
@@ -64,15 +65,27 @@ jobs:
           - { os: ubuntu-26.04, cc: gcc-14,   cxx: g++-14,     std: 17, pkgs: g++-14 }
           - { os: ubuntu-24.04, cc: clang-18, cxx: clang++-18, std: 17, pkgs: clang-18 }
           - { os: ubuntu-24.04, cc: gcc,      cxx: g++,        std: 23, pkgs: "openssl gdb", container: "gcc:16", name: g++-16, gdb: true }
-          - { os: ubuntu-24.04, cc: clang-23, cxx: clang++-23, std: 23, pkgs: "", llvm: 23 }
+          - { os: ubuntu-24.04, cc: clang-23, cxx: clang++-23, std: 23, pkgs: clang-23, llvm: 23 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # The apt source llvm.sh would add, without running a downloaded script as root: the
+      # signing key is fetched over HTTPS with no redirect and trusted only if its fingerprint
+      # is apt.llvm.org's published one; apt then verifies every package against it.
       - name: Add the apt.llvm.org release line
         if: matrix.llvm
+        env:
+          LLVM_LINE: ${{ matrix.llvm }}
+          LLVM_KEY_FPR: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
         run: |
-          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
-          sudo bash llvm.sh ${{ matrix.llvm }}
+          set -euo pipefail
+          curl -fsS --proto '=https' --tlsv1.2 --max-redirs 0 -o llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key
+          fpr=$(gpg --show-keys --with-colons llvm.asc | awk -F: '$1 == "fpr" { print $10; exit }')
+          test "$fpr" = "$LLVM_KEY_FPR"
+          sudo install -m 0644 llvm.asc /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          echo "deb https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-${LLVM_LINE} main" |
+            sudo tee /etc/apt/sources.list.d/apt.llvm.org.list
 
       - name: Install dependencies
         run: |
@@ -256,7 +269,7 @@ jobs:
           python3 -c "import json; json.load(open('ports/axiam-cpp-sdk/vcpkg.json'))"
       - name: Validate conanfile imports
         run: |
-          python3 -m pip install --quiet "conan>=2.0"
+          python3 -m pip install --quiet --only-binary=:all: conan==2.35.0
           conan inspect . > /dev/null
       - name: Portfile references the version
         run: grep -q 'ilpanich/axiam-cplusplus-sdk' ports/axiam-cpp-sdk/portfile.cmake

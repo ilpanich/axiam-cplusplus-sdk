@@ -6,8 +6,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Read-only by default; only the publishing job writes (it pushes gh-pages).
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: docs-gh-pages
@@ -53,6 +54,8 @@ jobs:
     # file cannot remove them. Do not rename it to `github-pages`.
     environment:
       name: docs
+    permissions:
+      contents: write        # push the generated HTML to gh-pages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install Doxygen
