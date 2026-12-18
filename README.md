@@ -902,7 +902,9 @@ OPAQUE therefore needs nothing extra at build time — and
 
 - **`AXIAM_OPAQUE_LIBRARY`**, when set, is the only candidate. It must be an
   **absolute** path; a relative one is refused (it would resolve against the
-  process working directory).
+  process working directory). In a set-user-ID or set-group-ID program it is
+  ignored, as is `LD_LIBRARY_PATH` below: the environment there belongs to the
+  invoking user, not the operator.
 - **macOS:** otherwise only `libaxiam_opaque_ffi.dylib` in the directory of the
   image that holds this SDK — the shared `axiam_cpp` library, or your executable
   when you link the static one — opened by absolute path. The SDK never hands

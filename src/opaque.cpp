@@ -27,6 +27,7 @@
 #include "opaque_loader.hpp"
 
 #include <dlfcn.h>
+#include <unistd.h>
 
 #include <climits>
 
@@ -279,14 +280,30 @@ bool& attempted_slot() {
     return attempted;
 }
 
+// An environment variable that steers which library is loaded, read only when
+// the process runs with the privileges of whoever set its environment. In a
+// set-user-ID or set-group-ID program the environment belongs to a less
+// privileged caller, and the variable is then treated as unset — the same rule
+// the dynamic loader applies to its own LD_LIBRARY_PATH. Both variables are an
+// operator's configuration; neither may be the invoking user's.
+const char* loader_env(const char* name) {
+#if defined(__GLIBC__)
+    return ::secure_getenv(name);
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+    return ::issetugid() ? nullptr : std::getenv(name);
+#else
+    return std::getenv(name);
+#endif
+}
+
 // Caller must hold native_mutex().
 Native* load_locked() {
     if (attempted_slot()) return native_slot();
     attempted_slot() = true;
 
     // SB-31 (N27): the one string dlopen is handed comes from library_path().
-    const auto path = detail::library_path(kHostOs, std::getenv(kLibraryPathEnv), detail::sdk_dir(),
-                                         std::getenv("LD_LIBRARY_PATH"));
+    const auto path = detail::library_path(kHostOs, loader_env(kLibraryPathEnv), detail::sdk_dir(),
+                                         loader_env("LD_LIBRARY_PATH"));
     if (!path) return nullptr;
 
     auto loaded = DynamicNative::open(path->c_str());
