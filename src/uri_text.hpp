@@ -46,7 +46,8 @@ inline bool looks_like_uuid(const std::string& s) {
             if (!hex) return false;
         }
         if (g < 4) {
-            if (at >= s.size() || s[at++] != '-') return false;
+            if (at >= s.size() || s[at] != '-') return false;
+            ++at;
         }
     }
     return at == s.size();

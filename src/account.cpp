@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -74,35 +75,41 @@ MfaEnrollment read_enrollment(const HttpResponse& resp) {
 
 namespace detail {
 
-LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) {
-    const json j = json::parse(body, nullptr, false);
-    LoginResult result;
+void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& result,
+                             std::optional<std::string> org_id) {
     if (!j.is_discarded() && j.is_object()) {
         result.session_id = j.value("session_id", std::string{});
         result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        // §5.2 / §5.2.2 / §5.2.3, through the SAME reader the login path uses:
-        // either completion IS the completion of a login, so the principal it
-        // establishes carries the same flag and the same scope. A second
-        // hand-rolled reader here was one more place for §5.2.2's "absent means
-        // EQUAL" fallback to be forgotten.
+        // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
+        // principal it establishes carries the same flag and the same scope, and
+        // §5.2.2's "absent means EQUAL" fallback lives in parse_user() alone.
         if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
     }
     std::lock_guard<std::mutex> lock(impl.state_mtx);
     impl.session = true;
-    // C-12 N4.4: a setup completion completes a login, so it replaces any device
-    // credential this client had previously adopted, same as login()/verify_mfa().
+    // C-12 N4.4: this completes a session, so any device credential this client
+    // had previously adopted (authenticate_device()) is replaced -- otherwise
+    // build_request()'s `!device_access_token.empty()` branch would keep
+    // attaching the STALE device bearer, and withholding the cookie THIS
+    // response just set, to every request from here on.
     impl.release_device_credential_locked();
-    // §5.2 rule 1 gate: reset to exactly what THIS response reported -- the MFA-
-    // and WebAuthn-setup carve-outs of "which sessions count as holding a login
-    // result" (C-1's "For C-12" question 5): disengaged when the server sent no
-    // `user`, never carried over from an earlier login.
+    // §5.2 rule 1 gate: reset to exactly what THIS response reported -- never
+    // carried over from an earlier login (the C-5 lesson), and disengaged when
+    // the server sent no `user` (the MFA- and WebAuthn-setup carve-outs).
     impl.login_user_info = result.user;
     if (result.user) {
         impl.resolved_tenant_id = result.user->tenant_id;
-        // §5.2.2 rule 2, as in the login path.
+        // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
+        // seal against the account's own tenant with no second round trip.
         if (!result.user->principal_tenant_id.empty())
             impl.principal_tenant_id = result.user->principal_tenant_id;
     }
+    if (org_id) impl.resolved_org_id = std::move(*org_id);
+}
+
+LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) {
+    LoginResult result;
+    adopt_completed_session(impl, json::parse(body, nullptr, false), result);
     return result;
 }
 
