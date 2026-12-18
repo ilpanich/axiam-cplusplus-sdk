@@ -521,37 +521,8 @@ LoginResult Client::webauthn_setup_register_finish(const Sensitive<std::string>&
     const HttpResponse resp = p_->send_raw(req);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
-    const json j = json::parse(resp.body, nullptr, false);
-    LoginResult result;
-    if (!j.is_discarded() && j.is_object()) {
-        result.session_id = j.value("session_id", std::string{});
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        // Through the SAME reader mfa_setup_confirm() and login() use — see
-        // account.cpp's comment on why a second hand-rolled reader here would
-        // be one more place for §5.2.2's "absent means EQUAL" fallback to be
-        // forgotten.
-        if (j.contains("user") && j["user"].is_object())
-            result.user = detail::parse_user(j["user"]);
-    }
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        p_->session = true;
-        // C-12 N4.4: the WebAuthn setup ceremony completes a login (same as
-        // mfa_setup_confirm()), so it replaces any device credential this
-        // client had previously adopted.
-        p_->release_device_credential_locked();
-        // §5.2 rule 1 gate: reset to exactly what THIS response reported (the
-        // WebAuthn passkey/security-key setup carve-out of "which sessions
-        // count as holding a login result" -- disengaged when the server sent
-        // no `user`, never carried over from an earlier login).
-        p_->login_user_info = result.user;
-        if (result.user) {
-            p_->resolved_tenant_id = result.user->tenant_id;
-            if (!result.user->principal_tenant_id.empty())
-                p_->principal_tenant_id = result.user->principal_tenant_id;
-        }
-    }
-    return result;
+    // Adopted exactly as mfa_setup_confirm() adopts its answer (account.cpp).
+    return detail::adopt_setup_completion(*p_, resp.body);
 }
 
 }  // namespace axiam

@@ -9,12 +9,14 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
 #include "client_impl.hpp"
+#include "uri_text.hpp"
 
 namespace axiam {
 namespace {
@@ -37,24 +39,7 @@ constexpr const char* kResetConfirm = "/api/v1/auth/reset/confirm";
 /// A token spliced into a query raw can end the query early or land in the path,
 /// and the 404 that produces reads EXACTLY like an expired token — the worst
 /// possible failure mode for someone trying to debug a reset link.
-std::string pct(const std::string& in) {
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(in.size() * 3);
-    for (unsigned char c : in) {
-        const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                                (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
-                                c == '~';
-        if (unreserved) {
-            out.push_back(static_cast<char>(c));
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[c >> 4]);
-            out.push_back(kHex[c & 0x0F]);
-        }
-    }
-    return out;
-}
+using detail::percent_encode;
 
 /// POST a JSON body, accepting the whole 2xx range.
 ///
@@ -87,6 +72,48 @@ MfaEnrollment read_enrollment(const HttpResponse& resp) {
 }
 
 }  // namespace
+
+namespace detail {
+
+void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& result,
+                             std::optional<std::string> org_id) {
+    if (!j.is_discarded() && j.is_object()) {
+        result.session_id = j.value("session_id", std::string{});
+        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
+        // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
+        // principal it establishes carries the same flag and the same scope, and
+        // §5.2.2's "absent means EQUAL" fallback lives in parse_user() alone.
+        if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
+    }
+    std::lock_guard<std::mutex> lock(impl.state_mtx);
+    impl.session = true;
+    // C-12 N4.4: this completes a session, so any device credential this client
+    // had previously adopted (authenticate_device()) is replaced -- otherwise
+    // build_request()'s `!device_access_token.empty()` branch would keep
+    // attaching the STALE device bearer, and withholding the cookie THIS
+    // response just set, to every request from here on.
+    impl.release_device_credential_locked();
+    // §5.2 rule 1 gate: reset to exactly what THIS response reported -- never
+    // carried over from an earlier login (the C-5 lesson), and disengaged when
+    // the server sent no `user` (the MFA- and WebAuthn-setup carve-outs).
+    impl.login_user_info = result.user;
+    if (result.user) {
+        impl.resolved_tenant_id = result.user->tenant_id;
+        // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
+        // seal against the account's own tenant with no second round trip.
+        if (!result.user->principal_tenant_id.empty())
+            impl.principal_tenant_id = result.user->principal_tenant_id;
+    }
+    if (org_id) impl.resolved_org_id = std::move(*org_id);
+}
+
+LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) {
+    LoginResult result;
+    adopt_completed_session(impl, json::parse(body, nullptr, false), result);
+    return result;
+}
+
+}  // namespace detail
 
 // ---------------------------------------------------------------------------
 // Voluntary enrolment
@@ -139,39 +166,7 @@ LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
     body["totp_code"] = totp_code;
     const HttpResponse resp = post(*p_, kMfaSetupConfirm, body.dump());
 
-    const json j = json::parse(resp.body, nullptr, false);
-    LoginResult result;
-    if (!j.is_discarded() && j.is_object()) {
-        result.session_id = j.value("session_id", std::string{});
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        // §5.2 / §5.2.2 / §5.2.3, through the SAME reader the login path uses:
-        // mfa_setup_confirm IS the completion of a login (§25.2 rule 2), so the
-        // principal it establishes carries the same flag and the same scope. A
-        // second hand-rolled reader here was one more place for §5.2.2's "absent
-        // means EQUAL" fallback to be forgotten.
-        if (j.contains("user") && j["user"].is_object())
-            result.user = detail::parse_user(j["user"]);
-    }
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        p_->session = true;
-        // C-12 N4.4: mfa_setup_confirm() completes a login (see the comment
-        // below), so it replaces any device credential this client had
-        // previously adopted, same as login()/verify_mfa().
-        p_->release_device_credential_locked();
-        // §5.2 rule 1 gate: reset to exactly what THIS response reported --
-        // mfa_setup_confirm is the MFA-setup carve-out of "which sessions count
-        // as holding a login result" (C-1's "For C-12" question 5), never
-        // carried over from an earlier login.
-        p_->login_user_info = result.user;
-        if (result.user) {
-            p_->resolved_tenant_id = result.user->tenant_id;
-            // §5.2.2 rule 2, as in the login path: mfa_setup_confirm completes a login.
-            if (!result.user->principal_tenant_id.empty())
-                p_->principal_tenant_id = result.user->principal_tenant_id;
-        }
-    }
-    return result;
+    return detail::adopt_setup_completion(*p_, resp.body);
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +247,7 @@ void Client::request_password_reset(const PasswordResetRequest& request) {
 
 PasswordResetContext Client::password_reset_context(const Sensitive<std::string>& token) {
     p_->ensure_open();
-    const std::string path = std::string(kResetContext) + "?token=" + pct(detail::reveal(token));
+    const std::string path = std::string(kResetContext) + "?token=" + percent_encode(detail::reveal(token));
     const HttpResponse resp = p_->send_raw(p_->build_request("GET", path, ""));
     if (resp.status < 200 || resp.status >= 300) {
         // §25.4 rule 3: a 404 means unknown, expired OR already-consumed,

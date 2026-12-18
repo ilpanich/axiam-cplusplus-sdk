@@ -8,27 +8,12 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "uri_text.hpp"
+
 namespace axiam::management {
 namespace {
 
-std::string url_encode(const std::string& in) {
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(in.size());
-    for (unsigned char ch : in) {
-        const bool unreserved = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-                                (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' ||
-                                ch == '.' || ch == '~';
-        if (unreserved) {
-            out.push_back(static_cast<char>(ch));
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[ch >> 4]);
-            out.push_back(kHex[ch & 0x0F]);
-        }
-    }
-    return out;
-}
+using ::axiam::detail::percent_encode;
 
 std::string substitute(const std::string& tmpl, const std::vector<PathValue>& values) {
     std::string path = tmpl;
@@ -36,7 +21,7 @@ std::string substitute(const std::string& tmpl, const std::vector<PathValue>& va
         const std::string placeholder = "{" + v.name + "}";
         const auto at = path.find(placeholder);
         if (at == std::string::npos) continue;
-        path.replace(at, placeholder.size(), url_encode(v.value));
+        path.replace(at, placeholder.size(), percent_encode(v.value));
     }
     return path;
 }
@@ -48,7 +33,7 @@ std::string with_query(std::string path, const std::vector<QueryValue>& query) {
         path += first ? '?' : '&';
         path += q.name;
         path += '=';
-        path += url_encode(*q.value);
+        path += percent_encode(*q.value);
         first = false;
     }
     return path;
@@ -219,7 +204,7 @@ nlohmann::json Transport::send(const std::string& operation,
     }
 }
 
-std::string Transport::encode_segment(const std::string& value) { return url_encode(value); }
+std::string Transport::encode_segment(const std::string& value) { return percent_encode(value); }
 
 void Transport::raise_management_status(const std::string& operation, const HttpResponse& resp) {
     // Rule 7's classification. Three statuses get a sub-type INSIDE the §2 taxonomy;

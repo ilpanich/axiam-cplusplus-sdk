@@ -1,9 +1,8 @@
 #include "axiam/revocation.hpp"
 
-#include <openssl/evp.h>
-
-#include <array>
 #include <nlohmann/json.hpp>
+
+#include "jose.hpp"
 
 namespace axiam {
 namespace {
@@ -26,36 +25,7 @@ std::string strip_trailing_slash(std::string url) {
 }  // namespace
 
 std::string revocation_entry_for(const std::string& sid) {
-    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-    unsigned int digest_len = 0;
-
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    if (ctx == nullptr) return {};
-    const bool ok = EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1 &&
-                    EVP_DigestUpdate(ctx, sid.data(), sid.size()) == 1 &&
-                    EVP_DigestFinal_ex(ctx, digest.data(), &digest_len) == 1;
-    EVP_MD_CTX_free(ctx);
-    if (!ok || digest_len != 32) return {};
-
-    // Base64url WITHOUT padding, exactly as certificate_thumbprint_s256 does
-    // and for the same reason: a padded value would not compare equal to what
-    // the server published. A 32-byte digest encodes to 43 characters.
-    static constexpr char kAlphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string out;
-    out.reserve(43);
-    for (unsigned int i = 0; i < digest_len; i += 3) {
-        const unsigned int remaining = digest_len - i;
-        unsigned int v = static_cast<unsigned int>(digest[i]) << 16;
-        if (remaining > 1) v |= static_cast<unsigned int>(digest[i + 1]) << 8;
-        if (remaining > 2) v |= static_cast<unsigned int>(digest[i + 2]);
-
-        out.push_back(kAlphabet[(v >> 18) & 0x3f]);
-        out.push_back(kAlphabet[(v >> 12) & 0x3f]);
-        if (remaining > 1) out.push_back(kAlphabet[(v >> 6) & 0x3f]);
-        if (remaining > 2) out.push_back(kAlphabet[v & 0x3f]);
-    }
-    return out;
+    return detail::jose::sha256_b64url(sid);
 }
 
 RevocationFeed::RevocationFeed(Transport transport, std::string base_url,

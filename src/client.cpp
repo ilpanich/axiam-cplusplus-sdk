@@ -20,6 +20,7 @@
 #include "decision_memo.hpp"
 #include "refresh_guard.hpp"
 #include "retry.hpp"
+#include "uri_text.hpp"
 
 namespace axiam {
 
@@ -27,10 +28,9 @@ using json = nlohmann::json;
 
 namespace {
 
-/// Looks like a UUID: 8-4-4-4-12 hex. Defined further down (§12.3 rule 4's
-/// original use); forward-declared here so Builder::with_acting_tenant() and
-/// Client::acting_tenant() can validate before build() constructs anything.
-bool looks_like_uuid(const std::string& s);
+/// Looks like a UUID: 8-4-4-4-12 hex (uri_text.hpp). Builder::with_acting_tenant()
+/// and Client::acting_tenant() validate with it before build() constructs anything.
+using detail::looks_like_uuid;
 
 /// Case-insensitive UUID equality (CONTRACT 1.52 N5.6 (C-12)). Defined further
 /// down, next to looks_like_uuid(); forward-declared for the same reason --
@@ -425,6 +425,33 @@ AccessDecision parse_decision(const json& d) {
         dec.reason_code = d["reason_code"].get<std::string>();
     return dec;
 }
+
+// The §1 MFA branch shared by login() and login_opaque(): a 202, or a body saying
+// `mfa_required`, stops short of a session and carries the challenge instead.
+// Returns false, leaving `result` untouched, when the answer is not that branch.
+bool read_mfa_challenge(const HttpResponse& resp, const json& j, LoginResult& result) {
+    if (resp.status != 202 && (j.is_discarded() || !j.value("mfa_required", false))) return false;
+    result.mfa_required = true;
+    if (!j.is_discarded()) {
+        result.challenge_token = Sensitive<std::string>(j.value("challenge_token", std::string{}));
+        if (j.contains("available_methods") && j["available_methods"].is_array()) {
+            for (const auto& m : j["available_methods"]) {
+                if (m.is_string()) result.available_methods.push_back(m.get<std::string>());
+            }
+        }
+    }
+    return true;
+}
+
+// Adopt a session-completing answer (login(), login_opaque(), verify_mfa()): the
+// shared session adoption, plus the org_id recovered from the access-token cookie.
+void adopt_login_session(Client::Impl& impl, const HttpResponse& resp, const json& j,
+                         LoginResult& result) {
+    // D-14: the login response body carries tenant_id/org_slug but NOT
+    // org_id — recover the org_id UUID from the access-token cookie so
+    // refresh() can supply it even when the client was built with a slug.
+    detail::adopt_completed_session(impl, j, result, org_id_from_cookies(resp.set_cookies));
+}
 }  // namespace
 
 LoginResult Client::login(const std::string& username_or_email, const std::string& password) {
@@ -466,52 +493,9 @@ LoginResult Client::login(const std::string& username_or_email, const std::strin
     }
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
-    if (resp.status == 202 || (!j.is_discarded() && j.value("mfa_required", false))) {
-        result.mfa_required = true;
-        if (!j.is_discarded()) {
-            result.challenge_token =
-                Sensitive<std::string>(j.value("challenge_token", std::string{}));
-            if (j.contains("available_methods") && j["available_methods"].is_array()) {
-                for (const auto& m : j["available_methods"]) {
-                    if (m.is_string()) result.available_methods.push_back(m.get<std::string>());
-                }
-            }
-        }
-        return result;
-    }
+    if (read_mfa_challenge(resp, j, result)) return result;
 
-    if (!j.is_discarded()) {
-        result.session_id = j.value("session_id", "");
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
-    }
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        p_->session = true;
-        // C-12 N4.4: this call completes a session, so any device credential
-        // this client had previously adopted (authenticate_device()) is
-        // replaced -- otherwise build_request()'s `!device_access_token.empty()`
-        // branch would keep attaching the STALE device bearer, and withholding
-        // the cookie THIS response just set, to every request from here on.
-        p_->release_device_credential_locked();
-        // §5.2 rule 1 gate: this call just completed a session, so the acting-
-        // tenant gate is reset to exactly what THIS response reported -- never
-        // carried over from an earlier login (the C-5 lesson: axiam-csharp-sdk
-        // was sent back for keeping a stale login result across a later session
-        // that reported none).
-        p_->login_user_info = result.user;
-        if (result.user) {
-            p_->resolved_tenant_id = result.user->tenant_id;
-            // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
-            // seal against the account's own tenant with no second round trip.
-            if (!result.user->principal_tenant_id.empty())
-                p_->principal_tenant_id = result.user->principal_tenant_id;
-        }
-        // D-14: the login response body carries tenant_id/org_slug but NOT
-        // org_id — recover the org_id UUID from the access-token cookie so
-        // refresh() can supply it even when the client was built with a slug.
-        if (auto oid = org_id_from_cookies(resp.set_cookies)) p_->resolved_org_id = *oid;
-    }
+    adopt_login_session(*p_, resp, j, result);
     return result;
 }
 
@@ -705,49 +689,9 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     // be able to keep one result handler when a tenant moves to OPAQUE, which
     // it cannot if a branch is missing here.
     LoginResult result;
-    if (resp.status == 202 || (!j.is_discarded() && j.value("mfa_required", false))) {
-        result.mfa_required = true;
-        if (!j.is_discarded()) {
-            result.challenge_token =
-                Sensitive<std::string>(j.value("challenge_token", std::string{}));
-            if (j.contains("available_methods") && j["available_methods"].is_array()) {
-                for (const auto& m : j["available_methods"]) {
-                    if (m.is_string()) result.available_methods.push_back(m.get<std::string>());
-                }
-            }
-        }
-        return result;
-    }
+    if (read_mfa_challenge(resp, j, result)) return result;
 
-    if (!j.is_discarded()) {
-        result.session_id = j.value("session_id", "");
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
-    }
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        p_->session = true;
-        // C-12 N4.4: this call completes a session, so any device credential
-        // this client had previously adopted (authenticate_device()) is
-        // replaced -- otherwise build_request()'s `!device_access_token.empty()`
-        // branch would keep attaching the STALE device bearer, and withholding
-        // the cookie THIS response just set, to every request from here on.
-        p_->release_device_credential_locked();
-        // §5.2 rule 1 gate: this call just completed a session, so the acting-
-        // tenant gate is reset to exactly what THIS response reported -- never
-        // carried over from an earlier login (the C-5 lesson: axiam-csharp-sdk
-        // was sent back for keeping a stale login result across a later session
-        // that reported none).
-        p_->login_user_info = result.user;
-        if (result.user) {
-            p_->resolved_tenant_id = result.user->tenant_id;
-            // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
-            // seal against the account's own tenant with no second round trip.
-            if (!result.user->principal_tenant_id.empty())
-                p_->principal_tenant_id = result.user->principal_tenant_id;
-        }
-        if (auto oid = org_id_from_cookies(resp.set_cookies)) p_->resolved_org_id = *oid;
-    }
+    adopt_login_session(*p_, resp, j, result);
     return result;
 }
 
@@ -828,38 +772,7 @@ LoginResult Client::verify_mfa(const std::string& challenge_token, const std::st
     HttpResponse resp = p_->execute("POST", "/api/v1/auth/mfa/verify", body.dump(), false);
     auto j = json::parse(resp.body, nullptr, false);
     LoginResult result;
-    if (!j.is_discarded()) {
-        result.session_id = j.value("session_id", "");
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
-    }
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        p_->session = true;
-        // C-12 N4.4: this call completes a session, so any device credential
-        // this client had previously adopted (authenticate_device()) is
-        // replaced -- otherwise build_request()'s `!device_access_token.empty()`
-        // branch would keep attaching the STALE device bearer, and withholding
-        // the cookie THIS response just set, to every request from here on.
-        p_->release_device_credential_locked();
-        // §5.2 rule 1 gate: this call just completed a session, so the acting-
-        // tenant gate is reset to exactly what THIS response reported -- never
-        // carried over from an earlier login (the C-5 lesson: axiam-csharp-sdk
-        // was sent back for keeping a stale login result across a later session
-        // that reported none).
-        p_->login_user_info = result.user;
-        if (result.user) {
-            p_->resolved_tenant_id = result.user->tenant_id;
-            // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
-            // seal against the account's own tenant with no second round trip.
-            if (!result.user->principal_tenant_id.empty())
-                p_->principal_tenant_id = result.user->principal_tenant_id;
-        }
-        // D-14: the login response body carries tenant_id/org_slug but NOT
-        // org_id — recover the org_id UUID from the access-token cookie so
-        // refresh() can supply it even when the client was built with a slug.
-        if (auto oid = org_id_from_cookies(resp.set_cookies)) p_->resolved_org_id = *oid;
-    }
+    adopt_login_session(*p_, resp, j, result);
     return result;
 }
 
@@ -1221,25 +1134,7 @@ std::optional<std::string> Client::negotiated_key_exchange_group() const {
 
 namespace {
 
-/// Percent-encode a string for a URL path segment or a form value.
-std::string percent_encode(const std::string& in) {
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(in.size());
-    for (unsigned char ch : in) {
-        const bool unreserved = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-                                (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' ||
-                                ch == '_' || ch == '~';
-        if (unreserved) {
-            out.push_back(static_cast<char>(ch));
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[ch >> 4]);
-            out.push_back(kHex[ch & 0xF]);
-        }
-    }
-    return out;
-}
+using detail::percent_encode;
 
 std::string trim(const std::string& s) {
     const auto first = s.find_first_not_of(" \t");
@@ -1302,26 +1197,6 @@ json resource_set_to_wire(const std::string& name, const std::optional<std::stri
     if (type && !type->empty()) body["type"] = *type;
     body["resource_scopes"] = scopes;
     return body;
-}
-
-/// Looks like a UUID: 8-4-4-4-12 hex. A tenant SLUG is not one, and §12.3
-/// rule 4 forbids substituting it.
-bool looks_like_uuid(const std::string& s) {
-    static const int kGroups[] = {8, 4, 4, 4, 12};
-    std::size_t at = 0;
-    for (int g = 0; g < 5; ++g) {
-        for (int i = 0; i < kGroups[g]; ++i) {
-            if (at >= s.size()) return false;
-            const char ch = s[at++];
-            const bool hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
-                             (ch >= 'A' && ch <= 'F');
-            if (!hex) return false;
-        }
-        if (g < 4) {
-            if (at >= s.size() || s[at++] != '-') return false;
-        }
-    }
-    return at == s.size();
 }
 
 /// Case-insensitive UUID equality (CONTRACT 1.52 N5.6 (C-12): "tenant ids compare
