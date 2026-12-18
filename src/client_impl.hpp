@@ -601,6 +601,15 @@ inline void vacate_oidc_refresh_flight(
     const auto it = flights.find(key);
     if (it != flights.end() && it->second == flight) flights.erase(it);
 }
+
+/// Adopts the answer of a forced-enrolment completion -- mfa_setup_confirm() (§25.2
+/// rule 2) or webauthn_setup_register_finish() (§24.1) -- the setup carve-out of
+/// "which sessions count as holding a login result": reads the session fields and
+/// `user` (through parse_user(), so §5.2.2's fallback is not re-implemented), then,
+/// under `state_mtx`, marks the session established, releases any device credential
+/// (C-12 N4.4) and resets the §5.2 rule 1 gate to exactly what THIS response reported.
+/// Defined in account.cpp.
+LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body);
 }  // namespace detail
 
 }  // namespace axiam

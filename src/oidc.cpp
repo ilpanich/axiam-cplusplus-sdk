@@ -27,30 +27,13 @@
 
 #include "client_impl.hpp"
 #include "jose.hpp"
+#include "uri_text.hpp"
 #include "url_origin.hpp"
 
 namespace axiam {
 namespace {
 
-/// Percent-encode for a form value or query parameter (RFC 3986 unreserved set).
-std::string pct(const std::string& in) {
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(in.size());
-    for (unsigned char ch : in) {
-        const bool unreserved = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-                                (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' ||
-                                ch == '_' || ch == '~';
-        if (unreserved) {
-            out.push_back(static_cast<char>(ch));
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[ch >> 4]);
-            out.push_back(kHex[ch & 0xF]);
-        }
-    }
-    return out;
-}
+using detail::percent_encode;  // form values and query parameters (RFC 3986)
 
 /// A form body under construction.
 ///
@@ -62,9 +45,9 @@ public:
     void add(const std::string& key, const std::string& value) {
         if (value.empty()) return;
         if (!body_.empty()) body_.push_back('&');
-        body_ += pct(key);
+        body_ += percent_encode(key);
         body_.push_back('=');
-        body_ += pct(value);
+        body_ += percent_encode(value);
     }
     /// A string literal is convertible to both std::string and
     /// std::optional<std::string>, so without this the two-overload set is
@@ -78,6 +61,24 @@ public:
 private:
     std::string body_;
 };
+
+/// The request every `/oauth2/*` form call sends. §12.1 rule 1: form-encoded, not
+/// JSON. §5 rule 2: `X-Tenant-ID`, unconditionally. §12.1 note 8: /oauth2 is
+/// unauthenticated, so no `axiam_csrf` cookie exists yet and §3 step 3 says omit the
+/// header rather than invent a value. §12.1 rule 3: client_secret_post, so no
+/// Authorization header either. §6.1 rule 11: sessionless -- no session cookie, no
+/// X-CSRF-Token. The caller decides `replayable` (§34.2 P11).
+HttpRequest oauth_form_request(const Client::Impl& impl, std::string url, const Form& form) {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = std::move(url);
+    req.headers["X-Tenant-ID"] = impl.tenant_header;
+    req.headers["Accept"] = "application/json";
+    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
+    req.body = form.str();
+    req.sessionless = true;
+    return req;
+}
 
 /// The endpoint a call should use, preferring its RFC 8705 §5 alias when this
 /// client presents a §6.1 certificate (CONTRACT.md §21.3 rule 2).
@@ -314,28 +315,12 @@ std::string with_tenant(const std::string& endpoint, const std::string& tenant) 
         url += pair;
         url += '&';
     }
-    url += "tenant_id=" + pct(tenant);
+    url += "tenant_id=" + percent_encode(tenant);
     url += split.fragment;
     return url;
 }
 
-bool looks_like_uuid(const std::string& s) {
-    static const int kGroups[] = {8, 4, 4, 4, 12};
-    std::size_t at = 0;
-    for (int g = 0; g < 5; ++g) {
-        for (int i = 0; i < kGroups[g]; ++i) {
-            if (at >= s.size()) return false;
-            const char ch = s[at++];
-            const bool hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
-                             (ch >= 'A' && ch <= 'F');
-            if (!hex) return false;
-        }
-        if (g < 4) {
-            if (at >= s.size() || s[at++] != '-') return false;
-        }
-    }
-    return at == s.size();
-}
+using detail::looks_like_uuid;
 
 json parse_or_object(const std::string& body) {
     auto j = json::parse(body, nullptr, false);
@@ -937,19 +922,12 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
     const std::string url = with_tenant(
         preferred_endpoint(impl, config, alias_of::token, config.token_endpoint), tenant);
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = url;
-    req.headers["X-Tenant-ID"] = impl.tenant_header;  // §5 rule 2, unconditional
-    req.headers["Accept"] = "application/json";
     // §12.1 rule 1: form-encoded, not JSON. An SDK that posts JSON here is
     // non-conformant. §12.1 note 8: /oauth2 is unauthenticated, so no
     // `axiam_csrf` cookie exists yet — §3 step 3 says omit the header rather
     // than invent a value, so none is added. §12.1 rule 3: client_secret_post,
     // so no Authorization header either.
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(impl, url, form);
 
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
@@ -1357,14 +1335,7 @@ std::string token_admin_call(Client::Impl& impl, const OidcConfiguration& config
     form.add("client_id", client_id);
     form.add("client_secret", secret);
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = with_tenant(endpoint, tenant);
-    req.headers["X-Tenant-ID"] = impl.tenant_header;
-    req.headers["Accept"] = "application/json";
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(impl, with_tenant(endpoint, tenant), form);
 
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
@@ -1455,37 +1426,53 @@ void Client::revoke(const Sensitive<std::string>& token,
 // §12.1 sso_start / sso_complete
 // ---------------------------------------------------------------------------
 
-SsoStartResult Client::sso_start(const std::string& federation_config_id,
-                                 const std::string& redirect_uri) {
-    p_->ensure_open();
+namespace {
+
+/// The two starts (sso_start, sso_start_oauth2) differ only in their path and their
+/// malformed-response message. §5.1: one tenant form and one org form, whichever this
+/// client carries. Slugs are valid here — unlike the five /oauth2 operations, this pair
+/// carries context in the JSON body rather than a UUID query parameter. And NO PKCE
+/// field anywhere: on the OAuth2 path the verifier is generated and held server-side
+/// (§12.1 note 11), so there is nothing for this SDK to compute and nothing it may send.
+SsoStartResult federation_start(Client::Impl& impl, const char* path,
+                                const std::string& federation_config_id,
+                                const std::string& redirect_uri, const char* malformed) {
     json body;
     body["federation_config_id"] = federation_config_id;
     body["redirect_uri"] = redirect_uri;
-    // §5.1: one tenant form and one org form, whichever this client carries.
-    // Slugs are valid here — unlike the five /oauth2 operations, this pair
-    // carries context in the JSON body rather than a UUID query parameter.
-    if (p_->tenant_id) body["tenant_id"] = *p_->tenant_id;
-    else if (p_->tenant_slug) body["tenant_slug"] = *p_->tenant_slug;
-    if (p_->org_id) body["org_id"] = *p_->org_id;
-    else if (p_->org_slug) body["org_slug"] = *p_->org_slug;
+    if (impl.tenant_id) body["tenant_id"] = *impl.tenant_id;
+    else if (impl.tenant_slug) body["tenant_slug"] = *impl.tenant_slug;
+    if (impl.org_id) body["org_id"] = *impl.org_id;
+    else if (impl.org_slug) body["org_slug"] = *impl.org_slug;
 
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oidc/start", body.dump(),
-                    /*allow_refresh=*/false);
+    // Rule 12a: on the OAuth2 path a 400 means the deployment does not accept this
+    // redirect_uri's ORIGIN. execute() puts that on §2's NetworkError row — the
+    // configuration error — as distinct from the AuthError a 401 gets, and with
+    // allow_refresh false it is issued exactly once.
+    const HttpResponse resp = impl.execute("POST", path, body.dump(), /*allow_refresh=*/false);
     const json j = parse_or_object(resp.body);
     SsoStartResult r;
     const auto url = opt_string(j, "authorize_url");
     const auto state = opt_string(j, "state");
     if (!url || !state) {
-        throw NetworkError("sso start: malformed OidcStartResponse", "malformed_body");
+        throw NetworkError(malformed, "malformed_body");
     }
     r.authorize_url = *url;
     r.state = *state;
     r.expires_in_secs = opt_int(j, "expires_in_secs").value_or(0);
     // §12.1 note 7: there is no nonce here and the SDK must not synthesise one —
     // the federation nonce never leaves the server. `state` round-trips
-    // unmodified into sso_complete.
+    // unmodified into the completion.
     return r;
+}
+
+}  // namespace
+
+SsoStartResult Client::sso_start(const std::string& federation_config_id,
+                                 const std::string& redirect_uri) {
+    p_->ensure_open();
+    return federation_start(*p_, "/api/v1/auth/federation/oidc/start", federation_config_id,
+                            redirect_uri, "sso start: malformed OidcStartResponse");
 }
 
 SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state) {
@@ -1601,7 +1588,7 @@ std::vector<FederationProvider> Client::sso_providers(std::optional<std::string>
         sep = '&';
         path += name;
         path += '=';
-        path += pct(value);
+        path += percent_encode(value);
     };
     if (eff_org_id && !eff_org_id->empty()) add("org_id", *eff_org_id);
     else if (eff_org_slug && !eff_org_slug->empty()) add("org_slug", *eff_org_slug);
@@ -1647,35 +1634,8 @@ std::vector<FederationProvider> Client::sso_providers(std::optional<std::string>
 SsoStartResult Client::sso_start_oauth2(const std::string& federation_config_id,
                                         const std::string& redirect_uri) {
     p_->ensure_open();
-    json body;
-    body["federation_config_id"] = federation_config_id;
-    body["redirect_uri"] = redirect_uri;
-    // §5.1, identical to sso_start(). And NO PKCE field anywhere: the verifier
-    // is generated and held server-side (§12.1 note 11), so there is nothing for
-    // this SDK to compute and nothing it may send.
-    if (p_->tenant_id) body["tenant_id"] = *p_->tenant_id;
-    else if (p_->tenant_slug) body["tenant_slug"] = *p_->tenant_slug;
-    if (p_->org_id) body["org_id"] = *p_->org_id;
-    else if (p_->org_slug) body["org_slug"] = *p_->org_slug;
-
-    // Rule 12a: a 400 here means the deployment does not accept this
-    // redirect_uri's ORIGIN. execute() puts that on §2's NetworkError row — the
-    // configuration error — as distinct from the AuthError a 401 gets, and with
-    // allow_refresh false it is issued exactly once.
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oauth2/start", body.dump(),
-                    /*allow_refresh=*/false);
-    const json j = parse_or_object(resp.body);
-    SsoStartResult r;
-    const auto url = opt_string(j, "authorize_url");
-    const auto state = opt_string(j, "state");
-    if (!url || !state) {
-        throw NetworkError("sso start oauth2: malformed OAuth2StartResponse", "malformed_body");
-    }
-    r.authorize_url = *url;
-    r.state = *state;
-    r.expires_in_secs = opt_int(j, "expires_in_secs").value_or(0);
-    return r;
+    return federation_start(*p_, "/api/v1/auth/federation/oauth2/start", federation_config_id,
+                            redirect_uri, "sso start oauth2: malformed OAuth2StartResponse");
 }
 
 SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std::string& state) {
@@ -1823,14 +1783,7 @@ DeviceAuthorization Client::device_authorize(std::optional<std::string> scope,
     add_client_auth(*p_, form, client_id);
     form.add("scope", scope);
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = with_tenant(*device_endpoint, tenant);
-    req.headers["X-Tenant-ID"] = p_->tenant_header;
-    req.headers["Accept"] = "application/json";
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(*p_, with_tenant(*device_endpoint, tenant), form);
 
     // §16.2 names `device_authorize` ineligible: it mints a device code, and a
     // silent retry would strand a first one the user might already be typing.
@@ -2141,8 +2094,8 @@ std::string par_redirect_url(const std::string& authorization_endpoint,
                              const std::string& tenant) {
     const SplitUrl split = split_url(authorization_endpoint);
     std::string url = split.before_query;
-    url += "?client_id=" + pct(client_id) + "&request_uri=" + pct(request_uri);
-    url += "&tenant_id=" + pct(tenant);
+    url += "?client_id=" + percent_encode(client_id) + "&request_uri=" + percent_encode(request_uri);
+    url += "&tenant_id=" + percent_encode(tenant);
     return url;
 }
 
@@ -2227,14 +2180,7 @@ PushedAuthorizationRequest Client::oidc_par(const OidcConfiguration& config,
     form.add("axiam_idp_hint", idp_hint);
     add_client_auth(*p_, form, client_id);
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = with_tenant(*par_endpoint, tenant);
-    req.headers["X-Tenant-ID"] = p_->tenant_header;  // §5 rule 2, unconditional
-    req.headers["Accept"] = "application/json";
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(*p_, with_tenant(*par_endpoint, tenant), form);
 
     // Exactly one attempt (§26.2 rule 4). A POST that creates server state falls
     // outside §16.2's read-only eligibility exactly as oidc_exchange does, and
@@ -2607,15 +2553,11 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
     form.add("auth_req_id", auth_req_id);
     add_ciba_client_auth(impl, form, "ciba_poll");
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = with_tenant(
-        preferred_endpoint(impl, config, alias_of::token, config.token_endpoint), tenant);
-    req.headers["X-Tenant-ID"] = impl.tenant_header;  // §5 rule 2, unconditional
-    req.headers["Accept"] = "application/json";
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(
+        impl,
+        with_tenant(preferred_endpoint(impl, config, alias_of::token, config.token_endpoint),
+                    tenant),
+        form);
 
     CibaPollOutcome out;
     const int budget = impl.retry_enabled ? detail::kRetryMaxAttempts : 1;
@@ -2735,14 +2677,7 @@ CibaInitiateResponse Client::ciba_initiate(const CibaInitiateParams& params) {
         }
     }
 
-    HttpRequest req;
-    req.method = "POST";
-    req.url = with_tenant(*endpoint, tenant);
-    req.headers["X-Tenant-ID"] = p_->tenant_header;
-    req.headers["Accept"] = "application/json";
-    req.headers["Content-Type"] = "application/x-www-form-urlencoded";
-    req.body = form.str();
-    req.sessionless = true;  // §6.1 rule 11 / §12.1 rule 3: no session cookie, no X-CSRF-Token on /oauth2/*
+    HttpRequest req = oauth_form_request(*p_, with_tenant(*endpoint, tenant), form);
 
     // §33.7 rule 1: NEVER retried — not on a transport error, a 5xx or a 429.
     // Every accepted call stores a request and may notify a person.

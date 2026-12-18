@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "jose.hpp"
+
 namespace axiam {
 
 std::optional<std::string> base64url_decode(const std::string& in) {
@@ -559,36 +561,7 @@ bool verify_certificate_binding(const std::string& claims_json,
 }
 
 std::string certificate_thumbprint_s256(const std::string& der) {
-    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-    unsigned int digest_len = 0;
-
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    if (ctx == nullptr) return {};
-    const bool ok = EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1 &&
-                    EVP_DigestUpdate(ctx, der.data(), der.size()) == 1 &&
-                    EVP_DigestFinal_ex(ctx, digest.data(), &digest_len) == 1;
-    EVP_MD_CTX_free(ctx);
-    if (!ok || digest_len != 32) return {};
-
-    // Base64url WITHOUT padding: RFC 7515 §2 defines base64url in JOSE that
-    // way, and a padded value will not compare equal to what AXIAM put in the
-    // token. A 32-byte digest encodes to exactly 43 characters.
-    static constexpr char kAlphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string out;
-    out.reserve(43);
-    for (unsigned int i = 0; i < digest_len; i += 3) {
-        const unsigned int remaining = digest_len - i;
-        unsigned int v = static_cast<unsigned int>(digest[i]) << 16;
-        if (remaining > 1) v |= static_cast<unsigned int>(digest[i + 1]) << 8;
-        if (remaining > 2) v |= static_cast<unsigned int>(digest[i + 2]);
-
-        out.push_back(kAlphabet[(v >> 18) & 0x3f]);
-        out.push_back(kAlphabet[(v >> 12) & 0x3f]);
-        if (remaining > 1) out.push_back(kAlphabet[(v >> 6) & 0x3f]);
-        if (remaining > 2) out.push_back(kAlphabet[v & 0x3f]);
-    }
-    return out;
+    return detail::jose::sha256_b64url(der);
 }
 
 }  // namespace axiam

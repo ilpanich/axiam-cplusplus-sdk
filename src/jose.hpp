@@ -19,6 +19,11 @@ namespace axiam::detail::jose {
 /// base64url without padding (RFC 4648 §5).
 std::string b64url_encode(const std::string& bytes);
 
+/// BASE64URL(SHA-256(`bytes`)), unpadded: 43 characters. Empty when the digest
+/// cannot be computed -- never throws. The shape of an RFC 8705 `x5t#S256`
+/// thumbprint and of a §31 revocation-feed entry alike.
+std::string sha256_b64url(const std::string& bytes);
+
 /// Ed25519 verification of `signature` (64 raw bytes) over `input` with a raw
 /// 32-byte public key. False on any malformed input — never throws.
 bool ed25519_verify(const std::string& raw_public_key, const std::string& input,

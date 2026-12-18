@@ -11,6 +11,7 @@
 #include <openssl/rand.h>
 #include <openssl/rsa.h>
 
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -82,6 +83,23 @@ std::string b64url_encode(const std::string& bytes) {
         if (have > 2) out.push_back(kAlphabet[v & 0x3F]);
     }
     return out;
+}
+
+std::string sha256_b64url(const std::string& bytes) {
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+    unsigned int digest_len = 0;
+
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+    if (ctx == nullptr) return {};
+    const bool ok = EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1 &&
+                    EVP_DigestUpdate(ctx, bytes.data(), bytes.size()) == 1 &&
+                    EVP_DigestFinal_ex(ctx, digest.data(), &digest_len) == 1;
+    EVP_MD_CTX_free(ctx);
+    if (!ok || digest_len != 32) return {};
+
+    // Without padding: RFC 7515 §2 defines base64url in JOSE that way, and a
+    // padded value will not compare equal to what the server published.
+    return b64url_encode(std::string(digest.begin(), digest.begin() + digest_len));
 }
 
 bool ed25519_verify(const std::string& raw_public_key, const std::string& input,
