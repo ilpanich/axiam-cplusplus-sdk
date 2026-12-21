@@ -10,7 +10,7 @@
 #include "axiam/management.hpp"
 #include "management_test_util.hpp"
 
-// One case per CONTRACT.md §27 operation -- all 202 of them. Each asserts the operation issues
+// One case per CONTRACT.md §27 operation -- all 206 of them. Each asserts the operation issues
 // the METHOD the registry names against the PATH the registry names, and that the response
 // decodes into the model without throwing. The fake transport sits at the BOTTOM of the real
 // client, so a §27.8 violation (an operation opening its own request path) fails these rather
@@ -198,7 +198,7 @@ AXIAM_TEST("management users.unlock reaches its route") {
 
 AXIAM_TEST("management users.list_roles reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json([{"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "role": {"created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "is_global": true, "name": "example", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"]}])json");
+        R"json([{"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "role": {"created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "is_global": true, "name": "example", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"], "group_id": "11111111-1111-4111-8111-111111111111", "group_name": "example", "source": "direct"}])json");
     const auto result = fixture.client.management().users().list_roles("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -214,6 +214,48 @@ AXIAM_TEST("management users.list_sessions reaches its route") {
 
     AXIAM_CHECK(fixture.state->last().method == "GET");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/users/11111111-1111-4111-8111-111111111111/sessions");
+}
+
+AXIAM_TEST("management users.list_lock_reports reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"items": [{"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}], "total": 1, "offset": 0, "limit": 50})json");
+    const auto result = fixture.client.management().users().list_lock_reports();
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account-lock-reports");
+}
+
+AXIAM_TEST("management users.get_lock_report reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
+    const auto result = fixture.client.management().users().get_lock_report("11111111-1111-4111-8111-111111111111");
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account-lock-reports/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management users.resolve_lock_report reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
+    UnlockRequest body{};
+    const auto result = fixture.client.management().users().resolve_lock_report("11111111-1111-4111-8111-111111111111", body);
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "POST");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account-lock-reports/11111111-1111-4111-8111-111111111111/unlock");
+}
+
+AXIAM_TEST("management users.invite_provider_link reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"expires_at": "2026-08-26T00:00:00Z", "federation_config_id": "11111111-1111-4111-8111-111111111111", "id": "11111111-1111-4111-8111-111111111111", "mail_sent": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
+    CreateFederationLinkInvitationRequest body{};
+    const auto result = fixture.client.management().users().invite_provider_link("11111111-1111-4111-8111-111111111111", body);
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "POST");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/users/11111111-1111-4111-8111-111111111111/federation-link-invitations");
 }
 
 AXIAM_TEST("management groups.list reaches its route") {
@@ -1152,7 +1194,7 @@ AXIAM_TEST("management federation.delete_link reaches its route") {
 
 AXIAM_TEST("management federation.oidc_authorize reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"url": "example"})json");
+        R"json({"state": "example", "url": "example"})json");
     OidcAuthorizeRequest body{};
     const auto result = fixture.client.management().federation().oidc_authorize(body);
     (void) result;
@@ -1163,7 +1205,7 @@ AXIAM_TEST("management federation.oidc_authorize reaches its route") {
 
 AXIAM_TEST("management federation.oidc_callback reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"federation_link_id": "11111111-1111-4111-8111-111111111111", "newly_provisioned": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
+        R"json({"external_account": "example", "federation_link_id": "11111111-1111-4111-8111-111111111111", "newly_provisioned": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
     OidcCallbackRequest body{};
     const auto result = fixture.client.management().federation().oidc_callback(body);
     (void) result;
@@ -2019,11 +2061,11 @@ AXIAM_TEST("management platform.mds_refresh reaches its route") {
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/mds/refresh");
 }
 
-// §27.9: all 202 registry operations are covered by a case above. Counted from the test
-// registry rather than written as a literal on both sides. `AXIAM_CHECK(202 == 202)` is a
+// §27.9: all 206 registry operations are covered by a case above. Counted from the test
+// registry rather than written as a literal on both sides. `AXIAM_CHECK(206 == 206)` is a
 // tautology, and a case removed by a bad regeneration would still pass it -- this fails
 // instead.
-AXIAM_TEST("management surface covers all 202 registry operations") {
+AXIAM_TEST("management surface covers all 206 registry operations") {
     int reached = 0;
     for (const auto& test : axtest::registry()) {
         if (test.name.rfind("management ", 0) == 0 &&
@@ -2031,7 +2073,7 @@ AXIAM_TEST("management surface covers all 202 registry operations") {
             ++reached;
         }
     }
-    AXIAM_CHECK(reached == 202);
+    AXIAM_CHECK(reached == 206);
 }
 
 }  // namespace

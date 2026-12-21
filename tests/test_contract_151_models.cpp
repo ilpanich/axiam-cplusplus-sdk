@@ -92,7 +92,7 @@ const char* kRoleForAssignment =
 // assignment ever made before the field existed turns non-inheritable on this SDK's side
 // of the wire the moment it is decoded.
 AXIAM_TEST("§27.13 S-10 rule 3: RoleAssignment.inherit absent decodes as inherits() == true") {
-    const std::string body = std::string(R"json({"resource_id":null,"role":)json") +
+    const std::string body = std::string(R"json({"resource_id":null,"source":"direct","role":)json") +
                              kRoleForAssignment + "}";
     auto fixture = axtest::mgmt::signed_in(200, "[" + body + "]");
 
@@ -107,7 +107,7 @@ AXIAM_TEST("§27.13 S-10 rule 3: RoleAssignment.inherit absent decodes as inheri
 
 // The explicit-`false` row must not be swallowed by the same default.
 AXIAM_TEST("§27.13 S-10 rule 3: RoleAssignment.inherit=false decodes as inherits() == false") {
-    const std::string body = std::string(R"json({"inherit":false,"resource_id":")json") +
+    const std::string body = std::string(R"json({"inherit":false,"source":"direct","resource_id":")json") +
                              kUuid + R"json(","role":)json" + kRoleForAssignment + "}";
     auto fixture = axtest::mgmt::signed_in(200, "[" + body + "]");
 

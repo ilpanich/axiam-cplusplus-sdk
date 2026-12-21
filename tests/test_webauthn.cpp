@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 
+#include "secret_util.hpp"
 #include "assert.hpp"
 #include "axiam/client.hpp"
 #include "fake_transport.hpp"
@@ -273,6 +274,28 @@ AXIAM_TEST("webauthn: register/finish splices the authenticator response verbati
     AXIAM_REQUIRE(cred.credential_type == "passkey");
     // A credential never used comes back with a null, and null is not "".
     AXIAM_REQUIRE_FALSE(cred.last_used_at.has_value());
+}
+
+AXIAM_TEST("webauthn: register/finish carries current_password only when given (§5.2 rule 4)") {
+    {
+        auto st = std::make_shared<axtest::FakeState>();
+        auto r = std::make_shared<Replies>();
+        const std::string pw = axtest::random_secret("");
+        auto client = signed_in_client(st, r);
+        client.webauthn_register_finish(axiam::Sensitive<std::string>(kState), "laptop", kResponse,
+                                        axiam::Sensitive<std::string>(pw));
+        const std::string body = last_body_to(*st, "/register/finish");
+        AXIAM_REQUIRE(contains(body, "\"current_password\":\"" + pw + "\""));
+        // The authenticator response is still spliced verbatim.
+        AXIAM_REQUIRE(contains(body, kResponse));
+    }
+    {
+        auto st = std::make_shared<axtest::FakeState>();
+        auto r = std::make_shared<Replies>();
+        auto client = signed_in_client(st, r);
+        client.webauthn_register_finish(axiam::Sensitive<std::string>(kState), "laptop", kResponse);
+        AXIAM_REQUIRE_FALSE(contains(last_body_to(*st, "/register/finish"), "current_password"));
+    }
 }
 
 AXIAM_TEST("webauthn: register/finish accepts the 201 the RFC specifies") {

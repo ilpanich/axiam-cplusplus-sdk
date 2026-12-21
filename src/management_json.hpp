@@ -12,6 +12,8 @@
 
 namespace axiam::management {
 
+void to_json(nlohmann::json& j, const AccountLockReportStatus& value);
+void from_json(const nlohmann::json& j, AccountLockReportStatus& value);
 void to_json(nlohmann::json& j, const ActorType& value);
 void from_json(const nlohmann::json& j, ActorType& value);
 void to_json(nlohmann::json& j, const AttestationMode& value);
@@ -94,14 +96,20 @@ void to_json(nlohmann::json& j, const TenantStatus& value);
 void from_json(const nlohmann::json& j, TenantStatus& value);
 void to_json(nlohmann::json& j, const UnknownAaguidAction& value);
 void from_json(const nlohmann::json& j, UnknownAaguidAction& value);
+void to_json(nlohmann::json& j, const UnlockOutcome& value);
+void from_json(const nlohmann::json& j, UnlockOutcome& value);
 void to_json(nlohmann::json& j, const UserNameSource& value);
 void from_json(const nlohmann::json& j, UserNameSource& value);
+void to_json(nlohmann::json& j, const UserRoleSource& value);
+void from_json(const nlohmann::json& j, UserRoleSource& value);
 void to_json(nlohmann::json& j, const UserStatus& value);
 void from_json(const nlohmann::json& j, UserStatus& value);
 
 // to_json OMITS a disengaged optional rather than emitting null (§27.4 rule 5). On a sparse
 // update those say opposite things -- "erase this" versus "leave it alone" -- and only omission
 // means the second.
+void to_json(nlohmann::json& j, const AccountLockReport& value);
+void from_json(const nlohmann::json& j, AccountLockReport& value);
 void to_json(nlohmann::json& j, const AcsEndpoint& value);
 void from_json(const nlohmann::json& j, AcsEndpoint& value);
 void to_json(nlohmann::json& j, const AddMemberRequest& value);
@@ -146,6 +154,8 @@ void to_json(nlohmann::json& j, const TokenExchangeTrustRequest& value);
 void from_json(const nlohmann::json& j, TokenExchangeTrustRequest& value);
 void to_json(nlohmann::json& j, const CreateFederationConfigRequest& value);
 void from_json(const nlohmann::json& j, CreateFederationConfigRequest& value);
+void to_json(nlohmann::json& j, const CreateFederationLinkInvitationRequest& value);
+void from_json(const nlohmann::json& j, CreateFederationLinkInvitationRequest& value);
 void to_json(nlohmann::json& j, const CreateGroupRequest& value);
 void from_json(const nlohmann::json& j, CreateGroupRequest& value);
 void to_json(nlohmann::json& j, const CreateIntermediateCaRequest& value);
@@ -224,6 +234,8 @@ void to_json(nlohmann::json& j, const TokenExchangeTrustResponse& value);
 void from_json(const nlohmann::json& j, TokenExchangeTrustResponse& value);
 void to_json(nlohmann::json& j, const FederationConfigResponse& value);
 void from_json(const nlohmann::json& j, FederationConfigResponse& value);
+void to_json(nlohmann::json& j, const FederationLinkInvitationResponse& value);
+void from_json(const nlohmann::json& j, FederationLinkInvitationResponse& value);
 void to_json(nlohmann::json& j, const FederationLinkResponse& value);
 void from_json(const nlohmann::json& j, FederationLinkResponse& value);
 void to_json(nlohmann::json& j, const GeneratedCaCertificate& value);
@@ -400,6 +412,10 @@ void to_json(nlohmann::json& j, const Tenant& value);
 void from_json(const nlohmann::json& j, Tenant& value);
 void to_json(nlohmann::json& j, const TenantSettingsOverride& value);
 void from_json(const nlohmann::json& j, TenantSettingsOverride& value);
+void to_json(nlohmann::json& j, const UnlockRequest& value);
+void from_json(const nlohmann::json& j, UnlockRequest& value);
+void to_json(nlohmann::json& j, const UnlockResponse& value);
+void from_json(const nlohmann::json& j, UnlockResponse& value);
 void to_json(nlohmann::json& j, const UpdateDirectoryConfig& value);
 void from_json(const nlohmann::json& j, UpdateDirectoryConfig& value);
 void to_json(nlohmann::json& j, const UpdateFederationConfigRequest& value);
@@ -430,6 +446,8 @@ void to_json(nlohmann::json& j, const UpdateUserRequest& value);
 void from_json(const nlohmann::json& j, UpdateUserRequest& value);
 void to_json(nlohmann::json& j, const UpdateWebhookRequest& value);
 void from_json(const nlohmann::json& j, UpdateWebhookRequest& value);
+void to_json(nlohmann::json& j, const UserRoleAssignment& value);
+void from_json(const nlohmann::json& j, UserRoleAssignment& value);
 void to_json(nlohmann::json& j, const WebauthnAttestationPolicy& value);
 void from_json(const nlohmann::json& j, WebauthnAttestationPolicy& value);
 void to_json(nlohmann::json& j, const WebhookResponse& value);

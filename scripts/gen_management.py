@@ -1711,6 +1711,14 @@ def paginated_models() -> list[str]:
     return sorted(out)
 
 
+# CONTRACT.md §5.2 rule 4 / §27.16 (d): the registry says `untyped` for these two (the spec's body
+# is a nullable StepUpRequest {current_password}). The surface is ONE optional Sensitive argument;
+# the body `{"current_password": ...}` is sent only when it is given, and no body (hence no
+# Content-Type) otherwise. Overridden here, not hand-edited, so --check does not revert it.
+STEP_UP_OPS = {("DELETE", "/api/v1/users/{user_id}/mfa-methods/{method_id}"),   # users.delete_mfa_method
+               ("POST", "/api/v1/users/{user_id}/reset-mfa")}                   # users.reset_mfa
+
+
 def op_params(namespace: str, op: dict[str, Any]) -> list[dict[str, str]]:
     """The C++ parameter list for one operation, required before defaulted."""
     implicit = implicit_of(namespace, op)
@@ -1740,6 +1748,13 @@ def op_params(namespace: str, op: dict[str, Any]) -> list[dict[str, str]]:
         model = model_type(op["request_schema"].lstrip("[]"))
         params.append({"name": "body", "decl": f"const {model}&", "kind": "body",
                        "wire": "", "required": "1", "text": "The request body."})
+
+    if op["request_body"] == "untyped" and (op["method"], op["path"]) in STEP_UP_OPS:
+        params.append({"name": "current_password",
+                       "decl": "const std::optional<Sensitive<std::string>>&",
+                       "kind": "stepup", "wire": "current_password", "required": "",
+                       "text": "The caller's current password (§5.2 rule 4): sent as "
+                               "`{\"current_password\": ...}` when given, no body otherwise."})
 
     if op["paginated"]:
         params.append({"name": "page", "decl": "const PageRequest&", "kind": "page",
@@ -2200,8 +2215,14 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
     if canonical in PRECHECKS:
         # A local refusal, before the request is built (see management_checks.hpp).
         out.append(f"    checks::{PRECHECKS[canonical]}(body);")
-    body_expr = "nlohmann::json(body)" if body_param else "std::nullopt"
-    if body_param:
+    step_up = next((p for p in params if p["kind"] == "stepup"), None)
+    if step_up:
+        # §5.2 rule 4: the body exists only when the password was given.
+        out.append("    std::optional<nlohmann::json> payload = std::nullopt;")
+        out.append("    if (current_password) {")
+        out.append('        payload = nlohmann::json{{"current_password", current_password->expose()}};')
+        out.append("    }")
+    elif body_param:
         out.append("    const std::optional<nlohmann::json> payload = nlohmann::json(body);")
     else:
         out.append("    const std::optional<nlohmann::json> payload = std::nullopt;")

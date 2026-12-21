@@ -1125,13 +1125,21 @@ public:
     /// `POST /api/v1/auth/webauthn/register/finish` (§24.1) — hand the
     /// authenticator's answer back and store the credential.
     ///
+    /// `current_password` (§5.2 rule 4, contract 1.74) is OPTIONAL and is sent as the
+    /// body's `current_password` member only when given. The server requires it (400
+    /// `validation_error`) once the account already has a confirmed factor, and answers a
+    /// wrong one with 401, which counts toward lockout; this call makes exactly one
+    /// attempt and never re-sends it. It is a Sensitive value and is never logged.
+    ///
     /// A `403` here is the one error whose BODY matters (§24.4 rule 1): the
     /// tenant's attestation policy rejected THIS authenticator, and the server's
     /// message is the only place that says which one would be accepted, so it is
     /// surfaced in the thrown AuthzError.
     WebauthnCredential webauthn_register_finish(const Sensitive<std::string>& state_token,
                                                 const std::string& credential_name,
-                                                const std::string& response);
+                                                const std::string& response,
+                                                const std::optional<Sensitive<std::string>>&
+                                                    current_password = std::nullopt);
 
     /// `POST /api/v1/auth/webauthn/authenticate/start` (§24.1) — begin the
     /// SECOND-FACTOR ceremony.
@@ -1218,7 +1226,13 @@ public:
 
     /// `POST /api/v1/auth/mfa/confirm` (§25.1) — activate the factor
     /// mfa_enroll() offered. Returns the server's own `mfa_enabled` answer.
-    bool mfa_confirm(const std::string& totp_code);
+    ///
+    /// `current_password` (§5.2 rule 4, contract 1.74) is OPTIONAL and sent as the body's
+    /// `current_password` member only when given; the server requires it (400) when the
+    /// account already has a confirmed factor and answers a wrong one with 401, which counts
+    /// toward lockout. One attempt, never re-sent. Sensitive: never logged.
+    bool mfa_confirm(const std::string& totp_code,
+                     const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
 
     /// `POST /api/v1/auth/mfa/setup/enroll` (§25.1) — start the enrolment a
     /// login() demanded.
@@ -1519,7 +1533,7 @@ public:
     /// construct or inspect one — the alternative was a second copy of the
     /// request plumbing living beside the first, which is exactly the "second,
     /// parallel stack" the §12.6 deferral warned about.
-    /// The CONTRACT.md §27 management surface: 202 operations across 29 namespaces.
+    /// The CONTRACT.md §27 management surface: 206 operations across 29 namespaces.
     ///
     /// `client.management().users().list()`. §27.3's C++ row is
     /// `client.service_accounts().rotate_secret(id)` — a method returning a handle,
@@ -1527,7 +1541,7 @@ public:
     ///
     /// Built on the same request path every other operation uses, so §3 CSRF, the §4
     /// cookie jar, the §5 tenant header, §6 TLS, §16 retry and §19 telemetry apply to all
-    /// 202 by construction rather than by 202 opportunities to forget one (§27.8).
+    /// 206 by construction rather than by 206 opportunities to forget one (§27.8).
     ///
     /// Returned by value: it holds a shared_ptr to the transport and a scope, and
     /// building one per call is what keeps `in_org()` from having anything shared to

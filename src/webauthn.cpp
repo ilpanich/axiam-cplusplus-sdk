@@ -148,7 +148,9 @@ void require_session(Client::Impl& impl, const char* operation) {
 std::string finish_body(const std::string& state_token,
                         const std::optional<std::string>& credential_name,
                         const std::string& response, const char* operation,
-                        const std::optional<std::string>& setup_token = std::nullopt) {
+                        const std::optional<std::string>& setup_token = std::nullopt,
+                        const std::optional<Sensitive<std::string>>& current_password =
+                            std::nullopt) {
     // Trim leading whitespace so the object check sees the first real byte; the
     // spliced text keeps whatever the platform produced from there on.
     std::size_t b = 0;
@@ -185,6 +187,11 @@ std::string finish_body(const std::string& state_token,
     }
     body += ",\"response\":";
     body += trimmed;  // VERBATIM — the whole point of this function.
+    if (current_password) {
+        // §5.2 rule 4 (contract 1.74): trails the spliced response, only when given.
+        body += ",\"current_password\":";
+        body += json(current_password->expose()).dump();
+    }
     body += "}";
     return body;
 }
@@ -383,7 +390,9 @@ WebauthnChallenge Client::webauthn_register_start() {
 
 WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>& state_token,
                                                     const std::string& credential_name,
-                                                    const std::string& response) {
+                                                    const std::string& response,
+                                                    const std::optional<Sensitive<std::string>>&
+                                                        current_password) {
     p_->ensure_open();
     require_session(*p_, "webauthn_register_finish");
     if (credential_name.empty()) {
@@ -394,7 +403,7 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
     }
 
     const std::string body = finish_body(detail::reveal(state_token), credential_name, response,
-                                         "webauthn_register_finish");
+                                         "webauthn_register_finish", std::nullopt, current_password);
     const HttpResponse resp = p_->send_raw(p_->build_request("POST", kRegisterFinish, body));
 
     if (resp.status == 403) {

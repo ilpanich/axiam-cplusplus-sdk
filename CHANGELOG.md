@@ -8,6 +8,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Changed
 
+- Contract 1.74 (§34.18): re-vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` (206 operations across 29
+  namespaces, was 202) and regenerated the §27 layer. **Source-breaking:** `UsersApi::list_roles()` now returns
+  `std::vector<UserRoleAssignment>` (was `RoleAssignment`; adds `source`, `group_id`, `group_name`), and
+  `OidcAuthorizeResponse` / `OidcCallbackResponse` gain required members (`state`, `external_account`), so aggregate
+  initialisation of them breaks. **Behaviour-breaking:** `users.update` may now answer `409` and `400` (own-email change
+  without `current_password`), and a refused sign-in is uniformly `401` "invalid credentials". New: `users.list_lock_reports`,
+  `get_lock_report`, `resolve_lock_report`, `invite_provider_link`; an optional trailing `current_password`
+  (`Sensitive<std::string>`, §5.2 rule 4) on `users.delete_mfa_method`, `users.reset_mfa` (body sent only when given; the
+  generator overrides the registry's `untyped`), `Client::mfa_confirm()` and `Client::webauthn_register_finish()`
+  (both source-compatible). §38 posture row: C++ | not bound | not bound | MUST (invitation) -- implemented.
 - CI: the docs workflow now publishes to `gh-pages` from a job under the `docs` environment, so required reviewers and a `v*` deployment-tag rule configured in repository settings gate the force-push (O-6).
 - Contract 1.73: re-vendored `CONTRACT.md` at the server's 1.73, which adds §6.3 (TLS 1.3 minimum, see
   Security; §34.17). This SDK conforms to §34.17 (a), (b) and (d), and records the (c) exception for a
