@@ -22,6 +22,21 @@ namespace {
 // error in template argument list") points at the use site rather than the directive.
 using namespace axiam::management;
 
+AXIAM_TEST("management model AccountLockReport round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
+
+    const auto value = wire.get<AccountLockReport>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<AccountLockReport>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model AcsEndpoint round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
         R"json({"binding": "http_post", "index": 1, "is_default": true, "url": "example"})json");
@@ -349,6 +364,21 @@ AXIAM_TEST("management model CreateFederationConfigRequest round-trips without l
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<CreateFederationConfigRequest>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model CreateFederationLinkInvitationRequest round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"federation_config_id": "11111111-1111-4111-8111-111111111111"})json");
+
+    const auto value = wire.get<CreateFederationLinkInvitationRequest>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<CreateFederationLinkInvitationRequest>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -937,6 +967,21 @@ AXIAM_TEST("management model FederationConfigResponse round-trips without losing
     AXIAM_CHECK(again == encoded);
 }
 
+AXIAM_TEST("management model FederationLinkInvitationResponse round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"expires_at": "2026-08-26T00:00:00Z", "federation_config_id": "11111111-1111-4111-8111-111111111111", "id": "11111111-1111-4111-8111-111111111111", "mail_sent": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
+
+    const auto value = wire.get<FederationLinkInvitationResponse>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<FederationLinkInvitationResponse>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model FederationLinkResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
         R"json({"created_at": "2026-08-26T00:00:00Z", "external_email": "example", "external_subject": "example", "federation_config_id": "11111111-1111-4111-8111-111111111111", "id": "11111111-1111-4111-8111-111111111111", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z", "user_id": "11111111-1111-4111-8111-111111111111"})json");
@@ -1344,7 +1389,7 @@ AXIAM_TEST("management model OAuth2Policy round-trips without losing a field") {
 
 AXIAM_TEST("management model OidcAuthorizeRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"config_id": "11111111-1111-4111-8111-111111111111", "nonce": "example", "redirect_uri": "example", "state": "example"})json");
+        R"json({"config_id": "11111111-1111-4111-8111-111111111111", "current_password": "example", "nonce": "example", "redirect_uri": "example", "state": "example"})json");
 
     const auto value = wire.get<OidcAuthorizeRequest>();
     const nlohmann::json encoded = value;
@@ -1359,7 +1404,7 @@ AXIAM_TEST("management model OidcAuthorizeRequest round-trips without losing a f
 
 AXIAM_TEST("management model OidcAuthorizeResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"url": "example"})json");
+        R"json({"state": "example", "url": "example"})json");
 
     const auto value = wire.get<OidcAuthorizeResponse>();
     const nlohmann::json encoded = value;
@@ -1389,7 +1434,7 @@ AXIAM_TEST("management model OidcCallbackRequest round-trips without losing a fi
 
 AXIAM_TEST("management model OidcCallbackResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"federation_link_id": "11111111-1111-4111-8111-111111111111", "newly_provisioned": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
+        R"json({"external_account": "example", "federation_link_id": "11111111-1111-4111-8111-111111111111", "newly_provisioned": true, "user_id": "11111111-1111-4111-8111-111111111111"})json");
 
     const auto value = wire.get<OidcCallbackResponse>();
     const nlohmann::json encoded = value;
@@ -2257,6 +2302,36 @@ AXIAM_TEST("management model TenantSettingsOverride round-trips without losing a
     AXIAM_CHECK(again == encoded);
 }
 
+AXIAM_TEST("management model UnlockRequest round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"outcome": "restore_previous", "resolution_note": "example"})json");
+
+    const auto value = wire.get<UnlockRequest>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<UnlockRequest>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model UnlockResponse round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
+
+    const auto value = wire.get<UnlockResponse>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<UnlockResponse>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model UpdateDirectoryConfig round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
         R"json({"base_dn": "example", "bind_dn": "example", "bind_secret": "example", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "trust_anchors_pem": ["example"], "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
@@ -2454,7 +2529,7 @@ AXIAM_TEST("management model UpdateTenant round-trips without losing a field") {
 
 AXIAM_TEST("management model UpdateUserRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"email": "example", "metadata": {}, "status": "Active", "username": "example"})json");
+        R"json({"current_password": "example", "email": "example", "metadata": {}, "status": "Active", "username": "example"})json");
 
     const auto value = wire.get<UpdateUserRequest>();
     const nlohmann::json encoded = value;
@@ -2479,6 +2554,21 @@ AXIAM_TEST("management model UpdateWebhookRequest round-trips without losing a f
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<UpdateWebhookRequest>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model UserRoleAssignment round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"group_id": "11111111-1111-4111-8111-111111111111", "group_name": "example", "inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "role": {"created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "is_global": true, "name": "example", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}, "source": "direct", "tenant_scope": ["11111111-1111-4111-8111-111111111111"]})json");
+
+    const auto value = wire.get<UserRoleAssignment>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<UserRoleAssignment>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -2510,6 +2600,32 @@ AXIAM_TEST("management model WebhookResponse round-trips without losing a field"
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<WebhookResponse>();
     AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management enum AccountLockReportStatus maps every value both ways") {
+    AXIAM_CHECK(to_wire(AccountLockReportStatus::Open) == "open");
+    AXIAM_CHECK(account_lock_report_status_from_wire("open") == AccountLockReportStatus::Open);
+    AXIAM_CHECK(to_wire(AccountLockReportStatus::Resolved) == "resolved");
+    AXIAM_CHECK(account_lock_report_status_from_wire("resolved") == AccountLockReportStatus::Resolved);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(account_lock_report_status_from_wire("__not_a_account_lock_report_status__") == AccountLockReportStatus::Unknown);
+    AXIAM_CHECK(AccountLockReportStatus::Unknown != AccountLockReportStatus::Open);
+    AXIAM_CHECK(AccountLockReportStatus::Unknown != AccountLockReportStatus::Resolved);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(AccountLockReportStatus::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(AccountLockReportStatus::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = AccountLockReportStatus::Open;
+    AXIAM_CHECK(j.get<std::string>() == "open");
+    AXIAM_CHECK(j.get<AccountLockReportStatus>() == AccountLockReportStatus::Open);
 }
 
 AXIAM_TEST("management enum ActorType maps every value both ways") {
@@ -3723,6 +3839,32 @@ AXIAM_TEST("management enum UnknownAaguidAction maps every value both ways") {
     AXIAM_CHECK(j.get<UnknownAaguidAction>() == UnknownAaguidAction::Allow);
 }
 
+AXIAM_TEST("management enum UnlockOutcome maps every value both ways") {
+    AXIAM_CHECK(to_wire(UnlockOutcome::RestorePrevious) == "restore_previous");
+    AXIAM_CHECK(unlock_outcome_from_wire("restore_previous") == UnlockOutcome::RestorePrevious);
+    AXIAM_CHECK(to_wire(UnlockOutcome::RejectReport) == "reject_report");
+    AXIAM_CHECK(unlock_outcome_from_wire("reject_report") == UnlockOutcome::RejectReport);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(unlock_outcome_from_wire("__not_a_unlock_outcome__") == UnlockOutcome::Unknown);
+    AXIAM_CHECK(UnlockOutcome::Unknown != UnlockOutcome::RestorePrevious);
+    AXIAM_CHECK(UnlockOutcome::Unknown != UnlockOutcome::RejectReport);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(UnlockOutcome::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(UnlockOutcome::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = UnlockOutcome::RestorePrevious;
+    AXIAM_CHECK(j.get<std::string>() == "restore_previous");
+    AXIAM_CHECK(j.get<UnlockOutcome>() == UnlockOutcome::RestorePrevious);
+}
+
 AXIAM_TEST("management enum UserNameSource maps every value both ways") {
     AXIAM_CHECK(to_wire(UserNameSource::Username) == "username");
     AXIAM_CHECK(user_name_source_from_wire("username") == UserNameSource::Username);
@@ -3747,6 +3889,32 @@ AXIAM_TEST("management enum UserNameSource maps every value both ways") {
     const nlohmann::json j = UserNameSource::Username;
     AXIAM_CHECK(j.get<std::string>() == "username");
     AXIAM_CHECK(j.get<UserNameSource>() == UserNameSource::Username);
+}
+
+AXIAM_TEST("management enum UserRoleSource maps every value both ways") {
+    AXIAM_CHECK(to_wire(UserRoleSource::Direct) == "direct");
+    AXIAM_CHECK(user_role_source_from_wire("direct") == UserRoleSource::Direct);
+    AXIAM_CHECK(to_wire(UserRoleSource::Group) == "group");
+    AXIAM_CHECK(user_role_source_from_wire("group") == UserRoleSource::Group);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(user_role_source_from_wire("__not_a_user_role_source__") == UserRoleSource::Unknown);
+    AXIAM_CHECK(UserRoleSource::Unknown != UserRoleSource::Direct);
+    AXIAM_CHECK(UserRoleSource::Unknown != UserRoleSource::Group);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(UserRoleSource::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(UserRoleSource::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = UserRoleSource::Direct;
+    AXIAM_CHECK(j.get<std::string>() == "direct");
+    AXIAM_CHECK(j.get<UserRoleSource>() == UserRoleSource::Direct);
 }
 
 AXIAM_TEST("management enum UserStatus maps every value both ways") {
@@ -4852,7 +5020,7 @@ AXIAM_TEST("management platform: client.platform() and management().platform() a
     AXIAM_CHECK(direct_path == "/health");
 }
 
-// §27.9: 166 models, 43 enums and 29 namespaces are covered above. Counted from the test
+// §27.9: 172 models, 46 enums and 29 namespaces are covered above. Counted from the test
 // registry rather than restated as a literal on both sides -- a case dropped by a bad
 // regeneration would still satisfy a tautology, and fails this instead.
 AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
@@ -4871,8 +5039,8 @@ AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
             ++equivalents;
         }
     }
-    AXIAM_CHECK(round_trips == 166);
-    AXIAM_CHECK(enum_maps == 43);
+    AXIAM_CHECK(round_trips == 172);
+    AXIAM_CHECK(enum_maps == 46);
     AXIAM_CHECK(rescopes == 29);
     AXIAM_CHECK(equivalents == 29);
 }

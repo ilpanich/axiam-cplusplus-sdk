@@ -17,7 +17,7 @@ checks, JWKS verification, and framework-agnostic route guards.
 Manifest pruning: not offered in any namespace (§27.10) — a manifest's `apply` never deletes, so a
 resource omitted from it is left alone, `network` included.
 
-Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **202 operations across 29 namespaces**.
+Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **206 operations across 29 namespaces**.
 
 Contract 1.59 (§34, the cross-SDK review of those ports) changes no wire shape; this SDK
 implements its clarifications and follow-up F-59-11: `ssf.poll` never keeps a `jti` it does
@@ -67,6 +67,15 @@ TLS state, and reports what it does through `axiam::post_quantum_kex_available()
 `Client::post_quantum_kex_available()` (`{ rest }`) and `Client::negotiated_key_exchange_group()`. There is no
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
 [Post-quantum key exchange](#post-quantum-key-exchange-contract-170-§62).
+
+Contract 1.74 (§34.18, security audit 2026-12-16 remediation) is implemented for what this SDK ships: (a) the optional
+`current_password` step-up (`Sensitive<std::string>`, §5.2 rule 4) on `users.update`, `users.delete_mfa_method`,
+`users.reset_mfa`, `mfa_confirm()` and `webauthn_register_finish()`, sent only when given and never re-sent after a
+`401`; (b) the account-lock-report operations and models; (d) `users.list_roles` returning `UserRoleAssignment`
+(`source`, `group_id`, `group_name`); (e) `federation.oidc_authorize` / `oidc_callback` with `current_password`, `state`
+and `external_account`; and `users.invite_provider_link`. The regenerated surface is **206 operations across 29
+namespaces**. §38 posture row: **C++ | not bound | not bound | MUST (invitation) — implemented**; the browser and native
+self-service link flows are not bound here, so an application starts a link from another client.
 
 Contract 1.73 (§6.3, TLS 1.3 minimum) is implemented for the same transport: every libcurl handle the SDK
 creates refuses anything below TLS 1.3, per handle and with no opt-out; see
@@ -2032,7 +2041,7 @@ sign path, in both directions. Worked example, including a transport skeleton:
 
 ## §27 Management API
 
-202 operations across 29 namespaces, reached through namespace handles that sit
+206 operations across 29 namespaces, reached through namespace handles that sit
 directly on the client — the form §27.3's C++ row specifies:
 
 ```cpp
@@ -2068,7 +2077,7 @@ makes committed generated code trustworthy rather than merely convenient.
 **It sits on the SDK's existing request path** (§27.8), not beside it. Every
 operation inherits §5's tenant/org headers, §6's TLS floor, §9's single-flight
 refresh, §16's retry policy and §19's telemetry by construction. An SDK whose
-management layer opened its own connection would have 202 endpoints outside its
+management layer opened its own connection would have 206 endpoints outside its
 own refresh guard; the suite asserts against that by driving the fake transport
 at the bottom of a real client, so a §27.8 violation fails the tests rather than
 passing them.

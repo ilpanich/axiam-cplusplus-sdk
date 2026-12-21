@@ -11,6 +11,44 @@
 
 namespace axiam::management {
 
+std::string to_wire(AccountLockReportStatus value) {
+    switch (value) {
+        case AccountLockReportStatus::Open: return "open";
+        case AccountLockReportStatus::Resolved: return "resolved";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case AccountLockReportStatus::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "open";
+}
+
+AccountLockReportStatus account_lock_report_status_from_wire(const std::string& value) {
+    if (value == "open") return AccountLockReportStatus::Open;
+    if (value == "resolved") return AccountLockReportStatus::Resolved;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return AccountLockReportStatus::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(AccountLockReportStatus value) {
+    if (value == AccountLockReportStatus::Unknown) {
+        throw std::invalid_argument("AccountLockReportStatus: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const AccountLockReportStatus& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, AccountLockReportStatus& value) {
+    value = account_lock_report_status_from_wire(j.get<std::string>());
+}
+
 std::string to_wire(ActorType value) {
     switch (value) {
         case ActorType::User: return "User";
@@ -1663,6 +1701,44 @@ void from_json(const nlohmann::json& j, UnknownAaguidAction& value) {
     value = unknown_aaguid_action_from_wire(j.get<std::string>());
 }
 
+std::string to_wire(UnlockOutcome value) {
+    switch (value) {
+        case UnlockOutcome::RestorePrevious: return "restore_previous";
+        case UnlockOutcome::RejectReport: return "reject_report";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case UnlockOutcome::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "restore_previous";
+}
+
+UnlockOutcome unlock_outcome_from_wire(const std::string& value) {
+    if (value == "restore_previous") return UnlockOutcome::RestorePrevious;
+    if (value == "reject_report") return UnlockOutcome::RejectReport;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return UnlockOutcome::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(UnlockOutcome value) {
+    if (value == UnlockOutcome::Unknown) {
+        throw std::invalid_argument("UnlockOutcome: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const UnlockOutcome& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, UnlockOutcome& value) {
+    value = unlock_outcome_from_wire(j.get<std::string>());
+}
+
 std::string to_wire(UserNameSource value) {
     switch (value) {
         case UserNameSource::Username: return "username";
@@ -1699,6 +1775,44 @@ static std::string send_wire(UserNameSource value) {
 void to_json(nlohmann::json& j, const UserNameSource& value) { j = send_wire(value); }
 void from_json(const nlohmann::json& j, UserNameSource& value) {
     value = user_name_source_from_wire(j.get<std::string>());
+}
+
+std::string to_wire(UserRoleSource value) {
+    switch (value) {
+        case UserRoleSource::Direct: return "direct";
+        case UserRoleSource::Group: return "group";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case UserRoleSource::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "direct";
+}
+
+UserRoleSource user_role_source_from_wire(const std::string& value) {
+    if (value == "direct") return UserRoleSource::Direct;
+    if (value == "group") return UserRoleSource::Group;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return UserRoleSource::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(UserRoleSource value) {
+    if (value == UserRoleSource::Unknown) {
+        throw std::invalid_argument("UserRoleSource: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const UserRoleSource& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, UserRoleSource& value) {
+    value = user_role_source_from_wire(j.get<std::string>());
 }
 
 std::string to_wire(UserStatus value) {
@@ -1767,6 +1881,65 @@ SetDirectoryConfig::SetDirectoryConfig(bool enabled, DirectoryKind kind, std::st
 
 SsfStreamInput::SsfStreamInput(std::string receiver_client_id, std::string audience, SsfDeliveryMethod delivery_method, std::vector<SsfEventType> events_allowed)
     : audience(std::move(audience)), delivery_method(delivery_method), events_allowed(std::move(events_allowed)), receiver_client_id(std::move(receiver_client_id)) {}
+
+void to_json(nlohmann::json& j, const AccountLockReport& value) {
+    j = nlohmann::json::object();
+    j["change_id"] = value.change_id;
+    j["changed_at"] = value.changed_at;
+    if (value.current_email) {
+        j["current_email"] = *value.current_email;
+    }
+    j["id"] = value.id;
+    j["lock_incomplete"] = value.lock_incomplete;
+    j["new_email"] = value.new_email;
+    j["old_email"] = value.old_email;
+    if (value.outcome) {
+        j["outcome"] = send_wire(*value.outcome);
+    }
+    j["previous_address_restored"] = value.previous_address_restored;
+    j["reported_at"] = value.reported_at;
+    if (value.resolution_note) {
+        j["resolution_note"] = *value.resolution_note;
+    }
+    if (value.resolved_at) {
+        j["resolved_at"] = *value.resolved_at;
+    }
+    if (value.resolved_by) {
+        j["resolved_by"] = *value.resolved_by;
+    }
+    j["status"] = send_wire(value.status);
+    j["tenant_id"] = value.tenant_id;
+    j["user_id"] = value.user_id;
+}
+
+void from_json(const nlohmann::json& j, AccountLockReport& value) {
+    value.change_id = j.at("change_id").get<std::string>();
+    value.changed_at = j.at("changed_at").get<std::string>();
+    if (auto it = j.find("current_email"); it != j.end() && !it->is_null()) {
+        value.current_email = it->get<std::string>();
+    }
+    value.id = j.at("id").get<std::string>();
+    value.lock_incomplete = j.at("lock_incomplete").get<bool>();
+    value.new_email = j.at("new_email").get<std::string>();
+    value.old_email = j.at("old_email").get<std::string>();
+    if (auto it = j.find("outcome"); it != j.end() && !it->is_null()) {
+        value.outcome = unlock_outcome_from_wire(it->get<std::string>());
+    }
+    value.previous_address_restored = j.at("previous_address_restored").get<bool>();
+    value.reported_at = j.at("reported_at").get<std::string>();
+    if (auto it = j.find("resolution_note"); it != j.end() && !it->is_null()) {
+        value.resolution_note = it->get<std::string>();
+    }
+    if (auto it = j.find("resolved_at"); it != j.end() && !it->is_null()) {
+        value.resolved_at = it->get<std::string>();
+    }
+    if (auto it = j.find("resolved_by"); it != j.end() && !it->is_null()) {
+        value.resolved_by = it->get<std::string>();
+    }
+    value.status = account_lock_report_status_from_wire(j.at("status").get<std::string>());
+    value.tenant_id = j.at("tenant_id").get<std::string>();
+    value.user_id = j.at("user_id").get<std::string>();
+}
 
 void to_json(nlohmann::json& j, const AcsEndpoint& value) {
     j = nlohmann::json::object();
@@ -2492,6 +2665,15 @@ void from_json(const nlohmann::json& j, CreateFederationConfigRequest& value) {
     if (auto it = j.find("userinfo_endpoint"); it != j.end() && !it->is_null()) {
         value.userinfo_endpoint = it->get<std::string>();
     }
+}
+
+void to_json(nlohmann::json& j, const CreateFederationLinkInvitationRequest& value) {
+    j = nlohmann::json::object();
+    j["federation_config_id"] = value.federation_config_id;
+}
+
+void from_json(const nlohmann::json& j, CreateFederationLinkInvitationRequest& value) {
+    value.federation_config_id = j.at("federation_config_id").get<std::string>();
 }
 
 void to_json(nlohmann::json& j, const CreateGroupRequest& value) {
@@ -3508,6 +3690,23 @@ void from_json(const nlohmann::json& j, FederationConfigResponse& value) {
     }
 }
 
+void to_json(nlohmann::json& j, const FederationLinkInvitationResponse& value) {
+    j = nlohmann::json::object();
+    j["expires_at"] = value.expires_at;
+    j["federation_config_id"] = value.federation_config_id;
+    j["id"] = value.id;
+    j["mail_sent"] = value.mail_sent;
+    j["user_id"] = value.user_id;
+}
+
+void from_json(const nlohmann::json& j, FederationLinkInvitationResponse& value) {
+    value.expires_at = j.at("expires_at").get<std::string>();
+    value.federation_config_id = j.at("federation_config_id").get<std::string>();
+    value.id = j.at("id").get<std::string>();
+    value.mail_sent = j.at("mail_sent").get<bool>();
+    value.user_id = j.at("user_id").get<std::string>();
+}
+
 void to_json(nlohmann::json& j, const FederationLinkResponse& value) {
     j = nlohmann::json::object();
     j["created_at"] = value.created_at;
@@ -4244,24 +4443,36 @@ void from_json(const nlohmann::json& j, OAuth2Policy& value) {
 void to_json(nlohmann::json& j, const OidcAuthorizeRequest& value) {
     j = nlohmann::json::object();
     j["config_id"] = value.config_id;
+    if (value.current_password) {
+        j["current_password"] = detail::reveal(*value.current_password);
+    }
     j["nonce"] = value.nonce;
     j["redirect_uri"] = value.redirect_uri;
-    j["state"] = value.state;
+    if (value.state) {
+        j["state"] = *value.state;
+    }
 }
 
 void from_json(const nlohmann::json& j, OidcAuthorizeRequest& value) {
     value.config_id = j.at("config_id").get<std::string>();
+    if (auto it = j.find("current_password"); it != j.end() && !it->is_null()) {
+        value.current_password = Sensitive<std::string>(it->get<std::string>());
+    }
     value.nonce = j.at("nonce").get<std::string>();
     value.redirect_uri = j.at("redirect_uri").get<std::string>();
-    value.state = j.at("state").get<std::string>();
+    if (auto it = j.find("state"); it != j.end() && !it->is_null()) {
+        value.state = it->get<std::string>();
+    }
 }
 
 void to_json(nlohmann::json& j, const OidcAuthorizeResponse& value) {
     j = nlohmann::json::object();
+    j["state"] = value.state;
     j["url"] = value.url;
 }
 
 void from_json(const nlohmann::json& j, OidcAuthorizeResponse& value) {
+    value.state = j.at("state").get<std::string>();
     value.url = j.at("url").get<std::string>();
 }
 
@@ -4284,12 +4495,14 @@ void from_json(const nlohmann::json& j, OidcCallbackRequest& value) {
 
 void to_json(nlohmann::json& j, const OidcCallbackResponse& value) {
     j = nlohmann::json::object();
+    j["external_account"] = value.external_account;
     j["federation_link_id"] = value.federation_link_id;
     j["newly_provisioned"] = value.newly_provisioned;
     j["user_id"] = value.user_id;
 }
 
 void from_json(const nlohmann::json& j, OidcCallbackResponse& value) {
+    value.external_account = j.at("external_account").get<std::string>();
     value.federation_link_id = j.at("federation_link_id").get<std::string>();
     value.newly_provisioned = j.at("newly_provisioned").get<bool>();
     value.user_id = j.at("user_id").get<std::string>();
@@ -6283,6 +6496,34 @@ void from_json(const nlohmann::json& j, TenantSettingsOverride& value) {
     }
 }
 
+void to_json(nlohmann::json& j, const UnlockRequest& value) {
+    j = nlohmann::json::object();
+    j["outcome"] = send_wire(value.outcome);
+    if (value.resolution_note) {
+        j["resolution_note"] = *value.resolution_note;
+    }
+}
+
+void from_json(const nlohmann::json& j, UnlockRequest& value) {
+    value.outcome = unlock_outcome_from_wire(j.at("outcome").get<std::string>());
+    if (auto it = j.find("resolution_note"); it != j.end() && !it->is_null()) {
+        value.resolution_note = it->get<std::string>();
+    }
+}
+
+void to_json(nlohmann::json& j, const UnlockResponse& value) {
+    j = nlohmann::json::object();
+    j["account_status"] = send_wire(value.account_status);
+    j["password_reset_sent"] = value.password_reset_sent;
+    j["report"] = value.report;
+}
+
+void from_json(const nlohmann::json& j, UnlockResponse& value) {
+    value.account_status = user_status_from_wire(j.at("account_status").get<std::string>());
+    value.password_reset_sent = j.at("password_reset_sent").get<bool>();
+    value.report = j.at("report").get<AccountLockReport>();
+}
+
 void to_json(nlohmann::json& j, const UpdateDirectoryConfig& value) {
     j = nlohmann::json::object();
     if (value.base_dn) {
@@ -7029,6 +7270,9 @@ void from_json(const nlohmann::json& j, UpdateTenant& value) {
 
 void to_json(nlohmann::json& j, const UpdateUserRequest& value) {
     j = nlohmann::json::object();
+    if (value.current_password) {
+        j["current_password"] = detail::reveal(*value.current_password);
+    }
     if (value.email) {
         j["email"] = *value.email;
     }
@@ -7045,6 +7289,9 @@ void to_json(nlohmann::json& j, const UpdateUserRequest& value) {
 }
 
 void from_json(const nlohmann::json& j, UpdateUserRequest& value) {
+    if (auto it = j.find("current_password"); it != j.end() && !it->is_null()) {
+        value.current_password = Sensitive<std::string>(it->get<std::string>());
+    }
     if (auto it = j.find("email"); it != j.end() && !it->is_null()) {
         value.email = it->get<std::string>();
     }
@@ -7094,6 +7341,47 @@ void from_json(const nlohmann::json& j, UpdateWebhookRequest& value) {
     if (auto it = j.find("url"); it != j.end() && !it->is_null()) {
         value.url = it->get<std::string>();
     }
+}
+
+void to_json(nlohmann::json& j, const UserRoleAssignment& value) {
+    j = nlohmann::json::object();
+    if (value.inherit) {
+        j["inherit"] = *value.inherit;
+    }
+    if (value.resource_id) {
+        j["resource_id"] = *value.resource_id;
+    }
+    j["role"] = value.role;
+    if (value.tenant_scope && !value.tenant_scope->empty()) {
+        j["tenant_scope"] = *value.tenant_scope;
+    }
+    if (value.group_id) {
+        j["group_id"] = *value.group_id;
+    }
+    if (value.group_name) {
+        j["group_name"] = *value.group_name;
+    }
+    j["source"] = send_wire(value.source);
+}
+
+void from_json(const nlohmann::json& j, UserRoleAssignment& value) {
+    if (auto it = j.find("inherit"); it != j.end() && !it->is_null()) {
+        value.inherit = it->get<bool>();
+    }
+    if (auto it = j.find("resource_id"); it != j.end() && !it->is_null()) {
+        value.resource_id = it->get<std::string>();
+    }
+    value.role = j.at("role").get<Role>();
+    if (auto it = j.find("tenant_scope"); it != j.end() && !it->is_null()) {
+        value.tenant_scope = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("group_id"); it != j.end() && !it->is_null()) {
+        value.group_id = it->get<std::string>();
+    }
+    if (auto it = j.find("group_name"); it != j.end() && !it->is_null()) {
+        value.group_name = it->get<std::string>();
+    }
+    value.source = user_role_source_from_wire(j.at("source").get<std::string>());
 }
 
 void to_json(nlohmann::json& j, const WebauthnAttestationPolicy& value) {

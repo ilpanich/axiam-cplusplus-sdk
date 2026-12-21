@@ -127,10 +127,13 @@ MfaEnrollment Client::mfa_enroll() {
     return read_enrollment(post(*p_, kMfaEnroll, "{}"));
 }
 
-bool Client::mfa_confirm(const std::string& totp_code) {
+bool Client::mfa_confirm(const std::string& totp_code,
+                         const std::optional<Sensitive<std::string>>& current_password) {
     p_->ensure_open();
     json body = json::object();
     body["totp_code"] = totp_code;
+    // §5.2 rule 4: present only when the caller gave one.
+    if (current_password) body["current_password"] = current_password->expose();
     const HttpResponse resp = post(*p_, kMfaConfirm, body.dump());
     const json j = json::parse(resp.body, nullptr, false);
     // The SERVER's answer, not the status code: a 200 that says

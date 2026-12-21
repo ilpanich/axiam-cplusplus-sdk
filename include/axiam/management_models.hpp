@@ -23,6 +23,34 @@
 
 namespace axiam::management {
 
+/// Whether a report still waits for a reviewer.
+enum class AccountLockReportStatus {
+    Open,  ///< Wire value `open`.
+    Resolved,  ///< Wire value `resolved`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a AccountLockReportStatus, for display and logs; never fails.
+///
+/// `AccountLockReportStatus::Unknown` spells as the empty string, which no server value is --
+/// and it is never SENT: a request carrying it is refused locally with std::invalid_argument
+/// (contract 1.60 B5) before any request, never written as `""` for the server to refuse
+/// (CONTRACT.md §34.2 P12.2, contract 1.59).
+std::string to_wire(AccountLockReportStatus value);
+
+/// Parse a wire value into a AccountLockReportStatus.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `AccountLockReportStatus::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1).
+/// Throwing fails the WHOLE response, so one field of one record would take down the page it
+/// arrived on -- including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+AccountLockReportStatus account_lock_report_status_from_wire(const std::string& value);
+
 /// The `ActorType` enumeration from the server's OpenAPI document.
 enum class ActorType {
     User,  ///< Wire value `User`.
@@ -1386,6 +1414,35 @@ std::string to_wire(UnknownAaguidAction value);
 /// `switch` over this enum needs an `Unknown` arm.
 UnknownAaguidAction unknown_aaguid_action_from_wire(const std::string& value);
 
+/// Where the unlock's password-reset mail goes: the reviewer's decision (O-7b, maintainer
+/// decision D-b), recorded on the report.
+enum class UnlockOutcome {
+    RestorePrevious,  ///< Wire value `restore_previous`.
+    RejectReport,  ///< Wire value `reject_report`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a UnlockOutcome, for display and logs; never fails.
+///
+/// `UnlockOutcome::Unknown` spells as the empty string, which no server value is -- and it is
+/// never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(UnlockOutcome value);
+
+/// Parse a wire value into a UnlockOutcome.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `UnlockOutcome::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails
+/// the WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+UnlockOutcome unlock_outcome_from_wire(const std::string& value);
+
 /// Which AXIAM attribute becomes the downstream `userName`. The mapping is a fixed attribute
 /// set, not a mapping language (D-57).
 enum class UserNameSource {
@@ -1414,6 +1471,34 @@ std::string to_wire(UserNameSource value);
 /// turns a new server state into a wrong one, and on this surface these values gate access. A
 /// `switch` over this enum needs an `Unknown` arm.
 UserNameSource user_name_source_from_wire(const std::string& value);
+
+/// Where a user's role assignment comes from.
+enum class UserRoleSource {
+    Direct,  ///< Wire value `direct`.
+    Group,  ///< Wire value `group`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a UserRoleSource, for display and logs; never fails.
+///
+/// `UserRoleSource::Unknown` spells as the empty string, which no server value is -- and it is
+/// never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(UserRoleSource value);
+
+/// Parse a wire value into a UserRoleSource.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `UserRoleSource::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails
+/// the WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+UserRoleSource user_role_source_from_wire(const std::string& value);
 
 /// The `UserStatus` enumeration from the server's OpenAPI document.
 enum class UserStatus {
@@ -1449,6 +1534,7 @@ UserStatus user_status_from_wire(const std::string& value);
 
 // Forward declarations. The spec's types reference each other freely and in both directions, so
 // every struct is named before any is defined.
+struct AccountLockReport;
 struct AcsEndpoint;
 struct AddMemberRequest;
 struct AddServiceAccountMemberRequest;
@@ -1468,6 +1554,7 @@ struct ConsentView;
 struct CreateCaCertificateRequest;
 struct CreateCertificateRequest;
 struct CreateFederationConfigRequest;
+struct CreateFederationLinkInvitationRequest;
 struct CreateGroupRequest;
 struct CreateIntermediateCaRequest;
 struct CreateNetworkReplyProfileRequest;
@@ -1498,6 +1585,7 @@ struct EmailVerificationPolicy;
 struct EncryptRequest;
 struct EncryptedExport;
 struct FederationConfigResponse;
+struct FederationLinkInvitationResponse;
 struct FederationLinkResponse;
 struct GeneratedCaCertificate;
 struct GeneratedCertificate;
@@ -1595,6 +1683,8 @@ struct TenantSettingsOverride;
 struct TokenExchangeTrustRequest;
 struct TokenExchangeTrustResponse;
 struct TokenPolicy;
+struct UnlockRequest;
+struct UnlockResponse;
 struct UpdateDirectoryConfig;
 struct UpdateFederationConfigRequest;
 struct UpdateGroup;
@@ -1612,10 +1702,55 @@ struct UpdateUserRequest;
 struct UpdateWebhookRequest;
 struct UserAttributeMap;
 struct UserResponse;
+struct UserRoleAssignment;
 struct WebauthnAttestationPolicy;
 struct WebauthnPolicy;
 struct WebhookResponse;
 struct SsfStreamChanges;
+
+/// A report filed by the owner of an old address through an email-change notice: "this change
+/// was not me, lock the account".
+struct AccountLockReport {
+    /// The email change the report is about.
+    std::string change_id;
+    /// When the email change was made.
+    std::string changed_at;
+    /// The account's address once the lock was done: `old_email` when it was restored, the
+    /// address the account had otherwise. Optional.
+    std::optional<std::string> current_email = std::nullopt;
+    /// The report id.
+    std::string id;
+    /// `true` until every step of the lock finished: the password scramble, the removal of
+    /// every TOTP secret and WebAuthn credential, and the revocation of every session and
+    /// refresh token (O-7b, L2). The redemption files the report with it set; the handler
+    /// clears it only once all of those succeeded, so a crash or a failure part-way leaves it
+    /// set, and the unlock completes the wipe before anything else.
+    bool lock_incomplete;
+    /// The address the change wrote.
+    std::string new_email;
+    /// The address before the change; the account was put back on it.
+    std::string old_email;
+    /// The server's `outcome` field. Optional.
+    std::optional<UnlockOutcome> outcome = std::nullopt;
+    /// Whether the lock put the account back on `old_email` (O-7b, H2b). `false` when that
+    /// address belonged to another account of the tenant: the account then kept
+    /// `current_email`, which the lock marked unverified.
+    bool previous_address_restored;
+    /// When the report was filed (the link was used).
+    std::string reported_at;
+    /// The reviewer's note. Optional.
+    std::optional<std::string> resolution_note = std::nullopt;
+    /// When a reviewer resolved it. Optional.
+    std::optional<std::string> resolved_at = std::nullopt;
+    /// The reviewer who resolved it. Optional.
+    std::optional<std::string> resolved_by = std::nullopt;
+    /// `open` until a reviewer resolves it.
+    AccountLockReportStatus status;
+    /// The tenant of the account.
+    std::string tenant_id;
+    /// The locked account.
+    std::string user_id;
+};
 
 /// One `AssertionConsumerService` endpoint of a service provider. The list of these is an
 /// **allow-list**, checked the way OAuth2 redirect URIs are: an `AuthnRequest` naming an ACS
@@ -2241,6 +2376,12 @@ struct CreateFederationConfigRequest {
     std::optional<TokenExchangeTrustRequest> token_exchange = std::nullopt;
     /// OAuth2-variant userinfo endpoint. Required for `OAuth2`. Optional.
     std::optional<std::string> userinfo_endpoint = std::nullopt;
+};
+
+/// `POST /api/v1/users/{user_id}/federation-link-invitations`.
+struct CreateFederationLinkInvitationRequest {
+    /// The provider the user is invited to link.
+    std::string federation_config_id;
 };
 
 /// The `CreateGroupRequest` schema from the server's OpenAPI document.
@@ -2983,6 +3124,20 @@ struct FederationConfigResponse {
     std::optional<std::string> userinfo_endpoint = std::nullopt;
 };
 
+/// An invitation that was mailed. The secret is never returned.
+struct FederationLinkInvitationResponse {
+    /// When the mailed link stops working.
+    std::string expires_at;
+    /// The provider.
+    std::string federation_config_id;
+    /// Invitation id.
+    std::string id;
+    /// Whether the mail was enqueued.
+    bool mail_sent;
+    /// The invited user.
+    std::string user_id;
+};
+
 /// The `FederationLinkResponse` schema from the server's OpenAPI document.
 struct FederationLinkResponse {
     /// The server's `created_at` field.
@@ -3609,16 +3764,27 @@ struct OAuth2Policy {
 struct OidcAuthorizeRequest {
     /// ID of the federation config to use.
     std::string config_id;
-    /// Nonce for replay protection (generated by the caller).
+    /// U-2b — the caller's current password (step-up). Required: linking a provider adds a way
+    /// to sign in to the caller's account. Optional.
+    std::optional<Sensitive<std::string>> current_password = std::nullopt;
+    /// Nonce for replay protection (generated by the caller). Ignored: the server generates and
+    /// keeps its own.
     std::string nonce;
-    /// Redirect URI the external IdP should return the user to.
+    /// Redirect URI the external IdP should return the user to: an origin this deployment's
+    /// console is served from (U-bundle review L4), as for `/users/me/federation-links/start`.
     std::string redirect_uri;
-    /// CSRF state value (generated by the caller).
-    std::string state;
+    /// Accepted for compatibility and **ignored** (U-bundle review L4): the server generates
+    /// the `state`, writes it into the authorization URL and returns it in the response. A
+    /// caller-chosen value would let whoever chose it plant a link attempt another session
+    /// completes. Optional.
+    std::optional<std::string> state = std::nullopt;
 };
 
 /// The `OidcAuthorizeResponse` schema from the server's OpenAPI document.
 struct OidcAuthorizeResponse {
+    /// The `state` the server generated and put in `url` (U-bundle review L4). The provider
+    /// returns it; pass it to `oidc/callback`.
+    std::string state;
     /// The full authorization URL to redirect the user to.
     std::string url;
 };
@@ -3643,11 +3809,15 @@ struct OidcCallbackRequest {
 
 /// The `OidcCallbackResponse` schema from the server's OpenAPI document.
 struct OidcCallbackResponse {
+    /// The provider account that was linked, as its owner can recognise it: the email the
+    /// provider reported, or its subject masked to the last four characters (U-bundle review
+    /// M2).
+    std::string external_account;
     /// The server's `federation_link_id` field.
     std::string federation_link_id;
     /// The server's `newly_provisioned` field.
     bool newly_provisioned;
-    /// The server's `user_id` field.
+    /// The caller, to whose account the identity is linked (U-2b).
     std::string user_id;
 };
 
@@ -5249,6 +5419,31 @@ struct TenantSettingsOverride {
     std::optional<std::string> webauthn_user_verification = std::nullopt;
 };
 
+/// Body of `POST /api/v1/account-lock-reports/{report_id}/unlock`.
+struct UnlockRequest {
+    /// Where the password-reset mail goes, and so which address the account is put on,
+    /// verified: `restore_previous` (the report's `old_email`; the report is genuine) or
+    /// `reject_report` (the report's `new_email`; the change was genuine). Required. Verify the
+    /// person out of band, never through either mailbox.
+    UnlockOutcome outcome;
+    /// The reviewer's note: how the request was checked. Recorded on the report; at most 2000
+    /// characters. Optional.
+    std::optional<std::string> resolution_note = std::nullopt;
+};
+
+/// What the unlock did.
+struct UnlockResponse {
+    /// The account's status after the unlock (`Active` unless it was in a state other than
+    /// `Locked`, which the unlock leaves alone).
+    UserStatus account_status;
+    /// Whether a password-reset mail was enqueued to the address `outcome` chose. `false` for
+    /// an account whose password is not AXIAM's (directory or federated) and when the daily
+    /// reset limit refused it.
+    bool password_reset_sent;
+    /// The resolved report.
+    AccountLockReport report;
+};
+
 /// `PATCH /api/v1/tenants/{tenant_id}/directory` — a **sparse** update. Every member optional:
 /// absent leaves the stored value, and for the two nullable members an explicit `null` clears
 /// it.
@@ -5607,6 +5802,11 @@ struct UpdateTenant {
 /// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
 /// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
 struct UpdateUserRequest {
+    /// The caller's current password. Required when a user changes their OWN email address —
+    /// the address a password reset is mailed to — as `POST /api/v1/auth/password/change`
+    /// requires it (SB-08). Ignored on every other update, and on an administrator's update of
+    /// another user. Optional.
+    std::optional<Sensitive<std::string>> current_password = std::nullopt;
     /// The server's `email` field. Optional.
     std::optional<std::string> email = std::nullopt;
     /// The server's `metadata` field. Optional.
@@ -5634,6 +5834,33 @@ struct UpdateWebhookRequest {
     std::optional<Sensitive<std::string>> secret = std::nullopt;
     /// The server's `url` field. Optional.
     std::optional<std::string> url = std::nullopt;
+};
+
+/// One row of `GET /users/{user_id}/roles`: the assignment plus its origin.
+struct UserRoleAssignment {
+    /// Whether the assignment reaches the descendants of `resource_id` as well as the resource
+    /// itself (`true`, the default, and the value of every assignment written before the field
+    /// existed) or applies at that resource only (`false`). Optional.
+    std::optional<bool> inherit = std::nullopt;
+    /// `None` means the role was assigned globally (no resource scope). Optional.
+    std::optional<std::string> resource_id = std::nullopt;
+    /// The server's `role` field.
+    Role role;
+    /// The tenants this assignment reaches. See [`TenantScope`]. Optional.
+    std::optional<std::vector<std::string>> tenant_scope = std::nullopt;
+    /// The group the role comes from; present only for `source: "group"`, and only when the
+    /// caller also holds `groups:get` (U-bundle review L2). Optional.
+    std::optional<std::string> group_id = std::nullopt;
+    /// Name of that group, under the same condition as `group_id`. Optional.
+    std::optional<std::string> group_name = std::nullopt;
+    /// Whether the role was assigned to the user or inherited from a group. A role held both
+    /// ways is listed twice, once per source.
+    UserRoleSource source;
+
+    /// Whether this assignment inherits (CONTRACT.md §27.13 S-10 rule 3). `inherit` above is
+    /// `std::nullopt` both when the server omitted the field and when it explicitly sent
+    /// `true`; EITHER WAY that means inherits. Read this, never `inherit.value_or(false)`.
+    bool inherits() const noexcept { return inherit.value_or(true); }
 };
 
 /// Per-tenant WebAuthn attestation policy (D5). One row per tenant; an absent row means

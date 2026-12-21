@@ -216,18 +216,24 @@ std::vector<MfaMethodResponse> UsersApi::list_mfa_methods(const std::string& use
     return Transport::decode<std::vector<MfaMethodResponse>>(response, "users.list_mfa_methods");
 }
 
-void UsersApi::delete_mfa_method(const std::string& user_id, const std::string& method_id) {
+void UsersApi::delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password) {
     const std::vector<PathValue> values{{"user_id", user_id}, {"method_id", method_id}};
     const std::vector<QueryValue> query{};
-    const std::optional<nlohmann::json> payload = std::nullopt;
+    std::optional<nlohmann::json> payload = std::nullopt;
+    if (current_password) {
+        payload = nlohmann::json{{"current_password", current_password->expose()}};
+    }
     transport_->send("users.delete_mfa_method", "DELETE", "/api/v1/users/{user_id}/mfa-methods/{method_id}",
                                             values, query, payload);
 }
 
-void UsersApi::reset_mfa(const std::string& user_id) {
+void UsersApi::reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password) {
     const std::vector<PathValue> values{{"user_id", user_id}};
     const std::vector<QueryValue> query{};
-    const std::optional<nlohmann::json> payload = std::nullopt;
+    std::optional<nlohmann::json> payload = std::nullopt;
+    if (current_password) {
+        payload = nlohmann::json{{"current_password", current_password->expose()}};
+    }
     transport_->send("users.reset_mfa", "POST", "/api/v1/users/{user_id}/reset-mfa",
                                             values, query, payload);
 }
@@ -242,14 +248,14 @@ UserResponse UsersApi::unlock(const std::string& user_id) {
     return Transport::decode<UserResponse>(response, "users.unlock");
 }
 
-std::vector<RoleAssignment> UsersApi::list_roles(const std::string& user_id) {
+std::vector<UserRoleAssignment> UsersApi::list_roles(const std::string& user_id) {
     const std::vector<PathValue> values{{"user_id", user_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("users.list_roles", "GET", "/api/v1/users/{user_id}/roles",
                                             values, query, payload);
 
-    return Transport::decode<std::vector<RoleAssignment>>(response, "users.list_roles");
+    return Transport::decode<std::vector<UserRoleAssignment>>(response, "users.list_roles");
 }
 
 std::vector<SessionResponse> UsersApi::list_sessions(const std::string& user_id) {
@@ -260,6 +266,47 @@ std::vector<SessionResponse> UsersApi::list_sessions(const std::string& user_id)
                                             values, query, payload);
 
     return Transport::decode<std::vector<SessionResponse>>(response, "users.list_sessions");
+}
+
+Page<AccountLockReport> UsersApi::list_lock_reports(const PageRequest& page, const std::optional<std::string>& status) {
+    const std::vector<PathValue> values{};
+    auto query = Transport::paging(page);
+    query.push_back({"status", status});
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("users.list_lock_reports", "GET", "/api/v1/account-lock-reports",
+                                            values, query, payload);
+
+    return Transport::to_page<AccountLockReport>(response, page, "users.list_lock_reports");
+}
+
+AccountLockReport UsersApi::get_lock_report(const std::string& report_id) {
+    const std::vector<PathValue> values{{"report_id", report_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("users.get_lock_report", "GET", "/api/v1/account-lock-reports/{report_id}",
+                                            values, query, payload);
+
+    return Transport::decode<AccountLockReport>(response, "users.get_lock_report");
+}
+
+UnlockResponse UsersApi::resolve_lock_report(const std::string& report_id, const UnlockRequest& body) {
+    const std::vector<PathValue> values{{"report_id", report_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = nlohmann::json(body);
+    const auto response = transport_->send("users.resolve_lock_report", "POST", "/api/v1/account-lock-reports/{report_id}/unlock",
+                                            values, query, payload);
+
+    return Transport::decode<UnlockResponse>(response, "users.resolve_lock_report");
+}
+
+FederationLinkInvitationResponse UsersApi::invite_provider_link(const std::string& user_id, const CreateFederationLinkInvitationRequest& body) {
+    const std::vector<PathValue> values{{"user_id", user_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = nlohmann::json(body);
+    const auto response = transport_->send("users.invite_provider_link", "POST", "/api/v1/users/{user_id}/federation-link-invitations",
+                                            values, query, payload);
+
+    return Transport::decode<FederationLinkInvitationResponse>(response, "users.invite_provider_link");
 }
 
 GroupsApi::GroupsApi(std::shared_ptr<Transport> transport, CallScope scope)
@@ -2628,7 +2675,7 @@ PlatformApi ManagementApi::platform() const {
 namespace axiam {
 
 // The one place the §27 surface is attached to a Client. Defined here rather than in client.cpp
-// so that translation unit keeps knowing nothing about the 202 generated operations.
+// so that translation unit keeps knowing nothing about the 206 generated operations.
 management::ManagementApi Client::management() {
     p_->ensure_open();
     management::CallScope scope;

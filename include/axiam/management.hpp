@@ -386,7 +386,8 @@ public:
     ///
     /// @param user_id The `{user_id}` path parameter.
     /// @param method_id The `{method_id}` path parameter.
-    void delete_mfa_method(const std::string& user_id, const std::string& method_id);
+    /// @param current_password The caller's current password (§5.2 rule 4): sent as `{"current_password": ...}` when given, no body otherwise.
+    void delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
 
     /// `POST /api/v1/users/{user_id}/reset-mfa`
     ///
@@ -395,7 +396,8 @@ public:
     /// Returns nothing; the server answers with an empty body.
     ///
     /// @param user_id The `{user_id}` path parameter.
-    void reset_mfa(const std::string& user_id);
+    /// @param current_password The caller's current password (§5.2 rule 4): sent as `{"current_password": ...}` when given, no body otherwise.
+    void reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
 
     /// `POST /api/v1/users/{user_id}/unlock`
     ///
@@ -412,7 +414,7 @@ public:
     /// plain vector and never a Page (§27.4 rule 4).
     ///
     /// @param user_id The `{user_id}` path parameter.
-    std::vector<RoleAssignment> list_roles(const std::string& user_id);
+    std::vector<UserRoleAssignment> list_roles(const std::string& user_id);
 
     /// `GET /api/v1/users/{user_id}/sessions`
     ///
@@ -423,6 +425,40 @@ public:
     ///
     /// @param user_id The `{user_id}` path parameter.
     std::vector<SessionResponse> list_sessions(const std::string& user_id);
+
+    /// `GET /api/v1/account-lock-reports`
+    ///
+    /// `GET /api/v1/account-lock-reports`.
+    ///
+    /// Returns ONE page. `Page::total` is the server's count across all pages and is not
+    /// `items.size()` -- see §27.4 rule 4.
+    ///
+    /// @param page Which page to fetch; defaults to the first.
+    /// @param status The optional `status` query parameter.
+    Page<AccountLockReport> list_lock_reports(const PageRequest& page = {}, const std::optional<std::string>& status = std::nullopt);
+
+    /// `GET /api/v1/account-lock-reports/{report_id}`
+    ///
+    /// `GET /api/v1/account-lock-reports/{report_id}`.
+    ///
+    /// @param report_id The `{report_id}` path parameter.
+    AccountLockReport get_lock_report(const std::string& report_id);
+
+    /// `POST /api/v1/account-lock-reports/{report_id}/unlock`
+    ///
+    /// `POST /api/v1/account-lock-reports/{report_id}/unlock`.
+    ///
+    /// @param report_id The `{report_id}` path parameter.
+    /// @param body The request body.
+    UnlockResponse resolve_lock_report(const std::string& report_id, const UnlockRequest& body);
+
+    /// `POST /api/v1/users/{user_id}/federation-link-invitations`
+    ///
+    /// `POST /api/v1/users/{user_id}/federation-link-invitations`.
+    ///
+    /// @param user_id The `{user_id}` path parameter.
+    /// @param body The request body.
+    FederationLinkInvitationResponse invite_provider_link(const std::string& user_id, const CreateFederationLinkInvitationRequest& body);
 
 private:
     std::shared_ptr<Transport> transport_;
@@ -2816,7 +2852,7 @@ private:
     CallScope scope_;
 };
 
-/// The CONTRACT.md §27 management surface: 202 operations across 29 namespaces.
+/// The CONTRACT.md §27 management surface: 206 operations across 29 namespaces.
 ///
 /// Reached as `client.management()`. Each accessor hands back a namespace handle (§27.2) that
 /// can be re-scoped per call with `in_org()` / `for_tenant()`.

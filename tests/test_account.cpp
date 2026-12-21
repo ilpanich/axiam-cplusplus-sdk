@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 
+#include "secret_util.hpp"
 #include "assert.hpp"
 #include "axiam/client.hpp"
 #include "fake_transport.hpp"
@@ -278,6 +279,26 @@ AXIAM_TEST("account: mfa_confirm sends the code and reports the server's answer"
     // factor that did not turn on; collapsing the two loses that.
     r->confirm_body = R"({"mfa_enabled":false})";
     AXIAM_REQUIRE_FALSE(client.mfa_confirm("123456"));
+}
+
+AXIAM_TEST("account: mfa_confirm carries current_password only when given (§5.2 rule 4)") {
+    {
+        auto st = std::make_shared<axtest::FakeState>();
+        auto r = std::make_shared<Replies>();
+        const std::string pw = axtest::random_secret("");
+        auto client = signed_in_client(st, r);
+        AXIAM_REQUIRE(client.mfa_confirm("123456", axiam::Sensitive<std::string>(pw)));
+        const std::string body = last_body(*st, "/mfa/confirm");
+        AXIAM_REQUIRE(contains(body, R"("totp_code":"123456")"));
+        AXIAM_REQUIRE(contains(body, "\"current_password\":\"" + pw + "\""));
+    }
+    {
+        auto st = std::make_shared<axtest::FakeState>();
+        auto r = std::make_shared<Replies>();
+        auto client = signed_in_client(st, r);
+        AXIAM_REQUIRE(client.mfa_confirm("123456"));
+        AXIAM_REQUIRE_FALSE(contains(last_body(*st, "/mfa/confirm"), "current_password"));
+    }
 }
 
 AXIAM_TEST("account: enrolment is two calls and nothing composes them") {
