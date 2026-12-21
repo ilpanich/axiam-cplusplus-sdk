@@ -6,6 +6,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
 ### Changed
 
 - Contract 1.74 (§34.18): re-vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` (206 operations across 29
