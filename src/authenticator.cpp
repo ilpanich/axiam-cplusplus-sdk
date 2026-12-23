@@ -252,9 +252,13 @@ AxiamUser TokenAuthenticator::authenticate_checked(
 
     AxiamUser user;
     user.tenant_id = token_tenant;
-    if (payload.contains("sub") && payload.at("sub").is_string()) {
-        user.user_id = payload.at("sub").get<std::string>();
+    // `sub` is who every later decision is made for: a token naming nobody
+    // authenticates nobody, and require_access would have no subject to send.
+    if (!payload.contains("sub") || !payload.at("sub").is_string() ||
+        payload.at("sub").get<std::string>().empty()) {
+        throw AuthError("authentication_failed: token has no sub claim");
     }
+    user.user_id = payload.at("sub").get<std::string>();
     // §11.2 rule 11(b): `roles` is usable only as a JSON array of strings. Absent and
     // malformed are both "the token says nothing about roles" and keep no partial
     // list -- `["admin", 7]` must not leave "admin" behind. An empty array is the

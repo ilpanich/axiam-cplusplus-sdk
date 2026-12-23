@@ -19,7 +19,7 @@
 //      named clock skew);
 //   4. `nbf`, when present, is an integer and has arrived (same skew);
 //   5. `tenant_id` is present, is a non-empty string, and equals the tenant this
-//      authenticator was configured with;
+//      authenticator was configured with, and `sub` is a non-empty string;
 //   6. optionally, `iss` / `aud` match configured expectations.
 //
 // Anything missing, malformed or mismatched is a failure — the authenticator

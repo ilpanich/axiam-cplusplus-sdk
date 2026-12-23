@@ -1036,3 +1036,20 @@ AXIAM_TEST("§11.2 rule 11(d), (g): require_scope reads only the scope claim, wh
     // Any-of semantics.
     AXIAM_CHECK(scope_guard_passes(",\"scope\":\"read\"", "read"));
 }
+
+// H-045: a token that names no subject authenticates nobody.
+AXIAM_TEST("authenticator rejects a token with no subject") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+
+    const std::string rest = std::string("\"tenant_id\":\"") + kTenant +
+                             "\",\"exp\":" + std::to_string(kNow + 900) + "}";
+    for (const std::string& sub : {std::string(""), std::string("\"sub\":\"\","),
+                                   std::string("\"sub\":null,"), std::string("\"sub\":7,")}) {
+        const std::string jwt = key.make_jwt("EdDSA", "{" + sub + rest);
+        AXIAM_REQUIRE_THROWS_AS(auth.authenticate(jwt), AuthError);
+        AXIAM_CHECK_FALSE(auth.try_authenticate(jwt).has_value());
+    }
+}

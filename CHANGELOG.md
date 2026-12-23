@@ -6,6 +6,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Security
+
+- `TokenAuthenticator` refuses a token whose `sub` is missing or empty, instead of returning an
+  identity with an empty `user_id`.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed
