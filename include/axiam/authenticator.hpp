@@ -173,6 +173,9 @@ public:
     /// Always `std::nullopt`: a cookie credential cannot be admitted without
     /// knowing the request method (CONTRACT.md §3a), which this form is not
     /// given. Kept so that existing callers fail closed; use the overload below.
+    [[deprecated(
+        "always returns std::nullopt: CONTRACT.md section 3a needs the request method and "
+        "X-CSRF-Token; use token_from_cookie_header(cookie_header, method, csrf_header)")]]
     static std::optional<std::string> token_from_cookie_header(const std::string& cookie_header);
 
     /// Extract the `axiam_access` token from a `Cookie` request header value,

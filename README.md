@@ -407,7 +407,7 @@ return axiam::TokenAuthenticator::token_from_cookie_header(
     r.header("Cookie"), r.method(), r.header("X-CSRF-Token"));   // throws AuthzError (403)
 ```
 
-The one-argument `token_from_cookie_header()` returns `std::nullopt` for every header.
+The one-argument `token_from_cookie_header()` is deprecated and returns `std::nullopt` for every header.
 
 #### The session-revocation feed (§10.4, contract 1.44, opt-in)
 

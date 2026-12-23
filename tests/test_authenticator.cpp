@@ -385,8 +385,11 @@ AXIAM_TEST("credential extraction helpers") {
     AXIAM_CHECK_FALSE(read("axiam_access=").has_value());
     AXIAM_CHECK_FALSE(read("").has_value());
     // §3a: the form that is not told the method hands out nothing.
+#pragma GCC diagnostic push  // the deprecated form is what is under test
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     AXIAM_CHECK_FALSE(
         TokenAuthenticator::token_from_cookie_header("axiam_access=tok").has_value());
+#pragma GCC diagnostic pop
 }
 
 // ---------------------------------------------------------------------------
@@ -1069,10 +1072,13 @@ AXIAM_TEST("a cookie credential read without the method is not admitted") {
     const std::string jwt =
         key.make_jwt("EdDSA", claims("\"exp\":" + std::to_string(kNow + 900)));
 
+#pragma GCC diagnostic push  // the deprecated form is what is under test
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     AxiamGuard<std::string> guard(auth.guard_authenticator<std::string>(
         [](const std::string& cookie) {
             return TokenAuthenticator::token_from_cookie_header(cookie);
         }));
+#pragma GCC diagnostic pop
     AXIAM_REQUIRE_THROWS_AS(guard("axiam_access=" + jwt + "; axiam_csrf=x"), AuthError);
 }
 

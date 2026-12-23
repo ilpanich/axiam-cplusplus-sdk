@@ -17,6 +17,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   one-argument form now returns `std::nullopt` for every header, because it cannot tell a read from
   a write. Cookie sessions must move to the new overload and map `AuthzError` to 403; bearer
   requests are unaffected.
+  The one-argument form is now marked `[[deprecated]]`, so each remaining call is reported at compile
+  time (an error in a build that turns warnings into errors).
 
 ## [1.7.1] - 2026-12-22
 
