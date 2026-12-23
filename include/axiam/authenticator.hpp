@@ -170,8 +170,26 @@ public:
     /// Returns nullopt when the scheme is absent or is not `Bearer`.
     static std::optional<std::string> bearer_from_authorization(const std::string& header_value);
 
-    /// Extract the `axiam_access` token from a `Cookie` request header value.
+    /// Always `std::nullopt`: a cookie credential cannot be admitted without
+    /// knowing the request method (CONTRACT.md §3a), which this form is not
+    /// given. Kept so that existing callers fail closed; use the overload below.
     static std::optional<std::string> token_from_cookie_header(const std::string& cookie_header);
+
+    /// Extract the `axiam_access` token from a `Cookie` request header value,
+    /// applying the CONTRACT.md §3a double-submit check.
+    ///
+    /// @param method      the request method, exactly as received. On anything
+    ///        other than `GET`, `HEAD` or `OPTIONS` (an empty string included)
+    ///        `csrf_header` must equal the `axiam_csrf` cookie.
+    /// @param csrf_header the `X-CSRF-Token` request header, or empty.
+    /// @return the token, or `std::nullopt` when there is no `axiam_access`
+    ///         cookie.
+    /// @throws AuthzError (HTTP 403) when the check fails. A request carrying
+    ///         `Authorization: Bearer` is exempt: try bearer_from_authorization()
+    ///         first.
+    static std::optional<std::string> token_from_cookie_header(const std::string& cookie_header,
+                                                               const std::string& method,
+                                                               const std::string& csrf_header);
 
     /// Build a §10 guard authenticator: given a way to pull the raw credential
     /// out of a framework request, returns the functor AxiamGuard expects. The

@@ -395,6 +395,20 @@ claim is refused. The skew is a named, bounded constant: it defaults to
 > named expert primitive: it validates the signature and nothing else, so a
 > guard fed from it accepts expired tokens and tokens minted for another tenant.
 
+**Cookie credentials (§3a).** A guard that also accepts the `axiam_access` cookie must apply the
+double-submit CSRF check, so the cookie extractor takes the request method and the
+`X-CSRF-Token` header. Try the bearer header first (it is exempt):
+
+```cpp
+if (auto bearer = axiam::TokenAuthenticator::bearer_from_authorization(r.header("Authorization"))) {
+    return bearer;
+}
+return axiam::TokenAuthenticator::token_from_cookie_header(
+    r.header("Cookie"), r.method(), r.header("X-CSRF-Token"));   // throws AuthzError (403)
+```
+
+The one-argument `token_from_cookie_header()` returns `std::nullopt` for every header.
+
 #### The session-revocation feed (§10.4, contract 1.44, opt-in)
 
 §10.2 records the gap this narrows: local verification proves a token was issued

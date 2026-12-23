@@ -375,13 +375,18 @@ AXIAM_TEST("credential extraction helpers") {
     AXIAM_CHECK_FALSE(TokenAuthenticator::bearer_from_authorization("Bearer ").has_value());
     AXIAM_CHECK_FALSE(TokenAuthenticator::bearer_from_authorization("").has_value());
 
-    AXIAM_CHECK(*TokenAuthenticator::token_from_cookie_header(
-                    "axiam_csrf=c; axiam_access=tok; axiam_refresh=r") == "tok");
-    AXIAM_CHECK(*TokenAuthenticator::token_from_cookie_header("axiam_access=tok") == "tok");
+    const auto read = [](const std::string& header) {
+        return TokenAuthenticator::token_from_cookie_header(header, "GET", "");
+    };
+    AXIAM_CHECK(*read("axiam_csrf=c; axiam_access=tok; axiam_refresh=r") == "tok");
+    AXIAM_CHECK(*read("axiam_access=tok") == "tok");
+    AXIAM_CHECK_FALSE(read("axiam_csrf=c; other=x").has_value());
+    AXIAM_CHECK_FALSE(read("x_axiam_access=tok").has_value());
+    AXIAM_CHECK_FALSE(read("axiam_access=").has_value());
+    AXIAM_CHECK_FALSE(read("").has_value());
+    // §3a: the form that is not told the method hands out nothing.
     AXIAM_CHECK_FALSE(
-        TokenAuthenticator::token_from_cookie_header("axiam_csrf=c; other=x").has_value());
-    AXIAM_CHECK_FALSE(TokenAuthenticator::token_from_cookie_header("axiam_access=").has_value());
-    AXIAM_CHECK_FALSE(TokenAuthenticator::token_from_cookie_header("").has_value());
+        TokenAuthenticator::token_from_cookie_header("axiam_access=tok").has_value());
 }
 
 // ---------------------------------------------------------------------------
@@ -1052,4 +1057,55 @@ AXIAM_TEST("authenticator rejects a token with no subject") {
         AXIAM_REQUIRE_THROWS_AS(auth.authenticate(jwt), AuthError);
         AXIAM_CHECK_FALSE(auth.try_authenticate(jwt).has_value());
     }
+}
+
+// H-043 (CONTRACT.md §3a): an extractor that is not told the method cannot know
+// whether a cookie-borne request changes state, so it must not admit one.
+AXIAM_TEST("a cookie credential read without the method is not admitted") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+    const std::string jwt =
+        key.make_jwt("EdDSA", claims("\"exp\":" + std::to_string(kNow + 900)));
+
+    AxiamGuard<std::string> guard(auth.guard_authenticator<std::string>(
+        [](const std::string& cookie) {
+            return TokenAuthenticator::token_from_cookie_header(cookie);
+        }));
+    AXIAM_REQUIRE_THROWS_AS(guard("axiam_access=" + jwt + "; axiam_csrf=x"), AuthError);
+}
+
+// CONTRACT.md §3a rule 4: the four cases, through the guard.
+AXIAM_TEST("guard applies the double-submit check to a cookie credential") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+    const std::string jwt =
+        key.make_jwt("EdDSA", claims("\"exp\":" + std::to_string(kNow + 900)));
+
+    struct Request {
+        std::string method, authorization, cookie, csrf;
+    };
+    AxiamGuard<Request> guard(auth.guard_authenticator<Request>(
+        [](const Request& r) -> std::optional<std::string> {
+            if (auto bearer = TokenAuthenticator::bearer_from_authorization(r.authorization)) {
+                return bearer;
+            }
+            return TokenAuthenticator::token_from_cookie_header(r.cookie, r.method, r.csrf);
+        }));
+    const std::string cookie = "axiam_access=" + jwt + "; axiam_csrf=x";
+
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", cookie, "y"}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"DELETE", "", cookie, "xx"}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"get", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", "axiam_access=" + jwt, "x"}), AuthzError);
+    AXIAM_CHECK(guard({"POST", "", cookie, "x"}).user_id == "user-1");
+    AXIAM_CHECK(guard({"POST", "Bearer " + jwt, "", ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"GET", "", cookie, ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"HEAD", "", cookie, ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"OPTIONS", "", cookie, ""}).user_id == "user-1");
 }

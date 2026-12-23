@@ -3,6 +3,7 @@
 #include <exception>
 
 #include <nlohmann/json.hpp>
+#include <openssl/crypto.h>
 
 namespace axiam {
 
@@ -52,6 +53,26 @@ std::string trim(const std::string& s) {
     if (first == std::string::npos) return {};
     const auto last = s.find_last_not_of(" \t");
     return s.substr(first, last - first + 1);
+}
+
+/// The value of the first non-empty cookie named exactly `name` in a `Cookie`
+/// header value.
+std::optional<std::string> cookie_value(const std::string& cookie_header, const std::string& name) {
+    std::size_t pos = 0;
+    while (pos <= cookie_header.size()) {
+        const auto end = cookie_header.find(';', pos);
+        const std::string pair =
+            trim(cookie_header.substr(pos, end == std::string::npos ? std::string::npos : end - pos));
+        const auto eq = pair.find('=');
+        if (eq != std::string::npos && pair.substr(0, eq) == name) {
+            const std::string value = trim(pair.substr(eq + 1));
+            if (!value.empty()) return value;
+            return std::nullopt;
+        }
+        if (end == std::string::npos) break;
+        pos = end + 1;
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -316,24 +337,24 @@ std::optional<std::string> TokenAuthenticator::bearer_from_authorization(
     return token;
 }
 
-std::optional<std::string> TokenAuthenticator::token_from_cookie_header(
-    const std::string& cookie_header) {
-    const std::string name = "axiam_access";
-    std::size_t pos = 0;
-    while (pos <= cookie_header.size()) {
-        const auto end = cookie_header.find(';', pos);
-        const std::string pair =
-            trim(cookie_header.substr(pos, end == std::string::npos ? std::string::npos : end - pos));
-        const auto eq = pair.find('=');
-        if (eq != std::string::npos && pair.substr(0, eq) == name) {
-            const std::string value = trim(pair.substr(eq + 1));
-            if (!value.empty()) return value;
-            return std::nullopt;
-        }
-        if (end == std::string::npos) break;
-        pos = end + 1;
-    }
+std::optional<std::string> TokenAuthenticator::token_from_cookie_header(const std::string&) {
+    // CONTRACT.md §3a: without the request method this cannot tell a read from a
+    // state-changing request, so no cookie credential is handed out at all.
     return std::nullopt;
+}
+
+std::optional<std::string> TokenAuthenticator::token_from_cookie_header(
+    const std::string& cookie_header, const std::string& method, const std::string& csrf_header) {
+    auto token = cookie_value(cookie_header, "axiam_access");
+    if (!token.has_value()) return std::nullopt;
+    // Exact, case-sensitive: HTTP methods are.
+    if (method == "GET" || method == "HEAD" || method == "OPTIONS") return token;
+    const auto cookie = cookie_value(cookie_header, "axiam_csrf");
+    if (!cookie.has_value() || csrf_header.size() != cookie->size() ||
+        CRYPTO_memcmp(csrf_header.data(), cookie->data(), cookie->size()) != 0) {
+        throw AuthzError("authorization_denied: CSRF validation failed");
+    }
+    return token;
 }
 
 }  // namespace axiam

@@ -10,6 +10,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 - `TokenAuthenticator` refuses a token whose `sub` is missing or empty, instead of returning an
   identity with an empty `user_id`.
+- The cookie extractor now applies the CONTRACT §3a double-submit check. New overload
+  `TokenAuthenticator::token_from_cookie_header(cookie_header, method, csrf_header)`: it throws
+  `AuthzError` (403) when a method other than `GET`, `HEAD` or `OPTIONS` has no `X-CSRF-Token`
+  equal to the `axiam_csrf` cookie. **Upgrade note (breaking behaviour, same signature):** the
+  one-argument form now returns `std::nullopt` for every header, because it cannot tell a read from
+  a write. Cookie sessions must move to the new overload and map `AuthzError` to 403; bearer
+  requests are unaffected.
 
 ## [1.7.1] - 2026-12-22
 
