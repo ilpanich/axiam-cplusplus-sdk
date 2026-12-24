@@ -2383,6 +2383,9 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   a refused `Remove` stops the run and says which assignment remains. An `Update` whose assign
   fails restores the previous assignment and reports both outcomes
   (`ApplyReport::restore_attempted`, `restore_succeeded`, `restore_error`, `failed_binding`).
+  Only a change of `inherit` alone, on the same scope, unassigns before it assigns. **If the
+  process ends between the two calls, the subject holds neither binding until the next `apply`.**
+  If the role has a `deny` grant, losing it for that time widens the subject's access.
   A manifest does not state `tenant_scope`: an `Update` keeps the assignment's own, and a
   `Create` for a subject that already holds the role copies theirs when they all agree and
   refuses (`ManifestError`, before any write) when they differ. A `Create` for a subject that
