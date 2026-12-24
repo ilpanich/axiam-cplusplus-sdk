@@ -56,6 +56,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `accept_permission_tokens = true` beside `expected_audience = "axiam:user"`; its identities then
   carry `AxiamUser::permissions`, which `require_access` enforces, and `require_role` /
   `require_scope` refuse.
+- **`manifest` matches a resource by name and parent** (§27.6 rule 2), not by name alone. A
+  resource declared without `depends_on` is a root: if the server holds that name only under a
+  parent, `plan` now shows a create, so declare the parent chain first and read the `plan`. Two
+  server resources of one name under one parent, and two declarations of one, are refused.
+
 ### Added
 
 - Manifests can bind one role to a subject on several scopes (contract 1.75 draft, §27.6.1; RS-1):
@@ -69,6 +74,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed
 
+- `plan` and `apply` no longer update, or bind a role to, a resource of the same name under
+  another parent. A binding on a declared resource is no longer refused because a namesake exists
+  elsewhere in the tree.
 - `Page::next_request()` continues at the page's offset plus the rows received. It stepped by the
   requested limit, so a walk with a limit over 200 (the server's cap) skipped rows.
   `PageRequest::next()` is unchanged and is right only for limits up to 200.

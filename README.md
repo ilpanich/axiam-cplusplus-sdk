@@ -2309,6 +2309,11 @@ binding to a resource, and a plain binding names none) all throw
 `ManifestError` from `validate()`, which `plan()` calls itself. Discovering
 that halfway through, with no rollback, is strictly worse.
 
+**A resource is identified by its name and its parent** (§27.6 rule 2). `depends_on` naming
+another declared resource is the parent; without it the resource is a root, and a resource of the
+same name further down the tree is not matched. Two resources of one name under one parent are
+refused, on the server by `plan` and in the manifest by `validate()`.
+
 **A resource's `resource_type` is stated, or the manifest is refused —
 never silently `"folder"`.** `CreateResourceRequest.resource_type` is required
 by the server's schema, so a manifest entity that leaves it empty is refused

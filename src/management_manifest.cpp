@@ -38,6 +38,15 @@ const ManifestEntity* find_key_of_kind(const Manifest& m, const std::string& key
 
 // The name a declaration is matched against: a permission is known by its action, and
 // everything else (including a service account, §27.6.1 item 3) by its name.
+/// The key of the declared resource `e` is nested in; a dependency of another kind is not
+/// a parent.
+std::optional<std::string> parent_key(const Manifest& m, const ManifestEntity& e) {
+    if (e.depends_on && find_key_of_kind(m, *e.depends_on, ManifestKind::Resource)) {
+        return e.depends_on;
+    }
+    return std::nullopt;
+}
+
 const std::string& match_name(const ManifestEntity& e) {
     return e.kind == ManifestKind::Permission ? e.action : e.name;
 }
@@ -68,14 +77,23 @@ const char* action_name(ChangeAction action) {
 
 // One existing object: the id an update needs, the fields manifests currently compare
 // (a description; a resource's metadata as JSON text), and -- service accounts only,
-// whose only unique index is client_id (§27.6.1 item 3), and resources, whose names need
-// not be unique -- whether the name matched more than one existing object.
+// whose only unique index is client_id (§27.6.1 item 3) -- whether the name matched more
+// than one existing object. Resources are kept apart: a name alone does not identify one.
 struct Existing {
     std::string id;
     std::string description;
-    std::string metadata;    // resources only; "" elsewhere (never compared elsewhere)
-    bool ambiguous = false;  // service accounts and resources
+    bool ambiguous = false;  // service accounts
 };
+
+struct ResourceRow {
+    std::string id;
+    std::optional<std::string> parent_id;
+    std::string metadata;  // JSON text
+};
+// Every existing resource by name: names repeat under different parents (§27.6 rule 2).
+using ResourceRows = std::multimap<std::string, ResourceRow>;
+// Declared resource key -> server id, for the resources that exist.
+using ResourceIds = std::map<std::string, std::string>;
 
 using ExistingSet = std::map<std::string, Existing>;
 
@@ -443,6 +461,19 @@ void ManifestApi::validate(const Manifest& manifest) {
         }
     }
 
+    // Two resources are one object when they share a name and a parent (§27.6 rule 2).
+    std::map<std::pair<std::string, std::string>, std::string> nested;  // -> key
+    for (const auto& e : manifest.entities) {
+        if (e.kind != ManifestKind::Resource) continue;
+        const std::string parent = parent_key(manifest, e).value_or("");
+        const auto [first, fresh] = nested.emplace(std::make_pair(parent, e.name), e.key);
+        if (!fresh) {
+            throw ManifestError("manifest: \"" + first->second + "\" and \"" + e.key +
+                                "\" are both resource \"" + e.name +
+                                "\" under one parent -- declare it once (CONTRACT.md §27.6)");
+        }
+    }
+
     // A dangling reference is invisible until apply reaches the entity that needs it, by
     // which point the objects before it are already created.
     for (const auto& e : manifest.entities) {
@@ -632,10 +663,6 @@ namespace {
 // A resource does not: `Resource` has no description property, so read_existing() can
 // only ever report an empty one, and drift must not be computed from a field that does
 // not exist.
-bool has_description(ManifestKind kind) {
-    return kind != ManifestKind::Resource;
-}
-
 // Read the tenant's current state for one kind, every page of it (§27.4 rule 4). Only the
 // kinds a manifest mentions are scanned: a manifest declaring two permissions has no
 // business listing every group in the tenant, and on a large tenant that is one request
@@ -653,23 +680,20 @@ ExistingSet read_existing(const ManagementApi& api, ManifestKind kind) {
 
     switch (kind) {
         case ManifestKind::Resource:
-            for (const auto& r : walk([&api](const PageRequest& p) { return api.resources().list(p); })) {
-                add(r.name, Existing{r.id, "", r.metadata, false});
-            }
-            break;
+            break;  // read_resources(): a name alone does not identify one
         case ManifestKind::Permission:
             for (const auto& p : walk([&api](const PageRequest& q) { return api.permissions().list(q); })) {
-                add(p.action, Existing{p.id, p.description, "", false});
+                add(p.action, Existing{p.id, p.description, false});
             }
             break;
         case ManifestKind::Role:
             for (const auto& r : walk([&api](const PageRequest& p) { return api.roles().list(p); })) {
-                add(r.name, Existing{r.id, r.description, "", false});
+                add(r.name, Existing{r.id, r.description, false});
             }
             break;
         case ManifestKind::Group:
             for (const auto& g : walk([&api](const PageRequest& p) { return api.groups().list(p); })) {
-                add(g.name, Existing{g.id, g.description, "", false});
+                add(g.name, Existing{g.id, g.description, false});
             }
             break;
         case ManifestKind::NetworkPolicy:
@@ -680,9 +704,17 @@ ExistingSet read_existing(const ManagementApi& api, ManifestKind kind) {
             // §27.6.1 item 3: "The natural key is `name`, and the server does not
             // enforce it." plan() refuses an ambiguous one before reading its id.
             for (const auto& a : walk([&api](const PageRequest& p) { return api.service_accounts().list(p); })) {
-                add(a.name, Existing{a.id, a.description.value_or(""), "", false});
+                add(a.name, Existing{a.id, a.description.value_or(""), false});
             }
             break;
+    }
+    return out;
+}
+
+ResourceRows read_resources(const ManagementApi& api) {
+    ResourceRows out;
+    for (const auto& r : walk([&api](const PageRequest& p) { return api.resources().list(p); })) {
+        out.emplace(r.name, ResourceRow{r.id, r.parent_id, r.metadata});
     }
     return out;
 }
@@ -705,38 +737,23 @@ std::set<std::string> tenant_set(const std::optional<std::vector<std::string>>& 
 // The plan entries for one subject's role bindings (§27.6.1): for each role its `roles[]`
 // names, the scopes listed there against ALL the subject's assignments of that role, as
 // Creates, then Updates (both in manifest order), then Removes (tenant-wide first, then by
-// resource id). A role it does not name is not looked at. `resources` is what the server
-// holds, by name.
+// resource id). A role it does not name is not looked at. `resources` holds the server ids
+// of the declared resources that exist.
 std::vector<PlannedChange> plan_bindings(const PlannedChange& subject, const Manifest& manifest,
                                          const std::vector<RoleAssignment>& held,
-                                         const ExistingSet& resources) {
+                                         const ResourceIds& resources) {
     const ManifestEntity& e = subject.entity;
 
-    // The server id of a declared resource, when it exists; its name must say which one.
+    // The server id of a declared resource, when it exists.
     const auto resource_id_of = [&](const std::string& key) -> std::optional<std::string> {
-        const auto* declared = find_key_of_kind(manifest, key, ManifestKind::Resource);
-        const auto twins = std::count_if(
-            manifest.entities.begin(), manifest.entities.end(), [&](const ManifestEntity& other) {
-                return other.kind == ManifestKind::Resource && other.name == declared->name;
-            });
-        const auto found = resources.find(declared->name);
-        if (twins > 1 || (found != resources.end() && found->second.ambiguous)) {
-            throw ManifestError("manifest: \"" + e.key + "\" binds a role on resource \"" + key +
-                                "\", but more than one resource is named \"" + declared->name +
-                                "\", so plan cannot tell which assignment this declares "
-                                "(CONTRACT.md §27.6.1)");
-        }
+        const auto found = resources.find(key);
         if (found == resources.end()) return std::nullopt;
-        return found->second.id;
+        return found->second;
     };
     // The manifest key of a server resource id, for the plan to name it by.
     const auto resource_key_of = [&](const std::string& id) -> std::optional<std::string> {
-        for (const auto& other : manifest.entities) {
-            if (other.kind != ManifestKind::Resource) continue;
-            const auto found = resources.find(other.name);
-            if (found != resources.end() && !found->second.ambiguous && found->second.id == id) {
-                return other.key;
-            }
+        for (const auto& [key, held_id] : resources) {
+            if (held_id == id) return key;
         }
         return std::nullopt;
     };
@@ -1150,6 +1167,8 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
 
     // One read per KIND, not one per entity: ten roles is one list call.
     std::map<ManifestKind, ExistingSet> cache;
+    std::optional<ResourceRows> resource_rows;
+    ResourceIds resource_ids;
 
     // §27.6.2: the `network` namespace is read through its own handle, once.
     NetworkApi network = api.network();
@@ -1159,6 +1178,43 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
     for (const auto& e : entities) {
         if (is_network(e.kind)) {
             out.changes.push_back(plan_network_entity(e, manifest, network, network_read));
+            continue;
+        }
+        if (e.kind == ManifestKind::Resource) {
+            if (!resource_rows) resource_rows = read_resources(api);
+            PlannedChange change;
+            change.entity = e;
+            change.action = ChangeAction::Create;
+            // §27.6 rule 2: a resource is known by its name WITHIN its parent. A child of
+            // a resource still to be created cannot exist yet.
+            const auto parent = parent_key(manifest, e);
+            std::optional<std::string> parent_id;
+            if (parent && resource_ids.count(*parent)) parent_id = resource_ids.at(*parent);
+            std::vector<const ResourceRow*> matches;
+            if (!parent || parent_id) {
+                const auto [first, last] = resource_rows->equal_range(e.name);
+                for (auto it = first; it != last; ++it) {
+                    if (it->second.parent_id == parent_id) matches.push_back(&it->second);
+                }
+            }
+            if (matches.size() > 1) {
+                throw ManifestError(
+                    "manifest: resource \"" + e.key + "\" names \"" + e.name + "\" " +
+                    (parent ? "under \"" + *parent + "\"" : std::string("with no parent")) +
+                    ", and the server holds " + std::to_string(matches.size()) +
+                    " resources of that name there -- plan cannot tell which one this "
+                    "declares (CONTRACT.md §27.6 rule 2)");
+            }
+            if (!matches.empty()) {
+                change.id = matches.front()->id;
+                resource_ids[e.key] = matches.front()->id;
+                // §27.6.1 item 1: metadata drift is JSON VALUE equality of the whole
+                // object. A resource has no description to compare.
+                const bool drifted = e.metadata_json &&
+                                     !metadata_equal(*e.metadata_json, matches.front()->metadata);
+                change.action = drifted ? ChangeAction::Update : ChangeAction::Unchanged;
+            }
+            out.changes.push_back(std::move(change));
             continue;
         }
         if (cache.find(e.kind) == cache.end()) {
@@ -1187,19 +1243,8 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
             // manifest says nothing about, and treating that as drift would make every
             // plan report a change and every apply overwrite work nobody claimed.
             //
-            // And only what the SERVER carries, which is why has_description() exists: a
-            // resource has no description field at all, so a manifest that gives one is
-            // documenting its own file. Comparing that against the empty string the read
-            // necessarily produced would mark the resource drifted, update it, and mark
-            // it drifted again on the next run -- §27.6 rule 6 says apply-then-plan is
-            // all-Unchanged, and a manifest that never converges is the exact failure it
-            // rules out.
-            bool drifted = has_description(e.kind) && !e.description.empty() &&
-                           e.description != found->second.description;
-            // §27.6.1 item 1: metadata drift is JSON VALUE equality of the whole object.
-            if (e.kind == ManifestKind::Resource && e.metadata_json) {
-                drifted = drifted || !metadata_equal(*e.metadata_json, found->second.metadata);
-            }
+            const bool drifted = !e.description.empty() &&
+                                 e.description != found->second.description;
             change.action = drifted ? ChangeAction::Update : ChangeAction::Unchanged;
         }
         if ((e.kind != ManifestKind::Group && e.kind != ManifestKind::ServiceAccount) ||
@@ -1209,7 +1254,7 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
         }
         std::vector<RoleAssignment> held;
         if (change.id) held = held_assignments(api, e.kind, *change.id);
-        auto bindings = plan_bindings(change, manifest, held, cache[ManifestKind::Resource]);
+        auto bindings = plan_bindings(change, manifest, held, resource_ids);
         out.changes.push_back(std::move(change));
         for (auto& binding : bindings) out.changes.push_back(std::move(binding));
     }

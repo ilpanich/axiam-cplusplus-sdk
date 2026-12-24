@@ -217,4 +217,147 @@ AXIAM_TEST("§13 row-17: a resource with no stated resource_type is refused clie
     AXIAM_CHECK(st->count() == 0);
 }
 
+// ---------------------------------------------------------------------------
+// §27.6 rule 2: a resource's natural key is its name within its parent
+// ---------------------------------------------------------------------------
+
+constexpr const char* kOtherId = "44444444-4444-4444-8444-444444444444";
+constexpr const char* kDocsA = "55555555-5555-4555-8555-555555555555";
+constexpr const char* kDocsB = "66666666-6666-4666-8666-666666666666";
+
+ManifestEntity resource(const std::string& key, const std::string& name,
+                        std::optional<std::string> in = std::nullopt) {
+    ManifestEntity e;
+    e.kind = ManifestKind::Resource;
+    e.key = key;
+    e.name = name;
+    e.resource_type = "folder";
+    e.depends_on = std::move(in);
+    return e;
+}
+
+std::shared_ptr<FakeState> holding(json rows) {
+    auto st = std::make_shared<FakeState>();
+    st->router = [rows = std::move(rows)](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(rows));
+        }
+        if (req.url.find("/groups") != std::string::npos ||
+            req.url.find("/roles") != std::string::npos) {
+            return ok(json{{"items", json::array()}, {"total", 0}});
+        }
+        return ok_empty();
+    };
+    return st;
+}
+
+std::string planned(const Plan& plan, const std::string& key) {
+    for (const auto& c : plan.changes) {
+        if (c.entity.key != key || c.binding) continue;
+        const std::string action = c.action == ChangeAction::Create   ? "create"
+                                   : c.action == ChangeAction::Update ? "update"
+                                                                      : "unchanged";
+        return action + (c.id ? " " + *c.id : "");
+    }
+    return "absent";
+}
+
+Plan plan_of(std::shared_ptr<FakeState> st, const Manifest& manifest) {
+    auto client = login_client(st);
+    client.login("a", "b");
+    return client.management().manifest().plan(manifest);
+}
+
+AXIAM_TEST("§27.6 rule 2: a root is not matched by a namesake under a parent") {
+    const auto st = holding(json::array({resource_json(kRootId, "a", "folder"),
+                                         resource_json(kDocsA, "docs", "folder", kRootId)}));
+    const auto plan = plan_of(st, Manifest{{resource("docs", "docs")}});
+    AXIAM_CHECK(planned(plan, "docs") == "create");
+}
+
+AXIAM_TEST("§27.6 rule 2: a child is matched under its own parent only") {
+    const auto rows = json::array({resource_json(kRootId, "a", "folder"),
+                                   resource_json(kOtherId, "b", "folder"),
+                                   resource_json(kDocsA, "docs", "folder", kRootId)});
+    Manifest manifest{{resource("b", "b"), resource("docs", "docs", "b")}};
+    AXIAM_CHECK(planned(plan_of(holding(rows), manifest), "docs") == "create");
+
+    auto both = rows;
+    both.push_back(resource_json(kDocsB, "docs", "folder", kOtherId));
+    both.push_back(resource_json(kChildId, "docs", "folder"));
+    AXIAM_CHECK(planned(plan_of(holding(both), manifest), "docs") ==
+                std::string("unchanged ") + kDocsB);
+}
+
+AXIAM_TEST("§27.6 rule 2: a child of a parent still to be created is a create") {
+    const auto st = holding(json::array({resource_json(kDocsA, "docs", "folder")}));
+    const auto plan =
+        plan_of(st, Manifest{{resource("new", "new"), resource("docs", "docs", "new")}});
+    AXIAM_CHECK(planned(plan, "docs") == "create");
+}
+
+AXIAM_TEST("§27.6 rule 2: two server resources of one name under one parent are refused") {
+    const auto st = holding(json::array({resource_json(kDocsA, "docs", "folder"),
+                                         resource_json(kDocsB, "docs", "folder")}));
+    bool refused = false;
+    try {
+        plan_of(st, Manifest{{resource("docs", "docs")}});
+    } catch (const ManifestError&) {
+        refused = true;
+    }
+    AXIAM_CHECK(refused);
+}
+
+AXIAM_TEST("§27.6 rule 2: two declarations of one name under one parent are refused") {
+    bool refused = false;
+    try {
+        ManifestApi::validate(Manifest{{resource("x", "docs"), resource("y", "docs")}});
+    } catch (const ManifestError&) {
+        refused = true;
+    }
+    AXIAM_CHECK(refused);
+    ManifestApi::validate(Manifest{
+        {resource("a", "a"), resource("x", "docs"), resource("y", "docs", "a")}});
+}
+
+AXIAM_TEST("§27.6 rule 2: a binding goes to the resource under the declared parent") {
+    const auto st = holding(json::array({resource_json(kRootId, "a", "folder"),
+                                         resource_json(kOtherId, "b", "folder"),
+                                         resource_json(kDocsB, "docs", "folder", kOtherId),
+                                         resource_json(kDocsA, "docs", "folder", kRootId)}));
+    ManifestEntity role;
+    role.kind = ManifestKind::Role;
+    role.key = role.name = "editor";
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = group.name = "staff";
+    ManifestRoleBinding binding;
+    binding.role = "editor";
+    binding.resource = "docs";
+    group.roles = {binding};
+
+    const auto plan = plan_of(
+        st, Manifest{{resource("b", "b"), resource("docs", "docs", "b"), role, group}});
+    std::string bound;
+    for (const auto& c : plan.changes) {
+        if (c.binding && c.binding->resource_id) bound = *c.binding->resource_id;
+    }
+    AXIAM_CHECK(bound == kDocsB);
+}
+
+/// `GET /api/v1/organizations` ignores `offset`: the same row, every time.
+AXIAM_TEST("§27.4 rule 4: the manifest's walk ends on a list that ignores the offset") {
+    auto st = std::make_shared<FakeState>();
+    int reads = 0;
+    st->router = [&reads](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.method != "GET") return ok_empty();
+        json items = json::array();
+        if (++reads <= 5) items.push_back(resource_json(kRootId, "only", "folder"));
+        return ok(json{{"items", items}, {"total", 1}});
+    };
+    const auto plan = plan_of(st, Manifest{{resource("only", "only")}});
+    AXIAM_CHECK(planned(plan, "only") == std::string("unchanged ") + kRootId);
+    AXIAM_CHECK(reads == 1);
+}
+
 }  // namespace
