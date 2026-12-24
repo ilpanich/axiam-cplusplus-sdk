@@ -1822,6 +1822,7 @@ initializer of `UserInfo` still compiles.
 auto client = Client::builder()
                   .base_url("https://iam.example.com")
                   .tenant_id(org_scope_tenant_id)
+                  .org_slug("globex")                    // §5.1: a password sign-in needs it
                   .with_acting_tenant(other_tenant_id)   // sent from the first request
                   .build();
 client.login("root@example.com", password);
