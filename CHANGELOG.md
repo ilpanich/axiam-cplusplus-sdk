@@ -69,6 +69,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   before, the last one to finish won.
 - **With the bundled transport, a sign-in answered `200` without a live session cookie throws
   `AuthError`** and leaves the previous session in place.
+- **A request that carries `current_password` or a single-use proof is no longer refreshed and sent
+  again after a `401`**: the `401` is thrown, and a wrong password is counted once.
 
 ### Added
 

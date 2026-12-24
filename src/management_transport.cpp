@@ -55,6 +55,21 @@ const std::string& first_nonempty(const std::optional<std::string>& a,
                      "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
 }
 
+/// Whether the call carries something that must not be presented twice (§5.2 rule 4): the
+/// caller's password, a second-factor or ceremony proof, or a one-time token.
+bool is_single_use(const std::string& operation, const std::optional<nlohmann::json>& body) {
+    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete" ||
+        operation == "privacy.download_export") {
+        return true;
+    }
+    if (!body || !body->is_object()) return false;
+    for (const char* field : {"current_password", "totp_code", "state_token"}) {
+        const auto it = body->find(field);
+        if (it != body->end() && !it->is_null()) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 PageRequest PageRequest::next() const {
@@ -218,7 +233,8 @@ nlohmann::json Transport::send(const std::string& operation,
         // §9 rule 1: a 401 refreshes once and sends the request again -- the server refused
         // it, so sending a write again repeats nothing. §6.1 rule 6: a device token has no
         // refresh token.
-        if (resp->status == 401 && !refreshed) {
+        // §5.2 rule 4: a password or a single-use proof is not presented twice.
+        if (resp->status == 401 && !refreshed && !is_single_use(operation, body)) {
             impl_->ensure_same_session(sent_under);
             bool have_session;
             {
