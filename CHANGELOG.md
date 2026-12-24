@@ -25,6 +25,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - **The SSF receiver refuses SETs older than its replay window (seven days by default) or dated
   more than 300 s ahead.** Run it on a host with a synchronized clock. A custom `ReplayStore` is now
   given `replay_window + 600 s` and must keep a `jti` that long.
+- **`logout()` now throws when the server refuses it or cannot be reached** (§9 rule 9); before,
+  it swallowed the error. The local session is gone either way, so catch and log it.
+- **After `logout()`, authenticated calls throw `AuthError` without a request** until the next
+  sign-in, and the cookie jar is emptied, by `close()` too.
+- **A sign-in, `logout()` and `refresh()` take turns.** One waits for the call on the wire (bounded
+  by the request timeout), and a refresh or a request overtaken by a sign-in or logout throws
+  `AuthError` instead of being repeated under the new session.
+- **`resource_metadata_url` needs exactly one audience**, `require_access` refuses an identity with
+  an empty `user_id`, a logout token with an empty or non-string `sid`/`sub` is refused, and so is a
+  SET whose `nbf` is more than 300 s ahead.
 - **Breaking: a `TokenAuthenticator` without an audience no longer starts.** The constructor (and
   `make_authenticator`) throws `std::invalid_argument`. Set
   `AuthenticatorOptions::expected_audience = "axiam:user"` (`"axiam:m2m"` for a server that serves
@@ -53,6 +63,16 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   headers older than 3.5 no longer answers `false` when it runs on 3.5.
 
 ### Security
+
+- A refresh still in flight can no longer put an earlier session's cookies back after a sign-in,
+  logout or close, and a late `401` or §16 retry is not repeated under another account (§9 rule 8).
+- `logout()` and `close()` clear every cookie, the CSRF token and any device token (§9 rule 9).
+- The curl callbacks no longer let an exception unwind through libcurl; the transfer is aborted and
+  reported as `NetworkError`.
+- A reactor nonce is kept through the last second at which its event is still fresh.
+- The `require_access` overload with a `UmaChallenger` mints no ticket when AXIAM could not be
+  reached (`authz_unavailable`).
+- A permission entry's `exp` is judged on `AuthenticatorOptions::now` (`AxiamUser::now`).
 
 - A guard now states its audience and refuses a UMA permission token (contract 1.75 draft,
   §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,

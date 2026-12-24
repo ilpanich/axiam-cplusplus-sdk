@@ -87,7 +87,7 @@ Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) 
 `KeyAlgorithm::Unknown` (whose text is not kept, exactly like `CertificateType`, §27.13 rule 2) rather than failing the response;
 (c) request builders take both new values, and a decoded `Unknown` is refused locally with `std::invalid_argument` before any
 request (§34.4 R-22); (d) and (e) hold over the libcurl + OpenSSL transport, see [TLS & mTLS](#tls--mtls-§6--§61). The two
-enumerators sit ahead of `Unknown`, which renumbers it, so the ABI is 7 (`libaxiam_cpp.so.7`). For a `Server` certificate a
+enumerators sit ahead of `Unknown`, which renumbers it, so that release took the ABI to 7; it is 8 now (`libaxiam_cpp.so.8`). For a `Server` certificate a
 browser will validate, issue `EcdsaP384` (or `Rsa4096`): browsers refuse an Ed25519 certificate and a P-521 TLS leaf.
 
 Contract 1.64 (§34.8) is the **1.1.2** release and ports one rule: a `429 rate_limit_exceeded` on a
@@ -707,6 +707,13 @@ surfaced as `AuthError` with **no** refresh attempt, and the caller
 re-authenticates by calling `authenticate_device()` again. A `429` (the
 per-client-IP rate limit) is `NetworkError`, not `AuthError`, and is never
 retried by this call.
+
+**A change of session (§9 rules 8 and 9).** `logout()` and `close()` clear the cookies, the CSRF
+token and any device token whatever the server answers; `logout()` then throws if the server refused
+or was not reached, and until the next sign-in an authenticated call throws `AuthError` without a
+request. A sign-in, `logout()` and `refresh()` take turns (the request timeout bounds the wait), and
+a refresh or request that a sign-in or logout overtook throws `AuthError`: nothing is repeated under
+another account. With a transport of your own, its cookie store is yours to clear.
 
 **Held until replaced, on the caller's INTENT (CONTRACT 1.52 N4.4 (C-12)).**
 The device credential is not permanent: it is replaced the instant any other
