@@ -61,8 +61,8 @@ refused as `unknown_kid`, so a token from a server older than 1.69 (which signed
 the logout-token and ID-token paths.
 
 Contract 1.70 (§6.2, post-quantum key exchange) is implemented for the one TLS transport this SDK ships,
-REST: the bundled libcurl transport offers the hybrid group `X25519MLKEM768` **first** (X25519, P-256 and P-384
-behind it) wherever the loaded libcurl runs on OpenSSL 3.5 or later, never requires it, touches no process-global
+REST: the bundled libcurl transport offers the hybrid group `X25519MLKEM768` **first** (then, per contract 1.75
+draft, the two NIST hybrids, then X25519, P-256 and P-384) wherever the loaded libcurl runs on OpenSSL 3.5 or later, never requires it, touches no process-global
 TLS state, and reports what it does through `axiam::post_quantum_kex_available()` /
 `Client::post_quantum_kex_available()` (`{ rest }`) and `Client::negotiated_key_exchange_group()`. There is no
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
