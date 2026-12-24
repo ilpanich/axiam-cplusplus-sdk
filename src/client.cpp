@@ -846,6 +846,10 @@ void Client::logout() {
     }
     if (detail::session_detached_hook()) detail::session_detached_hook()();
 
+    // §6.1 rule 11: a device token names no session, and the server refuses it here.
+    // Discarding it is all there is to do.
+    if (!old->device_access_token.empty()) return;
+
     // A refresh of this session on the wire is waited for: what it rotated is what the
     // logout sends, and its single-use token is not presented a second time.
     const std::lock_guard<std::mutex> wire(old->wire);

@@ -150,3 +150,26 @@ AXIAM_TEST("recheck: webauthn_register_start is refreshed once") {
     refreshed_once("/webauthn/register/start", R"({"challenge":{},"state_token":"s"})",
                    [](axiam::Client& c) { c.webauthn_register_start(); });
 }
+
+AXIAM_TEST("recheck: logout with a device credential sends nothing and succeeds") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (has(req.url, "/auth/device")) {
+            return json_response(200,
+                                 R"({"access_token":"device-token","token_type":"Bearer",)"
+                                 R"("expires_in":900})");
+        }
+        return json_response(401, "{}");
+    };
+    axiam::Client c = axiam::Client::builder()
+                          .base_url("https://iam.example.com")
+                          .tenant_id(kTenant)
+                          .with_client_cert("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+                                            "-----BEGIN AXIAM TEST PLACEHOLDER-----\nMIIB\n-----END AXIAM TEST PLACEHOLDER-----\n")
+                          .transport(axtest::make_fake(st))
+                          .build();
+    c.authenticate_device();
+    c.logout();
+    AXIAM_CHECK_FALSE(c.has_session());
+    AXIAM_CHECK(st->count_path("/auth/logout") == 0);
+}

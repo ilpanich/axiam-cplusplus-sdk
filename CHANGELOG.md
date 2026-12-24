@@ -71,6 +71,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `AuthError`** and leaves the previous session in place.
 - **A request that carries `current_password` or a single-use proof is no longer refreshed and sent
   again after a `401`**: the `401` is thrown, and a wrong password is counted once.
+- **`logout()` with the `authenticate_device()` credential sends nothing and succeeds**; before, it
+  threw on the server's `401`.
 
 ### Added
 
