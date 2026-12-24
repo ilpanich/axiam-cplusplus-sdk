@@ -17,8 +17,10 @@
 ///   of writes at exactly the moment the server is saying something is wrong.
 /// - **Ordering is derived, not declared.** By kind, then dependency, then key. The
 ///   tie-break on key is what makes a plan stable across runs.
-/// - **Omission is never deletion.** There is no delete action at all, so an incomplete
-///   manifest cannot become a destructive one.
+/// - **Omission never deletes an object.** No entity is ever deleted. The one thing an
+///   apply takes away (contract 1.75 draft) is a role ASSIGNMENT: for a role that a
+///   subject's `roles[]` names, an assignment of it on a scope the manifest does not list
+///   is removed, a hand-made one included. Run `plan` first.
 ///
 /// From contract 1.62 a manifest may also declare the `network` namespace (§27.6.2): the
 /// tenant's `Session-Timeout` cap, its segments and their reply profiles. Every write there
@@ -76,14 +78,16 @@ enum class ManifestKind {
 
 /// What a plan intends to do to one declared entity.
 ///
-/// There is deliberately no Delete. §27.6 is explicit that omission is never deletion: a
-/// manifest describes what must exist, not everything that may exist, and a tenant almost
-/// always holds objects no manifest mentions. Leaving the action out of the enum makes
-/// that structural rather than a matter of discipline.
+/// No entity is ever deleted: §27.6 is explicit that omission is never deletion, a
+/// manifest describing what must exist and not everything that may exist. `Remove` is for
+/// role assignments alone (see PlannedChange::binding).
 enum class ChangeAction {
     Unchanged = 0,  ///< Already matches; nothing will be sent.
     Create,         ///< Does not exist; will be created.
     Update,         ///< Exists but differs; updated in place.
+    /// A held role assignment the manifest's `roles[]` does not list; it is unassigned.
+    /// Only on a binding entry (PlannedChange::binding). Contract 1.75 draft.
+    Remove,
 };
 
 /// One CONTRACT.md §27.6.1 role binding (contract 1.51): a `groups[].roles[]` or
@@ -105,6 +109,25 @@ struct ManifestRoleBinding {
     /// client-side at `plan()` time (see the note above); omit the field for an
     /// inheritable binding, which is the default both here and on the wire.
     std::optional<bool> inherit;
+};
+
+/// What a binding entry of a plan is about (contract 1.75 draft, §27.6.1). The subject is
+/// PlannedChange::entity; the natural key is subject, role and resource.
+struct ManifestBindingChange {
+    std::string role;  ///< Manifest-local key of the role.
+    /// Manifest-local key of the resource; absent for the tenant-wide assignment, and for
+    /// a removed assignment on a resource the manifest does not declare.
+    std::optional<std::string> resource;
+    /// Server id of the resource; absent for the tenant-wide assignment, and in a plan for
+    /// a resource the same apply has yet to create.
+    std::optional<std::string> resource_id;
+    /// What the assignment has after a Create or Update; what a removed one has.
+    bool inherit = true;
+    /// The assignment's `tenant_scope`: kept by an Update, and for a Create copied from the
+    /// assignments of this role the subject already holds (a manifest does not state it).
+    std::optional<std::vector<std::string>> tenant_scope;
+    /// The subject already holds this role on some scope.
+    bool role_held = false;
 };
 
 /// A member that can be stated as "none" in a manifest (CONTRACT.md §27.6.2 item 4).
@@ -203,13 +226,12 @@ struct ManifestEntity {
     /// would make `apply` unable to remove a key.
     std::optional<std::string> metadata_json = std::nullopt;
 
-    /// §27.6.1 item 2, for a `Group` or `ServiceAccount`: the roles it must hold.
-    /// Reconciled ADDITIVELY (this SDK's documented scope, see README): a declared
-    /// binding absent from the subject is assigned; a role the manifest does not name
-    /// is left exactly as the tenant already has it, whether or not this subject holds
-    /// it. Changing an EXISTING binding's `resource`/`inherit` is not performed by
-    /// `apply` — use `roles().unassign_from_group()` / `assign_to_group()` (or the
-    /// service-account pair) directly for that.
+    /// §27.6.1 item 2, for a `Group` or `ServiceAccount`: the roles it must hold, one
+    /// entry per scope (one role MAY be listed tenant-wide and on several resources).
+    /// For each role named here the list is COMPLETE (contract 1.75 draft): a scope the
+    /// subject holds it on and this does not list is removed by `apply`, the tenant-wide
+    /// one included. A role not named here is left alone, and so is every role of a
+    /// subject whose list is empty.
     std::vector<ManifestRoleBinding> roles{};
 
     // ---- Contract 1.62, §27.6.2: the `network` namespace. Appended after `roles` for the
@@ -234,6 +256,8 @@ struct PlannedChange {
     ManifestEntity entity;                     ///< The declaration this is for.
     ChangeAction action = ChangeAction::Unchanged;  ///< What would be done.
     std::optional<std::string> id;             ///< Server id when it already exists.
+    /// Set on a role-binding entry: `entity` and `id` are then the subject's.
+    std::optional<ManifestBindingChange> binding;
 
     /// CONTRACT.md §27.5 rule 5 (contract 1.51): the ONE-TIME `client_secret` from a
     /// `ServiceAccount` `Create` outcome, `Sensitive<T>` as always. Engaged only when
@@ -262,7 +286,8 @@ struct PlannedChange {
     /// The policy as read (`NetworkPolicy`).
     std::optional<NetworkPolicyResponse> read_policy;
 
-    /// A one-line rendering, e.g. `create permission:read`.
+    /// A one-line rendering, e.g. `create permission:read`, or
+    /// `remove group:editors role:editor resource:docs`.
     std::string describe() const;
 };
 
@@ -298,7 +323,7 @@ struct ApplyReport {
     std::optional<std::string> failed_reason_code;
     std::vector<PlannedChange> remaining;  ///< Never attempted because of the failure.
 
-    /// CONTRACT.md §27.6.1: a role binding's `Update` has no update endpoint, so it is
+    /// CONTRACT.md §27.6.1: a role binding's `Update` (a changed `inherit`) has no update endpoint, so it is
     /// performed as unassign-then-assign. "If the assign fails, the SDK MUST attempt to
     /// assign the previous binding again (same resource, same `inherit`) and report
     /// both outcomes." `restore_attempted` is true exactly when `failed` (above) failed

@@ -61,19 +61,20 @@ const char* action_name(ChangeAction action) {
         case ChangeAction::Unchanged: return "unchanged";
         case ChangeAction::Create: return "create";
         case ChangeAction::Update: return "update";
+        case ChangeAction::Remove: return "remove";
     }
     return "?";
 }
 
 // One existing object: the id an update needs, the fields manifests currently compare
 // (a description; a resource's metadata as JSON text), and -- service accounts only,
-// whose only unique index is client_id (§27.6.1 item 3) -- whether the natural key
-// (name) matched more than one existing account.
+// whose only unique index is client_id (§27.6.1 item 3), and resources, whose names need
+// not be unique -- whether the name matched more than one existing object.
 struct Existing {
     std::string id;
     std::string description;
     std::string metadata;    // resources only; "" elsewhere (never compared elsewhere)
-    bool ambiguous = false;  // service accounts only
+    bool ambiguous = false;  // service accounts and resources
 };
 
 using ExistingSet = std::map<std::string, Existing>;
@@ -124,9 +125,9 @@ struct NetworkRead {
     std::optional<std::vector<NetworkReplyProfile>> profiles;
 };
 
-template <typename T, typename List>
-std::vector<T> walk(List&& list) {
-    std::vector<T> out;
+template <typename List>
+auto walk(List&& list) {
+    decltype(list(PageRequest{}).items) out;
     PageRequest request{0, kScanLimit, {}, {}};
     for (;;) {
         auto page = list(request);
@@ -145,7 +146,7 @@ const NetworkPolicyResponse& read_policy(NetworkApi& net, NetworkRead& read) {
 
 const std::vector<NetworkSegmentResponse>& read_segments(NetworkApi& net, NetworkRead& read) {
     if (!read.segments) {
-        read.segments = walk<NetworkSegmentResponse>(
+        read.segments = walk(
             [&net](const PageRequest& r) { return net.list_segments(r); });
     }
     return *read.segments;
@@ -153,7 +154,7 @@ const std::vector<NetworkSegmentResponse>& read_segments(NetworkApi& net, Networ
 
 const std::vector<NetworkReplyProfile>& read_profiles(NetworkApi& net, NetworkRead& read) {
     if (!read.profiles) {
-        read.profiles = walk<NetworkReplyProfile>(
+        read.profiles = walk(
             [&net](const PageRequest& r) { return net.list_profiles(r); });
     }
     return *read.profiles;
@@ -344,7 +345,26 @@ PlannedChange plan_network_entity(const ManifestEntity& e, const Manifest& manif
 }  // namespace
 
 std::string PlannedChange::describe() const {
-    return std::string(action_name(action)) + " " + kind_name(entity.kind) + ":" + entity.key;
+    std::string line =
+        std::string(action_name(action)) + " " + kind_name(entity.kind) + ":" + entity.key;
+    if (!binding) return line;
+    line += " role:" + binding->role;
+    if (binding->resource) {
+        line += " resource:" + *binding->resource;
+    } else if (binding->resource_id) {
+        line += " resource:" + *binding->resource_id;
+    } else {
+        line += " (tenant-wide)";
+    }
+    if (binding->tenant_scope) {
+        line += " tenant_scope:";
+        const char* separator = "";
+        for (const auto& tenant : *binding->tenant_scope) {
+            line += separator + tenant;
+            separator = ",";
+        }
+    }
+    return line;
 }
 
 std::vector<PlannedChange> Plan::pending() const {
@@ -494,22 +514,33 @@ void ManifestApi::validate(const Manifest& manifest) {
     // §27.6.1 item 2: the two-shape role binding, for Group and ServiceAccount specs.
     for (const auto& e : manifest.entities) {
         if (e.kind != ManifestKind::Group && e.kind != ManifestKind::ServiceAccount) continue;
-        std::set<std::string> role_keys_seen;
+        // Each entry's list is complete for the subject it names, so a second entry for the
+        // same server subject would remove what this one lists, and the reverse.
+        const auto twins = std::count_if(
+            manifest.entities.begin(), manifest.entities.end(), [&e](const ManifestEntity& other) {
+                return other.kind == e.kind && other.name == e.name;
+            });
+        if (!e.roles.empty() && twins > 1) {
+            throw ManifestError("manifest declares " + std::string(kind_name(e.kind)) + " \"" +
+                                e.name + "\" twice -- its roles[] must be stated in one entry "
+                                "(CONTRACT.md §27.6.1)");
+        }
+        std::set<std::pair<std::string, std::string>> scopes_seen;  // role name, resource key
         for (const auto& b : e.roles) {
             const ManifestEntity* role = find_key_of_kind(manifest, b.role, ManifestKind::Role);
             if (!role) {
                 throw ManifestError("\"" + e.key + "\" binds role \"" + b.role +
                                     "\", which this manifest does not declare as a role");
             }
-            // The server keys assignments on (subject, role) with no resource component
-            // (has_role is UNIQUE(in, out)); a repeat is 409. One role bound twice to one
-            // subject -- at two resources, or once plain and once scoped -- describes a
-            // state the server cannot hold (§27.6.1, D-3 of the dogfooding plan). Rejected
-            // before any request, naming the subject and the role.
-            if (!role_keys_seen.insert(b.role).second) {
-                throw ManifestError("\"" + e.key + "\" binds role \"" + b.role +
-                                    "\" more than once -- a subject can hold one role at "
-                                    "most once (CONTRACT.md §27.6.1)");
+            // The server keys an assignment on (subject, role, resource), a tenant-wide
+            // one (no resource) being a scope of its own: one triple stated twice, with
+            // the same `inherit` or not, is a state it cannot hold (§27.6.1).
+            if (!scopes_seen.insert({role->name, b.resource.value_or("")}).second) {
+                throw ManifestError("\"" + e.key + "\" binds role \"" + b.role + "\" " +
+                                    (b.resource ? "on resource \"" + *b.resource + "\""
+                                                : std::string("tenant-wide")) +
+                                    " twice -- a subject holds a role at most once per scope "
+                                    "(CONTRACT.md §27.6.1)");
             }
             if (b.resource && !find_key_of_kind(manifest, *b.resource, ManifestKind::Resource)) {
                 throw ManifestError("\"" + e.key + "\" scopes role \"" + b.role +
@@ -598,35 +629,40 @@ bool has_description(ManifestKind kind) {
     return kind != ManifestKind::Resource;
 }
 
-// Read the tenant's current state for one kind. Only the kinds a manifest mentions are
-// scanned: a manifest declaring two permissions has no business listing every group in
-// the tenant, and on a large tenant that is one request instead of dozens.
+// Read the tenant's current state for one kind, every page of it (§27.4 rule 4). Only the
+// kinds a manifest mentions are scanned: a manifest declaring two permissions has no
+// business listing every group in the tenant, and on a large tenant that is one request
+// instead of dozens.
 ExistingSet read_existing(const ManagementApi& api, ManifestKind kind) {
-    // No `search`: a manifest scan reads the tenant's current state for one kind in
-    // full, and a filtered read would make the plan's "does this exist?" answer depend
-    // on a term nobody asked for.
-    const PageRequest page{0, kScanLimit, {}, {}};
+    // No `search` on any of these lists: a manifest scan reads the tenant's current state
+    // for one kind in full, and a filtered read would make the plan's "does this exist?"
+    // answer depend on a term nobody asked for.
     ExistingSet out;
+    // Records a name, remembering that it was seen before.
+    const auto add = [&out](const std::string& name, Existing found) {
+        found.ambiguous = out.count(name) != 0;
+        out[name] = std::move(found);
+    };
 
     switch (kind) {
         case ManifestKind::Resource:
-            for (const auto& r : api.resources().list(page)) {
-                out[r.name] = Existing{r.id, "", r.metadata, false};
+            for (const auto& r : walk([&api](const PageRequest& p) { return api.resources().list(p); })) {
+                add(r.name, Existing{r.id, "", r.metadata, false});
             }
             break;
         case ManifestKind::Permission:
-            for (const auto& p : api.permissions().list(page)) {
-                out[p.action] = Existing{p.id, p.description, "", false};
+            for (const auto& p : walk([&api](const PageRequest& q) { return api.permissions().list(q); })) {
+                add(p.action, Existing{p.id, p.description, "", false});
             }
             break;
         case ManifestKind::Role:
-            for (const auto& r : api.roles().list(page)) {
-                out[r.name] = Existing{r.id, r.description, "", false};
+            for (const auto& r : walk([&api](const PageRequest& p) { return api.roles().list(p); })) {
+                add(r.name, Existing{r.id, r.description, "", false});
             }
             break;
         case ManifestKind::Group:
-            for (const auto& g : api.groups().list(page)) {
-                out[g.name] = Existing{g.id, g.description, "", false};
+            for (const auto& g : walk([&api](const PageRequest& p) { return api.groups().list(p); })) {
+                add(g.name, Existing{g.id, g.description, "", false});
             }
             break;
         case ManifestKind::NetworkPolicy:
@@ -635,50 +671,159 @@ ExistingSet read_existing(const ManagementApi& api, ManifestKind kind) {
             break;  // §27.6.2: read through the network handle by plan_network_entity()
         case ManifestKind::ServiceAccount:
             // §27.6.1 item 3: "The natural key is `name`, and the server does not
-            // enforce it." A second match for one name marks the FIRST entry ambiguous
-            // (the id it carries is never used -- plan() refuses before reading it) so
-            // the caller sees a fixed, reproducible refusal rather than one that depends
-            // on page order.
-            for (const auto& s : api.service_accounts().list(page)) {
-                auto it = out.find(s.name);
-                if (it == out.end()) {
-                    out[s.name] = Existing{s.id, s.description.value_or(""), "", false};
-                } else {
-                    it->second.ambiguous = true;
-                }
+            // enforce it." plan() refuses an ambiguous one before reading its id.
+            for (const auto& a : walk([&api](const PageRequest& p) { return api.service_accounts().list(p); })) {
+                add(a.name, Existing{a.id, a.description.value_or(""), "", false});
             }
             break;
     }
     return out;
 }
 
-// Server-side role bindings currently held by a Group or ServiceAccount, by ROLE NAME
-// -- what reconciliation compares each declared binding against. Fetched fresh at
-// apply() time (never carried from plan()'s read, which may be stale by the time apply()
-// reaches this entity -- the same "re-plans internally" discipline ManifestApi::apply()
-// already documents for the manifest as a whole).
-std::map<std::string, RoleAssignment> bound_role_bindings(const ManagementApi& api,
-                                                          ManifestKind kind,
-                                                          const std::string& subject_id) {
-    std::map<std::string, RoleAssignment> out;
-    if (kind == ManifestKind::Group) {
-        for (auto& a : api.groups().list_roles(subject_id)) out[a.role.name] = a;
-    } else if (kind == ManifestKind::ServiceAccount) {
-        for (auto& a : api.service_accounts().list_roles(subject_id)) out[a.role.name] = a;
-    }
-    return out;
+// Every direct role assignment of a Group or ServiceAccount: all rows, since one role can
+// be held on several scopes.
+std::vector<RoleAssignment> held_assignments(const ManagementApi& api, ManifestKind kind,
+                                             const std::string& subject_id) {
+    return kind == ManifestKind::Group ? api.groups().list_roles(subject_id)
+                                       : api.service_accounts().list_roles(subject_id);
 }
 
-// Whether an EXISTING binding already matches a DECLARED one: the same resource (by
-// server id; disengaged means "plain, no resource" on both sides) and the same
-// `inherit` narrowing (§27.6.1 item 2's binding's natural key is `(subject, role)`,
-// with resource/inherit as fields that decide NoChange vs Update). `RoleAssignment` may
-// report `inherit` as either disengaged or `true` for "inherits" -- both mean the same
-// thing on the wire, so only an engaged `false` counts as narrowed.
-bool binding_satisfied(const RoleAssignment& existing, const std::optional<std::string>& resource_id,
-                       bool declared_narrowed) {
-    const bool existing_narrowed = existing.inherit.has_value() && !*existing.inherit;
-    return existing.resource_id == resource_id && existing_narrowed == declared_narrowed;
+bool narrowed(const std::optional<bool>& inherit) { return inherit && !*inherit; }
+
+// The tenant_scope of an assignment as a set; an empty list is the absent one.
+std::set<std::string> tenant_set(const std::optional<std::vector<std::string>>& scope) {
+    return scope ? std::set<std::string>(scope->begin(), scope->end()) : std::set<std::string>();
+}
+
+// The plan entries for one subject's role bindings (§27.6.1): for each role its `roles[]`
+// names, the scopes listed there against ALL the subject's assignments of that role, as
+// Creates, then Updates (both in manifest order), then Removes (tenant-wide first, then by
+// resource id). A role it does not name is not looked at. `resources` is what the server
+// holds, by name.
+std::vector<PlannedChange> plan_bindings(const PlannedChange& subject, const Manifest& manifest,
+                                         const std::vector<RoleAssignment>& held,
+                                         const ExistingSet& resources) {
+    const ManifestEntity& e = subject.entity;
+
+    // The server id of a declared resource, when it exists; its name must say which one.
+    const auto resource_id_of = [&](const std::string& key) -> std::optional<std::string> {
+        const auto* declared = find_key_of_kind(manifest, key, ManifestKind::Resource);
+        const auto twins = std::count_if(
+            manifest.entities.begin(), manifest.entities.end(), [&](const ManifestEntity& other) {
+                return other.kind == ManifestKind::Resource && other.name == declared->name;
+            });
+        const auto found = resources.find(declared->name);
+        if (twins > 1 || (found != resources.end() && found->second.ambiguous)) {
+            throw ManifestError("manifest: \"" + e.key + "\" binds a role on resource \"" + key +
+                                "\", but more than one resource is named \"" + declared->name +
+                                "\", so plan cannot tell which assignment this declares "
+                                "(CONTRACT.md §27.6.1)");
+        }
+        if (found == resources.end()) return std::nullopt;
+        return found->second.id;
+    };
+    // The manifest key of a server resource id, for the plan to name it by.
+    const auto resource_key_of = [&](const std::string& id) -> std::optional<std::string> {
+        for (const auto& other : manifest.entities) {
+            if (other.kind != ManifestKind::Resource) continue;
+            const auto found = resources.find(other.name);
+            if (found != resources.end() && !found->second.ambiguous && found->second.id == id) {
+                return other.key;
+            }
+        }
+        return std::nullopt;
+    };
+    const auto entry = [&](ChangeAction action, ManifestBindingChange binding) {
+        PlannedChange change;
+        change.entity = e;
+        change.id = subject.id;
+        change.action = action;
+        change.binding = std::move(binding);
+        return change;
+    };
+
+    std::vector<PlannedChange> out;
+    std::set<std::string> roles_done;
+    const auto role_of = [&manifest](const ManifestRoleBinding& b) {
+        return find_key_of_kind(manifest, b.role, ManifestKind::Role);
+    };
+    for (const auto& first : e.roles) {
+        const auto* role = role_of(first);
+        if (!roles_done.insert(role->name).second) continue;
+        std::vector<const RoleAssignment*> rows;
+        for (const auto& a : held) {
+            if (a.role.name == role->name) rows.push_back(&a);
+        }
+
+        std::vector<PlannedChange> creates, updates, unchanged, removes;
+        std::set<const RoleAssignment*> listed;
+        for (const auto& b : e.roles) {
+            if (role_of(b)->name != role->name) continue;
+            ManifestBindingChange binding;
+            binding.role = b.role;
+            binding.resource = b.resource;
+            binding.inherit = !narrowed(b.inherit);
+            binding.role_held = !rows.empty();
+            bool unresolved = false;
+            if (b.resource) {
+                binding.resource_id = resource_id_of(*b.resource);
+                unresolved = !binding.resource_id;  // about to be created: matches nothing
+            }
+            const RoleAssignment* match = nullptr;
+            for (const auto* row : rows) {
+                if (!unresolved && row->resource_id == binding.resource_id) match = row;
+            }
+            if (!match) {
+                creates.push_back(entry(ChangeAction::Create, std::move(binding)));
+                continue;
+            }
+            listed.insert(match);
+            binding.tenant_scope = match->tenant_scope;
+            const bool same = narrowed(match->inherit) == narrowed(b.inherit);
+            (same ? unchanged : updates)
+                .push_back(entry(same ? ChangeAction::Unchanged : ChangeAction::Update,
+                                 std::move(binding)));
+        }
+
+        // A new assignment of a role already held keeps the reach of the held ones
+        // (§5.2.3): there is a value to carry only when they all agree.
+        if (!creates.empty() && !rows.empty()) {
+            for (const auto* row : rows) {
+                if (tenant_set(row->tenant_scope) != tenant_set(rows.front()->tenant_scope)) {
+                    throw ManifestError(
+                        "manifest: \"" + e.key + "\" holds role \"" + role->name +
+                        "\" with different tenant_scope values, so none can be carried to the "
+                        "new assignment; make it with roles().assign_to_* and run plan again "
+                        "(CONTRACT.md §27.6.1)");
+                }
+            }
+            if (!tenant_set(rows.front()->tenant_scope).empty()) {
+                for (auto& create : creates) {
+                    create.binding->tenant_scope = rows.front()->tenant_scope;
+                }
+            }
+        }
+
+        std::sort(rows.begin(), rows.end(), [](const RoleAssignment* a, const RoleAssignment* b) {
+            return a->resource_id < b->resource_id;  // an empty optional sorts first
+        });
+        for (const auto* row : rows) {
+            if (listed.count(row)) continue;
+            ManifestBindingChange binding;
+            binding.role = first.role;
+            binding.resource_id = row->resource_id;
+            if (row->resource_id) binding.resource = resource_key_of(*row->resource_id);
+            binding.inherit = !narrowed(row->inherit);
+            binding.tenant_scope = row->tenant_scope;
+            binding.role_held = true;
+            removes.push_back(entry(ChangeAction::Remove, std::move(binding)));
+        }
+
+        for (auto* group : {&creates, &updates, &unchanged, &removes}) {
+            for (auto& change : *group) out.push_back(std::move(change));
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -745,82 +890,70 @@ std::string require_resolved(const ResolvedIds& resolved, ManifestKind kind,
     return it->second;
 }
 
-// Reconciles every declared role binding of `e` against `subject_id`'s CURRENT
-// bindings, via the two functors `assign`/`unassign` (the Group or ServiceAccount pair
-// -- see the two call sites in perform()). A role the manifest does not name is left
-// exactly as the tenant already has it, whichever subjects hold it (the additive scope
-// this SDK documents). A role the manifest DOES name:
-//
-//   - absent entirely       -> assign (nothing to restore if this fails).
-//   - present, same shape   -> untouched (NoChange).
-//   - present, different    -> Update: unassign the old binding, then assign the new
-//                              one carrying the OLD binding's tenant_scope across
-//                              (§27.6.1: dropping it would silently widen an
-//                              organization-level account's reach). If the assign
-//                              fails, the previous binding is assigned again
-//                              (best-effort) before the original failure is rethrown,
-//                              so the subject is not left holding neither.
-void reconcile_role_bindings(
-    const ManifestEntity& e, const Manifest& manifest, const ResolvedIds& resolved,
-    const std::map<std::string, RoleAssignment>& current,
-    const std::function<void(const std::string& role_id, const std::optional<std::string>&,
-                             const std::optional<bool>&,
-                             const std::optional<std::vector<std::string>>&)>& assign,
-    const std::function<void(const std::string& role_id, const std::optional<std::string>&)>&
-        unassign) {
-    for (const auto& b : e.roles) {
-        const auto* role = find_key_of_kind(manifest, b.role, ManifestKind::Role);
-        const std::string role_id = require_resolved(resolved, ManifestKind::Role, b.role, "role");
-        std::optional<std::string> resource_id;
-        if (b.resource) {
-            resource_id = require_resolved(resolved, ManifestKind::Resource, *b.resource,
-                                           "resource");
-        }
-        // §27.6.1 item 2: `inherit` defaults to `true`, and a manifest MAY state it
-        // explicitly -- that is a valid, inheritable binding, planned exactly like one
-        // that omits the field. What the contract forbids is putting `inherit: true` ON
-        // THE WIRE ("An SDK MUST NOT send inherit: true explicitly, so that an
-        // inheritable binding's body stays byte-for-byte a pre-1.51 body"), which is why
-        // `wire_inherit` collapses both "omitted" and "stated true" to `std::nullopt` --
-        // only an engaged `false` (narrowed) ever reaches assign_to_*'s body.
-        const bool declared_narrowed = b.inherit.has_value() && !*b.inherit;
-        const std::optional<bool> wire_inherit = declared_narrowed ? std::optional<bool>(false)
-                                                                    : std::nullopt;
+// Sends one binding entry of the plan (§27.6.1): a Create assigns, a Remove unassigns that
+// scope, and an Update -- there is no update endpoint -- unassigns then assigns, restoring
+// the previous assignment when the assign fails, so the subject is not left holding neither.
+void perform_binding(const ManagementApi& api, PlannedChange& change, const ResolvedIds& resolved) {
+    const auto& e = change.entity;
+    ManifestBindingChange& binding = *change.binding;
+    const bool group = e.kind == ManifestKind::Group;
+    const std::string subject_id = require_resolved(resolved, e.kind, e.key, "subject");
+    const std::string role_id =
+        require_resolved(resolved, ManifestKind::Role, binding.role, "role");
+    if (binding.resource && !binding.resource_id) {
+        binding.resource_id =
+            require_resolved(resolved, ManifestKind::Resource, *binding.resource, "resource");
+    }
+    change.id = subject_id;
 
-        const auto it = role ? current.find(role->name) : current.end();
-        if (it == current.end()) {
-            assign(role_id, resource_id, wire_inherit, std::nullopt);
-            continue;
+    const auto assign = [&](bool inherit) {
+        // §27.6.1: `inherit` reaches the wire only as `false`, and an absent tenant_scope
+        // stays absent -- never `[]`.
+        const auto fill = [&](auto& request) {
+            request.resource_id = binding.resource_id;
+            if (!inherit) request.inherit = false;
+            if (!tenant_set(binding.tenant_scope).empty()) request.tenant_scope = binding.tenant_scope;
+        };
+        if (group) {
+            AssignRoleToGroupRequest request{};
+            request.group_id = subject_id;
+            fill(request);
+            api.roles().assign_to_group(role_id, request);
+        } else {
+            AssignRoleToServiceAccountRequest request{};
+            request.service_account_id = subject_id;
+            fill(request);
+            api.roles().assign_to_service_account(role_id, request);
         }
-        if (binding_satisfied(it->second, resource_id, declared_narrowed)) {
-            continue;  // NoChange
+    };
+    const auto unassign = [&] {
+        if (group) {
+            api.roles().unassign_from_group(role_id, subject_id, binding.resource_id);
+        } else {
+            api.roles().unassign_from_service_account(role_id, subject_id, binding.resource_id);
         }
+    };
 
-        const RoleAssignment& existing = it->second;
-        unassign(role_id, existing.resource_id);
+    if (change.action == ChangeAction::Create) {
+        assign(binding.inherit);
+        return;
+    }
+    unassign();
+    if (change.action == ChangeAction::Remove) return;
+    try {
+        assign(binding.inherit);
+    } catch (const AxiamError& original) {
+        // §27.6.1 "report both outcomes": whether the restore worked, and if not why.
+        bool restored = false;
+        std::optional<std::string> restore_error;
         try {
-            assign(role_id, resource_id, wire_inherit, existing.tenant_scope);
-        } catch (const AxiamError& original) {
-            const bool existing_narrowed =
-                existing.inherit.has_value() && !*existing.inherit;
-            // §27.6.1: "report both outcomes" -- restore_succeeded and, on a failed
-            // restore, the restore's OWN error message, distinct from `original`'s.
-            bool restore_succeeded = false;
-            std::optional<std::string> restore_error;
-            try {
-                assign(role_id, existing.resource_id,
-                      existing_narrowed ? std::optional<bool>(false) : std::nullopt,
-                      existing.tenant_scope);
-                restore_succeeded = true;
-            } catch (const AxiamError& restore_failure) {
-                // Best-effort restore also failed; nothing more this call can do --
-                // the ORIGINAL failure is still what the caller must act on, now
-                // carrying the restore's own outcome alongside it.
-                restore_error = restore_failure.what();
-            }
-            throw RebindFailure(original.what(), describe_binding(role_id, existing.resource_id),
-                                restore_succeeded, std::move(restore_error));
+            assign(!binding.inherit);  // what an Update replaces differs in `inherit` alone
+            restored = true;
+        } catch (const AxiamError& failure) {
+            restore_error = failure.what();
         }
+        throw RebindFailure(original.what(), describe_binding(role_id, binding.resource_id),
+                            restored, std::move(restore_error));
     }
 }
 
@@ -934,29 +1067,6 @@ void perform(const ManagementApi& api, const Manifest& manifest, PlannedChange& 
             }
             change.id = new_id;
             resolved[{ManifestKind::Group, e.key}] = new_id;
-
-            if (!e.roles.empty()) {
-                const auto current =
-                    create ? std::map<std::string, RoleAssignment>{}
-                           : bound_role_bindings(api, e.kind, new_id);
-                reconcile_role_bindings(
-                    e, manifest, resolved, current,
-                    [&api, &new_id](const std::string& role_id,
-                                    const std::optional<std::string>& resource_id,
-                                    const std::optional<bool>& inherit,
-                                    const std::optional<std::vector<std::string>>& tenant_scope) {
-                        AssignRoleToGroupRequest req{};
-                        req.group_id = new_id;
-                        req.resource_id = resource_id;
-                        req.inherit = inherit;
-                        req.tenant_scope = tenant_scope;
-                        api.roles().assign_to_group(role_id, req);
-                    },
-                    [&api, &new_id](const std::string& role_id,
-                                    const std::optional<std::string>& resource_id) {
-                        api.roles().unassign_from_group(role_id, new_id, resource_id);
-                    });
-            }
             break;
         }
         case ManifestKind::NetworkPolicy: {
@@ -1022,29 +1132,6 @@ void perform(const ManagementApi& api, const Manifest& manifest, PlannedChange& 
             }
             change.id = new_id;
             resolved[{ManifestKind::ServiceAccount, e.key}] = new_id;
-
-            if (!e.roles.empty()) {
-                const auto current =
-                    create ? std::map<std::string, RoleAssignment>{}
-                           : bound_role_bindings(api, e.kind, new_id);
-                reconcile_role_bindings(
-                    e, manifest, resolved, current,
-                    [&api, &new_id](const std::string& role_id,
-                                    const std::optional<std::string>& resource_id,
-                                    const std::optional<bool>& inherit,
-                                    const std::optional<std::vector<std::string>>& tenant_scope) {
-                        AssignRoleToServiceAccountRequest req{};
-                        req.service_account_id = new_id;
-                        req.resource_id = resource_id;
-                        req.inherit = inherit;
-                        req.tenant_scope = tenant_scope;
-                        api.roles().assign_to_service_account(role_id, req);
-                    },
-                    [&api, &new_id](const std::string& role_id,
-                                    const std::optional<std::string>& resource_id) {
-                        api.roles().unassign_from_service_account(role_id, new_id, resource_id);
-                    });
-            }
             break;
         }
     }
@@ -1108,55 +1195,18 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
             if (e.kind == ManifestKind::Resource && e.metadata_json) {
                 drifted = drifted || !metadata_equal(*e.metadata_json, found->second.metadata);
             }
-            // §27.6.1 item 2: a role binding that does not yet match what the manifest
-            // declares -- absent entirely, or present with a different resource/inherit
-            // -- is drift too, even when the description matches exactly. Without this,
-            // apply() would never be asked to send the assignment or the rebind, and
-            // rule 6's idempotence test (apply(m) then plan(m) is all-NoChange) would
-            // fail for the very case it exists to cover.
-            if ((e.kind == ManifestKind::Group || e.kind == ManifestKind::ServiceAccount) &&
-                !e.roles.empty() && !drifted) {
-                if (cache.find(ManifestKind::Resource) == cache.end()) {
-                    // Defensive: validate() guarantees any resource a binding scopes to
-                    // is declared in this manifest, so ordered() (resources before
-                    // groups/service accounts) already populated this above -- reached
-                    // only if a manifest somehow named no resource entities at all.
-                    cache[ManifestKind::Resource] = read_existing(api, ManifestKind::Resource);
-                }
-                const auto& resources_existing = cache[ManifestKind::Resource];
-                const auto held = bound_role_bindings(api, e.kind, found->second.id);
-                for (const auto& b : e.roles) {
-                    const auto* role = find_key_of_kind(manifest, b.role, ManifestKind::Role);
-                    if (!role) continue;  // validate() already refused a dangling key
-
-                    std::optional<std::string> resource_id;
-                    bool resource_unresolved = false;
-                    if (b.resource) {
-                        const auto* res = find_key_of_kind(manifest, *b.resource,
-                                                           ManifestKind::Resource);
-                        const auto rit = res ? resources_existing.find(res->name)
-                                             : resources_existing.end();
-                        if (rit == resources_existing.end()) {
-                            // The resource itself does not exist on the server yet (it is
-                            // about to be Created by this same apply), so no existing
-                            // binding could already be scoped to it.
-                            resource_unresolved = true;
-                        } else {
-                            resource_id = rit->second.id;
-                        }
-                    }
-                    const bool declared_narrowed = b.inherit.has_value() && !*b.inherit;
-                    const auto hit = held.find(role->name);
-                    if (hit == held.end() || resource_unresolved ||
-                        !binding_satisfied(hit->second, resource_id, declared_narrowed)) {
-                        drifted = true;
-                        break;
-                    }
-                }
-            }
             change.action = drifted ? ChangeAction::Update : ChangeAction::Unchanged;
         }
+        if ((e.kind != ManifestKind::Group && e.kind != ManifestKind::ServiceAccount) ||
+            e.roles.empty()) {
+            out.changes.push_back(std::move(change));
+            continue;
+        }
+        std::vector<RoleAssignment> held;
+        if (change.id) held = held_assignments(api, e.kind, *change.id);
+        auto bindings = plan_bindings(change, manifest, held, cache[ManifestKind::Resource]);
         out.changes.push_back(std::move(change));
+        for (auto& binding : bindings) out.changes.push_back(std::move(binding));
     }
     return out;
 }
@@ -1185,7 +1235,11 @@ ApplyReport ManifestApi::apply(const Manifest& manifest) const {
     ApplyReport report;
     for (std::size_t i = 0; i < pending.size(); ++i) {
         try {
-            perform(api, manifest, pending[i], resolved, segment_versions);
+            if (pending[i].binding) {
+                perform_binding(api, pending[i], resolved);
+            } else {
+                perform(api, manifest, pending[i], resolved, segment_versions);
+            }
         } catch (const AxiamError& e) {
             // §27.7: stop here, do not undo what landed. A partial apply against a live
             // IAM tenant is a state an operator inspects and resumes from; an automatic
@@ -1193,7 +1247,17 @@ ApplyReport ManifestApi::apply(const Manifest& manifest) const {
             // server is already saying something is wrong.
             report.failed = pending[i];
             report.failure = e.what();
-            // §27.6.1 "report both outcomes": reconcile_role_bindings decorates the
+            const auto& binding = pending[i].binding;
+            if (binding && pending[i].action == ChangeAction::Remove) {
+                // §27.6.1: apply stops, and says which assignment is still there.
+                report.failure += " -- the assignment remains: " + pending[i].describe();
+            } else if (binding && pending[i].action == ChangeAction::Create && binding->role_held &&
+                       dynamic_cast<const ConflictError*>(&e)) {
+                report.failure +=
+                    " -- holding one role on several scopes needs an AXIAM server that "
+                    "implements contract 1.75";
+            }
+            // §27.6.1 "report both outcomes": perform_binding decorates the
             // rebind case with a RebindFailure rather than a plain AxiamError, but
             // e.what() above already carries the SAME message either way -- an
             // existing caller reading only `failed`/`failure` sees no change.

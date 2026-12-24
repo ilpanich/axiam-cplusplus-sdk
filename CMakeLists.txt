@@ -114,10 +114,11 @@ endif()
 # structs (FederationConfigResponse and seven more), so it is 5; 1.6.0 / contract 1.67 grew AuditLogEntry (`organization_id`, mid-struct) and
 # JwtVerification (`detail`), so it was 6; contract 1.71 added KeyAlgorithm::EcdsaP384 and EcdsaP521
 # AHEAD of KeyAlgorithm::Unknown, which renumbers Unknown -- a binary built against the old header would
-# have its Unknown read as EcdsaP384 -- so it is 7 while the package is still 1.x). The file is
+# have its Unknown read as EcdsaP384 -- so it was 7; contract 1.75 grew AuthenticatorOptions, AxiamUser,
+# TlsConfig and PlannedChange, so it is 8). The file is
 # libaxiam_cpp.so.${PROJECT_VERSION} with SONAME
 # libaxiam_cpp.so.${AXIAM_SOVERSION}; tests/CMakeLists.txt (abi_soname) pins it.
-set(AXIAM_SOVERSION 7)
+set(AXIAM_SOVERSION 8)
 
 set_target_properties(axiam_cpp PROPERTIES
   VERSION ${PROJECT_VERSION}

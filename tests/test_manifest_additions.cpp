@@ -260,10 +260,11 @@ AXIAM_TEST("§27.6.1 item 2: a resource-scoped binding with inherit:false sends 
     AXIAM_CHECK(!plain.contains("inherit"));
 }
 
-// A manifest binding one role to one subject TWICE is rejected with zero wire calls
-// (the server's has_role UNIQUE(in, out) makes the state unsatisfiable -- §27.6.1).
-AXIAM_TEST("§27.6.1 item 2: one role bound twice to one subject is rejected client-side, "
-          "zero wire calls") {
+// One subject, role and resource stated twice is rejected with zero wire calls: a subject
+// holds a role at most once per scope (§27.6.1, contract 1.75 draft). Several scopes are
+// legal, which "§27.9: two resources and tenant-wide" below shows.
+AXIAM_TEST("§27.6.1 item 2: one subject, role and resource stated twice is rejected "
+          "client-side, zero wire calls") {
     auto st = std::make_shared<FakeState>();
     st->router = [](const HttpRequest&, FakeState&) -> HttpResponse { return ok_empty(); };
     auto client = login_client(st);
@@ -273,25 +274,30 @@ AXIAM_TEST("§27.6.1 item 2: one role bound twice to one subject is rejected cli
     group.kind = ManifestKind::Group;
     group.key = "g";
     group.name = "g";
-    group.roles = {ManifestRoleBinding{"r", std::nullopt, std::nullopt},
-                   ManifestRoleBinding{"r", std::string("docs"), false}};
-
-    Manifest m{{resource_entity("docs", "docs", std::nullopt), role_entity("r", "editor"), group}};
-
-    bool threw = false;
-    try {
-        client.management().manifest().plan(m);
-    } catch (const ManifestError&) {
-        threw = true;
+    const ManifestRoleBinding plain{"r", std::nullopt, std::nullopt};
+    const ManifestRoleBinding scoped{"r", std::string("docs"), std::nullopt};
+    const ManifestRoleBinding narrow{"r", std::string("docs"), false};
+    for (const auto& roles : {std::vector<ManifestRoleBinding>{plain, plain},
+                              std::vector<ManifestRoleBinding>{plain, scoped, narrow}}) {
+        group.roles = roles;
+        Manifest m{{resource_entity("docs", "docs", std::nullopt), role_entity("r", "editor"), group}};
+        std::string message;
+        try {
+            client.management().manifest().plan(m);
+        } catch (const ManifestError& e) {
+            message = e.what();
+        }
+        AXIAM_CHECK(message.find("\"g\"") != std::string::npos);
+        AXIAM_CHECK(message.find("\"r\"") != std::string::npos);
+        AXIAM_CHECK(message.find(roles.size() == 2 ? "tenant-wide" : "\"docs\"") != std::string::npos);
     }
-    AXIAM_CHECK(threw);
     AXIAM_CHECK(st->count() == 0);
 }
 
-// Changing a binding's resource is an unassign followed by an assign, in that order;
-// tenant_scope on the server binding survives the change.
-AXIAM_TEST("§27.6.1 item 2: changing a binding's resource is unassign-then-assign and "
-          "carries tenant_scope") {
+// Moving a binding to another resource assigns the new scope BEFORE it unassigns the old
+// one (contract 1.75 draft); tenant_scope goes with it.
+AXIAM_TEST("§27.6.1 item 2: moving a binding assigns first, then removes, and carries "
+          "tenant_scope") {
     auto st = std::make_shared<FakeState>();
     std::vector<std::string> call_order;
     st->router = [&](const HttpRequest& req, FakeState&) -> HttpResponse {
@@ -318,6 +324,7 @@ AXIAM_TEST("§27.6.1 item 2: changing a binding's resource is unassign-then-assi
                                                        std::vector<std::string>{kUuid})}));
         }
         if (req.method == "DELETE" && req.url.find("/roles/") != std::string::npos) {
+            AXIAM_CHECK(req.url.find(std::string("resource_id=") + kResourceId) != std::string::npos);
             call_order.push_back("unassign");
             return ok_empty();
         }
@@ -349,8 +356,8 @@ AXIAM_TEST("§27.6.1 item 2: changing a binding's resource is unassign-then-assi
     // regression that drops one of the two calls must fail this test cleanly rather
     // than read past the end of the vector.
     AXIAM_REQUIRE(call_order.size() == 2);
-    AXIAM_CHECK(call_order[0] == "unassign");
-    AXIAM_CHECK(call_order[1] == "assign");
+    AXIAM_CHECK(call_order[0] == "assign");
+    AXIAM_CHECK(call_order[1] == "unassign");
 }
 
 // When the assign half of a rebind fails, the previous binding is assigned again and
@@ -403,7 +410,7 @@ AXIAM_TEST("§27.6.1 item 2: a failed rebind assign restores the previous bindin
     group.kind = ManifestKind::Group;
     group.key = "g";
     group.name = "g";
-    group.roles = {ManifestRoleBinding{"r", std::string("eng"), std::nullopt}};
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
 
     Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
                role_entity("r", "editor"), group}};
@@ -412,7 +419,7 @@ AXIAM_TEST("§27.6.1 item 2: a failed rebind assign restores the previous bindin
     AXIAM_CHECK(!report.complete());  // the original failure is still reported
     AXIAM_CHECK(assign_calls == 2);   // the failed attempt, then the restore
     AXIAM_CHECK(assign_resource_ids.size() == 2);
-    AXIAM_CHECK(assign_resource_ids[0] == kResourceIdTwo);  // tried the new binding
+    AXIAM_CHECK(assign_resource_ids[0] == kResourceId);  // tried the new inherit
     AXIAM_CHECK(assign_resource_ids[1] == kResourceId);     // restored the old one
 
     // C-12 / §27.6.1: "report both outcomes" -- the restore succeeded, so the report
@@ -479,7 +486,7 @@ AXIAM_TEST("§27.6.1 item 2: a failed rebind whose restore ALSO fails reports bo
     group.kind = ManifestKind::Group;
     group.key = "g";
     group.name = "g";
-    group.roles = {ManifestRoleBinding{"r", std::string("eng"), std::nullopt}};
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
 
     Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
                role_entity("r", "editor"), group}};
@@ -541,7 +548,7 @@ AXIAM_TEST("§27.6.1 item 2: a successful rebind leaves the restore fields at th
     group.kind = ManifestKind::Group;
     group.key = "g";
     group.name = "g";
-    group.roles = {ManifestRoleBinding{"r", std::string("eng"), std::nullopt}};
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
 
     Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
                role_entity("r", "editor"), group}};
@@ -890,7 +897,7 @@ AXIAM_TEST("§27.6.1 items 2+3: a NEW service account's role bindings are all "
 
 // A service account with a description drift (an Update for a REAL reason) whose
 // EXISTING role binding already matches -- covers the description-Update branch and
-// reconcile_role_bindings' NoChange ("already satisfied") path together.
+// the NoChange binding entry together.
 AXIAM_TEST("§27.6.1 items 2+3: an existing service account's description-Update "
           "leaves an already-satisfied role binding untouched") {
     auto st = std::make_shared<FakeState>();
@@ -937,18 +944,20 @@ AXIAM_TEST("§27.6.1 items 2+3: an existing service account's description-Update
 
     Manifest m{{role_entity("r", "editor"), sa}};
     const auto plan = client.management().manifest().plan(m);
-    AXIAM_CHECK(plan.changes.back().action == ChangeAction::Update);
+    AXIAM_REQUIRE(plan.changes.size() == 3);
+    AXIAM_CHECK(plan.changes[1].action == ChangeAction::Update);      // the account
+    AXIAM_CHECK(plan.changes[2].action == ChangeAction::Unchanged);   // its binding
 
     const auto report = client.management().manifest().apply(m);
     AXIAM_CHECK(report.complete());
-    AXIAM_CHECK(assign_calls == 0);  // already satisfied -- reconcile_role_bindings' NoChange
+    AXIAM_CHECK(assign_calls == 0);  // already satisfied -- a NoChange binding entry
 }
 
 // A resource-scoped binding naming a resource that does NOT YET EXIST on the server
 // (this same apply is about to create it) must not be read as already-satisfied at
 // plan() time for an otherwise-existing subject.
 AXIAM_TEST("§27.6.1 item 2: an existing group's binding to a NOT-YET-CREATED resource "
-          "plans as Update") {
+          "plans as Create") {
     auto st = std::make_shared<FakeState>();
     st->router = [](const HttpRequest& req, FakeState&) -> HttpResponse {
         if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
@@ -983,7 +992,8 @@ AXIAM_TEST("§27.6.1 item 2: an existing group's binding to a NOT-YET-CREATED re
     const auto& group_change =
         plan.changes[plan.changes.size() - 1];  // Group sorts last among these kinds
     AXIAM_CHECK(group_change.entity.kind == ManifestKind::Group);
-    AXIAM_CHECK(group_change.action == ChangeAction::Update);
+    AXIAM_CHECK(group_change.binding.has_value());
+    AXIAM_CHECK(group_change.action == ChangeAction::Create);
 }
 
 // PlannedChange::describe() names every kind, ServiceAccount included.
@@ -1034,13 +1044,10 @@ AXIAM_TEST("§27.6.1: an existing group's description drift alone yields an Upda
     AXIAM_CHECK(body.at("description") == "a real new description");
 }
 
-// §27.6.1 item 2: a manifest declaring a PLAIN binding for a role the server currently
-// holds SCOPED (to a resource) is drift -- a binding's natural key is (subject, role),
-// and its resource is a FIELD that decides NoChange vs Update, exactly as the reverse
-// direction (plain -> scoped) already covers. Reconciled as unassign-then-assign, and
-// the new assign carries no resource_id at all (the declared shape).
-AXIAM_TEST("§27.6.1 item 2: a plain binding over a scoped server assignment is an "
-          "Update -- unassign, then assign with no resource_id") {
+// A plain binding over a scoped assignment names another scope: the tenant-wide one is
+// created, and the scoped one, which the manifest does not list, is removed.
+AXIAM_TEST("§27.6.1 item 2: a plain binding over a scoped server assignment is a "
+          "Create and a Remove") {
     auto st = std::make_shared<FakeState>();
     std::vector<std::string> call_order;
     std::string assign_body;
@@ -1089,9 +1096,10 @@ AXIAM_TEST("§27.6.1 item 2: a plain binding over a scoped server assignment is 
     Manifest m{{resource_entity("docs", "docs", std::nullopt), role_entity("r", "editor"), group}};
 
     const auto plan = client.management().manifest().plan(m);
-    const auto& change = plan.changes[plan.changes.size() - 1];  // Group sorts last
-    AXIAM_CHECK(change.entity.kind == ManifestKind::Group);
-    AXIAM_CHECK(change.action == ChangeAction::Update);
+    const auto pending = plan.pending();
+    AXIAM_REQUIRE(pending.size() == 2);
+    AXIAM_CHECK(pending[0].describe() == "create group:g role:r (tenant-wide)");
+    AXIAM_CHECK(pending[1].describe() == "remove group:g role:r resource:docs");
 
     const auto report = client.management().manifest().apply(m);
     AXIAM_CHECK(report.complete());
@@ -1099,8 +1107,8 @@ AXIAM_TEST("§27.6.1 item 2: a plain binding over a scoped server assignment is 
     // regression that drops one of the two calls must fail this test cleanly rather
     // than read past the end of the vector.
     AXIAM_REQUIRE(call_order.size() == 2);
-    AXIAM_CHECK(call_order[0] == "unassign");
-    AXIAM_CHECK(call_order[1] == "assign");
+    AXIAM_CHECK(call_order[0] == "assign");
+    AXIAM_CHECK(call_order[1] == "unassign");
     AXIAM_CHECK(!assign_body.empty());
     const auto body = json::parse(assign_body);
     AXIAM_CHECK(!body.contains("resource_id"));
@@ -1222,6 +1230,283 @@ AXIAM_TEST("§27.6.1: apply then plan converges with metadata, a resource-scoped
 
     const auto replan = client.management().manifest().plan(m);
     AXIAM_CHECK(replan.converged());
+}
+
+// ---------------------------------------------------------------------------
+// §27.9 (contract 1.75 draft): one role on several scopes, for both subject kinds
+// ---------------------------------------------------------------------------
+
+// A tenant with one group and one service account ("g", "sa"), the role "editor", the
+// resources "a" and "b", and whatever the subject holds. It applies what it is sent.
+struct Tenant {
+    ManifestKind kind;
+    std::shared_ptr<FakeState> st = std::make_shared<FakeState>();
+    std::vector<json> held;            // the subject's assignments
+    std::vector<std::string> writes;   // "assign <resource>" / "unassign <resource>"
+    std::vector<json> assigned;        // the assign bodies
+    std::vector<std::string> methods;  // of every management request
+    long assign_status = 200;
+    long unassign_status = 200;
+
+    explicit Tenant(ManifestKind subject) : kind(subject) {
+        st->router = [this](const HttpRequest& req, FakeState&) { return route(req); };
+    }
+
+    static std::string label(const std::string& id) {
+        return id == kResourceId ? "a" : id == kResourceIdTwo ? "b" : id.empty() ? "tenant" : id;
+    }
+
+    HttpResponse route(const HttpRequest& req) {
+        const auto has = [&req](const char* part) { return req.url.find(part) != std::string::npos; };
+        if (has("/auth/login")) return ok_empty();
+        methods.push_back(req.method);
+        const char* subjects = kind == ManifestKind::Group ? "/groups" : "/service-accounts";
+        if (req.method == "GET" && has(subjects) && has("/roles")) return ok(json(held));
+        if (req.method == "POST" && has("/roles/")) {
+            const auto body = json::parse(req.body);
+            const std::string resource = body.value("resource_id", std::string());
+            writes.push_back("assign " + label(resource));
+            assigned.push_back(body);
+            if (assign_status != 200) return status_only(assign_status, {{"message", "refused"}});
+            held.push_back(row(resource, body.value("inherit", true)));
+            if (body.contains("tenant_scope")) held.back()["tenant_scope"] = body["tenant_scope"];
+            return ok_empty();
+        }
+        if (req.method == "DELETE" && has("/roles/")) {
+            const auto at = req.url.find("resource_id=");
+            const std::string resource = at == std::string::npos ? "" : req.url.substr(at + 12, 36);
+            writes.push_back("unassign " + label(resource));
+            if (unassign_status != 200) return status_only(unassign_status, {{"message", "refused"}});
+            for (auto it = held.begin(); it != held.end(); ++it) {
+                if (it->value("resource_id", std::string()) == resource &&
+                    (*it)["role"]["name"] == "editor") {
+                    held.erase(it);
+                    break;
+                }
+            }
+            return ok_empty();
+        }
+        if (has("/resources")) {
+            return ok(page_of(json::array({resource_json(kResourceId, "a", "{}"),
+                                           resource_json(kResourceIdTwo, "b", "{}")})));
+        }
+        if (has(subjects)) {
+            const json subject = kind == ManifestKind::Group
+                                     ? group_json(kGroupId, "g")
+                                     : service_account_json(kServiceAccountId, "sa");
+            return ok(page_of(json::array({subject})));
+        }
+        if (has("/roles")) return ok(page_of(json::array({role_json(kRoleId, "editor")})));
+        return status_only(500, {{"message", "unexpected " + req.url}});
+    }
+
+    static json row(const std::string& resource, bool inherit = true,
+                    const std::vector<std::string>& tenants = {}, const char* role = "editor") {
+        return role_assignment_json(
+            role_json(kRoleId, role), resource.empty() ? std::nullopt : std::optional(resource),
+            inherit ? std::nullopt : std::optional(false),
+            tenants.empty() ? std::nullopt : std::optional(tenants));
+    }
+
+    Manifest manifest(std::vector<ManifestRoleBinding> roles) const {
+        ManifestEntity subject;
+        subject.kind = kind;
+        subject.key = "s";
+        subject.name = kind == ManifestKind::Group ? "g" : "sa";
+        subject.roles = std::move(roles);
+        return Manifest{{resource_entity("a", "a", std::nullopt), resource_entity("b", "b", std::nullopt),
+                         role_entity("r", "editor"), subject}};
+    }
+
+    bool only_reads() const {
+        for (const auto& m : methods) {
+            if (m != "GET") return false;
+        }
+        return true;
+    }
+};
+
+const ManifestRoleBinding kTenantWide{"r", std::nullopt, std::nullopt};
+const ManifestRoleBinding kOnA{"r", std::string("a"), std::nullopt};
+const ManifestRoleBinding kOnB{"r", std::string("b"), std::nullopt};
+const std::vector<ManifestKind> kSubjects{ManifestKind::Group, ManifestKind::ServiceAccount};
+
+std::vector<std::string> pending_lines(const Plan& plan) {
+    std::vector<std::string> out;
+    for (const auto& c : plan.pending()) out.push_back(c.describe());
+    return out;
+}
+
+ApplyReport applied(Tenant& t, const Manifest& m) {
+    auto client = login_client(t.st);
+    client.login("a", "b");
+    return client.management().manifest().apply(m);
+}
+
+Plan planned(Tenant& t, const Manifest& m) {
+    auto client = login_client(t.st);
+    client.login("a", "b");
+    return client.management().manifest().plan(m);
+}
+
+using Lines = std::vector<std::string>;
+
+AXIAM_TEST("§27.9: two resources and tenant-wide are three assignments, then NoChange") {
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        const auto m = t.manifest({kOnA, kTenantWide, kOnB});
+        AXIAM_CHECK(applied(t, m).complete());
+        AXIAM_CHECK(t.writes == (Lines{"assign a", "assign tenant", "assign b"}));
+        for (const auto& body : t.assigned) AXIAM_CHECK(!body.contains("tenant_scope"));
+        const auto again = planned(t, m);
+        AXIAM_CHECK(again.converged());
+        AXIAM_CHECK(again.changes.size() == 7);  // 4 entities, 3 bindings
+    }
+}
+
+AXIAM_TEST("§27.9: moving a role assigns the new scope first, then removes the old one") {
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        t.held = {Tenant::row(kResourceId)};
+        const auto m = t.manifest({kOnB});
+        const auto plan = planned(t, m);
+        AXIAM_CHECK(t.only_reads());
+        AXIAM_CHECK(plan.pending().size() == 2);
+        AXIAM_CHECK(plan.pending()[0].action == ChangeAction::Create);
+        AXIAM_CHECK(plan.pending()[1].action == ChangeAction::Remove);
+        AXIAM_CHECK(plan.pending()[1].binding->resource == std::optional<std::string>("a"));
+        AXIAM_CHECK(applied(t, m).complete());
+        AXIAM_CHECK(t.writes == (Lines{"assign b", "unassign a"}));
+    }
+}
+
+AXIAM_TEST("§27.9: a refused Create removes nothing, and a refused Remove says what remains") {
+    for (const auto kind : kSubjects) {
+        Tenant refused_create(kind);
+        refused_create.held = {Tenant::row(kResourceId)};
+        refused_create.assign_status = 409;  // a server older than contract 1.75
+        const auto first = applied(refused_create, refused_create.manifest({kOnB}));
+        AXIAM_CHECK(!first.complete());
+        AXIAM_CHECK(refused_create.writes == Lines{"assign b"});
+        AXIAM_CHECK(first.failure.find("1.75") != std::string::npos);
+
+        Tenant refused_remove(kind);
+        refused_remove.held = {Tenant::row(kResourceId), Tenant::row(kResourceIdTwo)};
+        refused_remove.unassign_status = 403;
+        const auto second = applied(refused_remove, refused_remove.manifest({kTenantWide}));
+        AXIAM_CHECK(!second.complete());
+        AXIAM_CHECK(refused_remove.writes == (Lines{"assign tenant", "unassign a"}));
+        AXIAM_CHECK(second.failure.find("remains") != std::string::npos);
+        AXIAM_CHECK(second.failure.find("resource:a") != std::string::npos);
+        AXIAM_CHECK(second.remaining.size() == 1);
+    }
+}
+
+AXIAM_TEST("§27.9: every unlisted scope is removed, tenant-wide first; other roles stay") {
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        t.held = {Tenant::row(kResourceIdTwo), Tenant::row(kResourceId), Tenant::row(""),
+                  Tenant::row(kResourceId, true, {}, "auditor")};
+        const auto m = t.manifest({kOnB});
+        AXIAM_CHECK(applied(t, m).complete());
+        AXIAM_CHECK(t.writes == (Lines{"unassign tenant", "unassign a"}));
+        AXIAM_CHECK(t.held.size() == 2);  // b, and the role the manifest does not name
+
+        // A subject whose roles are omitted loses nothing.
+        t.writes.clear();
+        AXIAM_CHECK(planned(t, t.manifest({})).converged());
+    }
+}
+
+AXIAM_TEST("§27.9: a changed inherit on one of two scopes is one Update and one NoChange") {
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        t.held = {Tenant::row(kResourceId), Tenant::row(kResourceIdTwo)};
+        const auto m = t.manifest({ManifestRoleBinding{"r", std::string("a"), false}, kOnB});
+        const auto plan = planned(t, m);
+        AXIAM_CHECK(pending_lines(plan) == Lines{"update " + std::string(kind == ManifestKind::Group ? "group" : "service_account") + ":s role:r resource:a"});
+        AXIAM_CHECK(applied(t, m).complete());
+        AXIAM_CHECK(t.writes == (Lines{"unassign a", "assign a"}));
+        AXIAM_CHECK(planned(t, m).converged());
+    }
+}
+
+AXIAM_TEST("§27.9: a new scope carries the common tenant_scope, and different ones refuse") {
+    const std::string one = kResourceId, two = kResourceIdTwo;
+    for (const auto kind : kSubjects) {
+        Tenant same(kind);
+        same.held = {Tenant::row("", true, {one, two}), Tenant::row(kResourceId, true, {two, one})};
+        const auto m = same.manifest({kTenantWide, kOnA, kOnB});
+        const auto plan = planned(same, m);
+        AXIAM_CHECK(plan.pending().size() == 1);
+        AXIAM_CHECK(plan.pending()[0].describe().find("tenant_scope:") != std::string::npos);
+        AXIAM_CHECK(applied(same, m).complete());
+        AXIAM_REQUIRE(same.assigned.size() == 1);
+        const auto sent = same.assigned[0].at("tenant_scope").get<std::vector<std::string>>();
+        AXIAM_CHECK(sent.size() == 2);
+
+        Tenant differ(kind);
+        differ.held = {Tenant::row("", true, {one}), Tenant::row(kResourceId, true, {two})};
+        std::string message;
+        try {
+            applied(differ, differ.manifest({kTenantWide, kOnA, kOnB}));
+        } catch (const ManifestError& e) {
+            message = e.what();
+        }
+        AXIAM_CHECK(message.find("\"s\"") != std::string::npos);
+        AXIAM_CHECK(message.find("\"editor\"") != std::string::npos);
+        AXIAM_CHECK(differ.only_reads());
+
+        // With nothing to create there is nothing to choose.
+        const auto removal = planned(differ, differ.manifest({kOnA}));
+        AXIAM_CHECK(removal.pending().size() == 1);
+        AXIAM_CHECK(removal.pending()[0].action == ChangeAction::Remove);
+    }
+}
+
+AXIAM_TEST("§27.9: a binding on a resource not yet created never matches the tenant-wide one") {
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        t.held = {Tenant::row("")};
+        Manifest m = t.manifest({ManifestRoleBinding{"r", std::string("new"), std::nullopt}});
+        m.entities.push_back(resource_entity("new", "new", std::nullopt));
+        const auto plan = planned(t, m);
+        std::vector<ChangeAction> bindings;
+        for (const auto& c : plan.changes) {
+            if (c.binding) bindings.push_back(c.action);
+        }
+        AXIAM_CHECK(bindings == (std::vector<ChangeAction>{ChangeAction::Create, ChangeAction::Remove}));
+    }
+}
+
+AXIAM_TEST("§27.6.1: a subject or a role declared under two keys cannot remove its own scopes") {
+    Tenant t(ManifestKind::Group);
+    t.held = {Tenant::row(kResourceId), Tenant::row(kResourceIdTwo)};
+    // Two keys, one role: its scopes are one list.
+    Manifest aliased = t.manifest({kOnA, ManifestRoleBinding{"r2", std::string("b"), std::nullopt}});
+    aliased.entities.push_back(role_entity("r2", "editor"));
+    AXIAM_CHECK(planned(t, aliased).converged());
+    // Two entries, one group: refused before any request.
+    Manifest twice = t.manifest({kOnA});
+    ManifestEntity again = twice.entities.back();
+    again.key = "s2";
+    again.roles = {kOnB};
+    twice.entities.push_back(again);
+    AXIAM_REQUIRE_THROWS_AS(ManifestApi::validate(twice), ManifestError);
+}
+
+AXIAM_TEST("§27.6.1: a binding on a name two resources share is refused before any write") {
+    Tenant t(ManifestKind::Group);
+    auto route = t.st->router;
+    t.st->router = [route](const HttpRequest& req, FakeState& st) {
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(json::array({resource_json(kResourceId, "a", "{}"),
+                                           resource_json(kResourceIdTwo, "a", "{}")})));
+        }
+        return route(req, st);
+    };
+    AXIAM_REQUIRE_THROWS_AS(planned(t, t.manifest({kOnA})), ManifestError);
+    AXIAM_CHECK(t.writes.empty());
 }
 
 }  // namespace

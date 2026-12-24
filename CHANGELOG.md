@@ -8,6 +8,17 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Upgrade notes
 
+- **Breaking: `apply` now removes role assignments.** For each role a group's or service account's
+  `roles[]` names, the list is complete: an assignment of that role on a scope the manifest does not
+  list (tenant-wide or a resource), a hand-made one included, is unassigned. Run `plan` first and
+  read its `remove` lines; list every scope you want to keep. **Moving a role, or giving it a second
+  scope, needs an AXIAM server that implements contract 1.75**; an older one answers `409` and
+  `apply` stops with the old assignment in place. This SDK release must not be published before that
+  server release.
+- **Source: `ChangeAction` gained `Remove`** (check exhaustive `switch`es), and a plan now holds one
+  entry per role binding (`PlannedChange::binding`); a subject's own entry is `Update` only when its
+  description differs.
+- **The shared library's ABI is 8** (`libaxiam_cpp.so.8`): rebuild against the new headers.
 - **An empty reactor signing key is now an error.** `reactor_serve`, `reactor_verify_event` and
   `reactor_build_reply` throw `std::invalid_argument`; set `ReactorConfig::signing_key` to the
   tenant's AMQP subkey (check that the variable you read it from is set).
@@ -26,6 +37,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Added
 
+- Manifests can bind one role to a subject on several scopes (contract 1.75 draft, §27.6.1; RS-1):
+  natural key `(subject, role, resource)`, plan entries per scope, `ChangeAction::Remove`,
+  `ManifestBindingChange`, create-before-remove, `tenant_scope` carried or refused. `plan` reads
+  every page of the lists it compares and refuses a binding on an ambiguous resource name.
 - Post-quantum key exchange (contract 1.75 draft, §6.2 rules 7 and 8; PQ-1): the REST transport also
   offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
   them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by

@@ -158,7 +158,7 @@ the AXIAM platform releases, also add members, and the ABI bump below covers the
 The shared library's `SOVERSION` is its ABI version and moves independently of that SemVer: a
 public type that grows (as `ApplyReport`, `PlannedChange`, `ManifestEntity` and `ConflictError`
 did in 1.1.0, `PageRequest` in 1.1.1, and `OAuthProtocolError` and `NetworkReplyProfile` in 1.1.2, and the generated management structs of contract 1.65, and `AuditLogEntry` and `JwtVerification` in 1.4.0) bumps it, so
-the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, and a binary built
+the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, the next one (which grows `AuthenticatorOptions`, `AxiamUser`, `TlsConfig` and `PlannedChange`) installs `libaxiam_cpp.so.8`, and a binary built
 against an earlier ABI must be rebuilt rather than loaded against it.
 
 Sections are named individually rather than folded into ranges: widening a
@@ -2283,13 +2283,14 @@ Four properties, all load-bearing:
 - **Ordering is derived, not declared** — by kind, then dependency, then key. The
   final tie-break on key is what makes a plan stable across runs, and therefore
   readable as a diff.
-- **Omission is never deletion.** `ChangeAction` has no `Delete` member at all,
-  so an incomplete manifest cannot become a destructive one.
+- **Omission never deletes an object.** The one thing `apply` takes away is a role
+  assignment on a scope a subject's `roles[]` does not list, for a role it does name
+  (see "One role on several scopes" below). Run `plan` first.
 
 Incoherence is refused *before the first request*: a duplicate key, a
 `depends_on` naming nothing, a dependency cycle, a stated `resource_type` left
 empty (see below), a resource-scoped role binding naming an undeclared role or
-resource, a role bound twice to one subject, a global role bound with
+resource, one role bound twice to one subject on the same scope, a global role bound with
 `inherit: false`, or a **plain** (no-`resource`) binding that states
 `inherit: false` (CONTRACT 1.52 N6.2 (C-12): `inherit: false` narrows a
 binding to a resource, and a plain binding names none) all throw
@@ -2318,8 +2319,8 @@ ManifestEntity editors;
 editors.kind = ManifestKind::Group;
 editors.key = "editors"; editors.name = "editors";
 editors.roles = {
-    {"editor_role", std::nullopt, std::nullopt},              // plain: no resource
-    {"editor_role", "docs", false},                            // scoped, non-inheritable
+    {"editor_role", "docs", std::nullopt},                     // on the resource `docs`
+    {"editor_role", "reports", false},                         // and on `reports` alone
 };
 
 ManifestEntity device;
@@ -2338,16 +2339,35 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   `inherit: true` on the wire: only an engaged `false` ever reaches
   `assign_to_*`'s body, so an inheritable binding's body stays byte-for-byte
   what it was before 1.51, whether the manifest stated `true` or said nothing.
-  Reconciled **additively**: a binding the manifest does not name is left exactly as the
-  tenant already has it. A binding it DOES name that is bound with a different
-  `resource`/`inherit` is rebound — unassign, then assign, carrying the server
-  binding's `tenant_scope` across, with the previous binding reassigned
-  (best-effort) if the new assign fails. §27.6.1's "report both outcomes": when
-  that happens, `ApplyReport::restore_attempted` is `true`, `restore_succeeded`
-  names whether the reassign itself landed, `restore_error` carries its own
-  message on a failed restore, and `failed_binding` names which one it was for
-  — additive fields that default to `false`/disengaged for every other kind of
-  failure, including a rebind whose FIRST assign succeeds outright.
+- **One role on several scopes (contract 1.75 draft).** A binding's natural key is
+  `(subject, role, resource)`; a tenant-wide assignment is a scope of its own, so one role
+  may be listed once plain and once per resource. For each role a subject's `roles[]` names,
+  the list is **complete**, and `plan` shows one entry per scope (`PlannedChange::binding`):
+
+  | Scope | Plan entry | What `apply` does |
+  |---|---|---|
+  | listed and held, same `inherit` | `Unchanged` | nothing |
+  | listed and held, other `inherit` | `Update` | unassign, then assign |
+  | listed, not held | `Create` | assign |
+  | held, not listed | `Remove` | unassign that scope |
+
+  **`apply` therefore removes assignments the manifest does not list for a role it names,
+  hand-made ones included: run `plan` first.** A role the list does not name, and every role
+  of a subject whose list is empty, is left alone. Within one subject and role the order is
+  `Create`s, `Update`s, `Remove`s (tenant-wide first, then by resource id), so moving a role
+  assigns the new scope before it removes the old one; a refused `Create` removes nothing, and
+  a refused `Remove` stops the run and says which assignment remains. An `Update` whose assign
+  fails restores the previous assignment and reports both outcomes
+  (`ApplyReport::restore_attempted`, `restore_succeeded`, `restore_error`, `failed_binding`).
+  A manifest does not state `tenant_scope`: an `Update` keeps the assignment's own, and a
+  `Create` for a subject that already holds the role copies theirs when they all agree and
+  refuses (`ManifestError`, before any write) when they differ. A `Create` for a subject that
+  does not hold the role sends none, which in an organization's scope reaches every tenant of
+  the organization. `plan` also refuses a binding on a resource name two resources share, and
+  two entries of one kind with one name that bind roles.
+  **Needs an AXIAM server that implements contract 1.75** to move a role or add a second
+  scope: an older one answers the `Create` with `409` and `apply` stops there, leaving the
+  old assignment in place.
 - **`service_accounts`** — reconciled by `name`, which the server does not
   enforce unique: `plan()` fails, before any write, when a stated name matches
   more than one existing account. `Create`'s one-time `client_secret` is on

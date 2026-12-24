@@ -221,7 +221,7 @@ endif()
 
 # C162-02, C165-03: the ABI version. A public type the caller holds grew in 1.1.0, in 1.1.1, in 1.1.2, with
 # contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), and contract 1.71
-# renumbered `KeyAlgorithm::Unknown`, so the shared library is libaxiam_cpp.so.7 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
+# renumbered `KeyAlgorithm::Unknown`, and contract 1.75 (`AuthenticatorOptions`, `AxiamUser`, `PlannedChange`), so the shared library is libaxiam_cpp.so.8 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
 # shared ELF build has a SONAME to read.
 if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE)
   find_program(AXIAM_READELF readelf)

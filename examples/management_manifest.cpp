@@ -18,8 +18,9 @@
 //   * Ordering is DERIVED, not declared. By kind, then dependency, then key —
 //     so shuffling the entities below changes nothing, and two runs of the same
 //     manifest produce the same plan in the same order.
-//   * Omission is never deletion. ChangeAction has no Delete member at all, so
-//     an incomplete manifest cannot become a destructive one.
+//   * Omission never deletes an object. What apply() does take away is a role
+//     ASSIGNMENT: a scope a subject holds a role on and its roles[] does not list,
+//     for a role it does name. Read the plan's "remove" lines before applying.
 //
 // The manifest is built here with §27.7's C++ form: designated-initializer
 // aggregate specs and the AXIAM_MANIFEST(...) macro. That is sugar over a plain
@@ -53,10 +54,19 @@ std::string env_or(const char* key, const std::string& fallback) {
 // — deliberately backwards. ManifestApi::ordered() derives the apply order from
 // kind and depends_on, so this comes out resource, permission, role, group.
 axiam::management::Manifest documents_tenant() {
+    auto editors = AXIAM_GROUP(.key = "editors", .name = "editors",
+                               .description = "People who may edit documents",
+                               .depends_on = "editor");
+    // §27.6.1: one role on several scopes, one binding each. The list is complete for
+    // "editor": an assignment of it on any other scope (tenant-wide included) is planned
+    // as "remove".
+    editors.roles = {{"editor", "root", std::nullopt},      // the tree, and what is under it
+                     {"editor", "archive", false}};         // the archive node alone
+
     return AXIAM_MANIFEST(
-        AXIAM_GROUP(.key = "editors", .name = "editors",
-                    .description = "People who may edit documents",
-                    .depends_on = "editor"),
+        editors,
+        AXIAM_RESOURCE(.key = "archive", .name = "documents-archive",
+                       .description = "Old documents", .resource_type = "folder"),
 
         AXIAM_ROLE(.key = "editor", .name = "editor",
                    .description = "Read and write documents",
