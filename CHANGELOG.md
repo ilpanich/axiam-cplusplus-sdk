@@ -60,6 +60,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   resource declared without `depends_on` is a root: if the server holds that name only under a
   parent, `plan` now shows a create, so declare the parent chain first and read the `plan`. Two
   server resources of one name under one parent, and two declarations of one, are refused.
+- **An in-place tenant switch ends a `device_login` or `ciba_await` poll** with `AuthError`, and a
+  poll answered after a sign-in, logout, `close()` or switch no longer returns its tokens.
 
 ### Added
 

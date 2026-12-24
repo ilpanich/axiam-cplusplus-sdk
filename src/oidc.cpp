@@ -949,7 +949,7 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
 
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
-    const auto polled_under = impl.current_session();
+    const auto polled_under = impl.mark();
     HttpResponse resp;
     for (int attempt = 1; attempt <= budget; ++attempt) {
         // send_direct(), not send_raw(): send_raw throws on a transport failure, which would end
@@ -983,7 +983,7 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
                 "expired_token", std::nullopt);
         }
         impl.sleeper(delay);
-        impl.ensure_same_sign_in(polled_under);  // §9 rule 10
+        impl.ensure_same_session(polled_under);  // §9 rule 10
         // C164-54: the check above runs BEFORE the sleep, and an OS oversleep can carry the clock
         // past the deadline; look again before the request is built and send nothing if it has.
         if (deadline && impl.now_ms_fn() >= *deadline) {
@@ -1911,7 +1911,7 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
                                   std::optional<std::string> tenant_id) {
     p_->ensure_open();
     // A login, logout or close() ends the polling (§9 rule 10).
-    const auto polled_under = p_->current_session();
+    const auto polled_under = p_->mark();
     const DeviceAuthorization authorization = device_authorize(scope, tenant_id);
 
     // §14.3 rule 2: the caller gets the codes BEFORE the first poll, always. An
@@ -1950,7 +1950,7 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
                 "expired_token", std::nullopt);
         }
         p_->sleeper(std::chrono::milliseconds(wait_ms));
-        p_->ensure_same_sign_in(polled_under);
+        p_->ensure_same_session(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (p_->now_ms_fn() >= deadline) {
             throw OAuthProtocolError(
@@ -1959,7 +1959,11 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
         }
 
         try {
-            return device_poll_with(*p_, config, device_code, client_id, tenant, deadline);
+            OidcTokenSet tokens =
+                device_poll_with(*p_, config, device_code, client_id, tenant, deadline);
+            // Asked for by a session that is gone by now: not handed out.
+            p_->ensure_same_session(polled_under);
+            return tokens;
         } catch (const OAuthProtocolError& e) {
             const std::string& code = e.error_code();
             if (code == "rate_limit_exceeded" || e.http_status() == 429L) {
@@ -2611,7 +2615,7 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
     CibaPollOutcome out;
     const int budget = impl.retry_enabled ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11
-    const auto polled_under = impl.current_session();
+    const auto polled_under = impl.mark();
     for (int attempt = 1;; ++attempt) {
         HttpResponse resp = impl.send_direct(req);
         const std::optional<long> status =
@@ -2669,7 +2673,7 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
             return out;
         }
         impl.sleeper(delay);
-        impl.ensure_same_sign_in(polled_under);  // §9 rule 10
+        impl.ensure_same_session(polled_under);  // §9 rule 10
         // C164-54: re-check after the sleep (an oversleep must not carry the retry past the deadline).
         if (clock != nullptr && deadline && clock->now() >= *deadline) {
             out.transient = false;
@@ -2768,7 +2772,7 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
                                 const CibaAwaitOptions& options) {
     p_->ensure_open();
     // A login, logout or close() ends the polling (§9 rule 10).
-    const auto polled_under = p_->current_session();
+    const auto polled_under = p_->mark();
     if (detail::reveal(initiated.auth_req_id).empty()) {
         throw AuthError("ciba_await requires an auth_req_id");
     }
@@ -2795,7 +2799,7 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
         }
         // Rule 2: the first poll waits too — polling earlier only earns slow_down.
         clock.sleep(std::chrono::seconds(interval));
-        p_->ensure_same_sign_in(polled_under);
+        p_->ensure_same_session(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (clock.now() >= deadline) {
             throw OAuthProtocolError(
@@ -2806,7 +2810,10 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
         CibaPollOutcome outcome =
             ciba_poll_once(*p_, config, detail::reveal(initiated.auth_req_id), tenant, &clock,
                            deadline);
-        if (outcome.tokens) return std::move(*outcome.tokens);
+        if (outcome.tokens) {
+            p_->ensure_same_session(polled_under);
+            return std::move(*outcome.tokens);
+        }
         // Rule 5: a transport failure, 5xx or bodiless 429 that outlived §16 waits
         // one interval and polls again.
         if (outcome.transient) continue;

@@ -215,7 +215,7 @@ struct Client::Impl {
         ensure_same_session_locked(m);
     }
 
-    /// The same for a polling loop, which a tenant switch does not reach.
+    /// Whether `s` is still in place, whichever tenant it acts on: what a refresh asks.
     void ensure_same_sign_in(const std::shared_ptr<detail::Session>& s) {
         std::lock_guard<std::mutex> lock(state_mtx);
         if (s != current) overtaken();

@@ -1215,7 +1215,7 @@ AXIAM_TEST("matrix row 18: a waiting retry is abandoned on login, logout and clo
 }
 
 AXIAM_TEST("matrix row 18: a device grant's polling stops on login, logout and close") {
-    for (const std::string change : {"login", "logout", "close"}) {
+    for (const std::string change : {"login", "logout", "close", "switch"}) {
         Server s;
         Client c = builder_for(s).tenant_id(kUuid).oidc_client_id("app").build();
         sign_in(s, c, a);
@@ -1226,6 +1226,8 @@ AXIAM_TEST("matrix row 18: a device grant's polling stops on login, logout and c
                 sign_in(s, c, b);
             } else if (change == "close") {
                 c.close();
+            } else if (change == "switch") {
+                c.acting_tenant(kUuid);
             } else {
                 auto leaving = in_background([&c] { c.logout(); });
                 s.next(kLogout)->reply(204);
@@ -1251,8 +1253,53 @@ AXIAM_TEST("matrix row 18: a device grant's polling stops on login, logout and c
     }
 }
 
+AXIAM_TEST("a poll answered after a change of session is abandoned") {
+    for (const bool ciba : {false, true}) {
+        Server s;
+        Client c = builder_for(s)
+                       .tenant_id(kUuid)
+                       .oidc_client_id("app")
+                       .oidc_client_secret("secret")
+                       .build();
+        sign_in(s, c, a);
+        // The waits between polls end at once: the order here is the server's.
+        c._set_retry_test_seams([] { return 0.0; }, [](std::chrono::milliseconds) {});
+        CibaAwaitOptions options;
+        options.clock = CibaClock::system();
+        options.clock->sleep = [](std::chrono::seconds) {};
+        CibaInitiateResponse initiated;
+        initiated.auth_req_id = Sensitive<std::string>("r");
+        initiated.expires_in = 600;
+        initiated.interval = 1;
+        initiated.received_at = std::chrono::steady_clock::now();
+        auto call = ciba ? in_background([&] { c.ciba_await(initiated, options); })
+                         : in_background([&c] { c.device_login(nullptr); });
+        const std::string base = s.url();
+        s.next("/.well-known/openid-configuration")
+            ->reply(with_body(R"({"issuer":")" + base + R"(","authorization_endpoint":")" +
+                              base + R"(/oauth2/authorize","token_endpoint":")" + base +
+                              R"(/oauth2/token","jwks_uri":")" + base +
+                              R"(/oauth2/jwks","device_authorization_endpoint":")" + base +
+                              R"(/oauth2/device_authorization",)"
+                              R"("response_types_supported":["code"],)"
+                              R"("subject_types_supported":["public"],)"
+                              R"("id_token_signing_alg_values_supported":["EdDSA"]})"));
+        if (!ciba) {
+            s.next("/oauth2/device_authorization")
+                ->reply(with_body(
+                    R"({"device_code":"d","user_code":"U","verification_uri":"https://v",)"
+                    R"("expires_in":600,"interval":1})"));
+        }
+        auto poll = s.next("/oauth2/token");
+        sign_in(s, c, b);
+        poll->reply(with_body(R"({"access_token":"of-a","token_type":"Bearer","expires_in":900})"));
+        AXIAM_CHECK(ended(call, "poll") == "auth");
+        AXIAM_CHECK(s.count("/oauth2/token") == 1);
+    }
+}
+
 AXIAM_TEST("matrix row 18: a CIBA await stops on login, logout and close") {
-    for (const std::string change : {"login", "logout", "close"}) {
+    for (const std::string change : {"login", "logout", "close", "switch"}) {
         Server s;
         Client c = builder_for(s)
                        .tenant_id(kUuid)
@@ -1269,6 +1316,8 @@ AXIAM_TEST("matrix row 18: a CIBA await stops on login, logout and close") {
                 sign_in(s, c, b);
             } else if (change == "close") {
                 c.close();
+            } else if (change == "switch") {
+                c.acting_tenant(kUuid);
             } else {
                 auto leaving = in_background([&c] { c.logout(); });
                 s.next(kLogout)->reply(204);
