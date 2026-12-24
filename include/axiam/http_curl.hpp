@@ -44,6 +44,10 @@ public:
     /// so the cookie engine and TLS material are shared for the client's lifetime.
     static Transport make_transport(TlsConfig cfg);
 
+    /// Empty the cookie jar: every cookie, at every path. Client::logout() and
+    /// Client::close() call it (CONTRACT.md §9 rule 9).
+    void clear_cookies();
+
     /// CONTRACT.md §6.2 rule 4 (contract 1.70): whether a CurlTransport offers
     /// `X25519MLKEM768` -- first, with X25519, P-256 and P-384 behind it -- in this
     /// process. True only when the libcurl loaded at run time uses OpenSSL 3.5 or

@@ -249,7 +249,7 @@ AXIAM_TEST("logout clears session and CSRF even if server errors") {
     Client c = make_client(st);
     c.login("a", "b");
     AXIAM_CHECK(c.has_session());
-    c.logout();
+    AXIAM_REQUIRE_THROWS_AS(c.logout(), NetworkError);  // §9 rule 9: surfaced, and cleared
     AXIAM_CHECK_FALSE(c.has_session());
     AXIAM_CHECK_FALSE(c.csrf_token().has_value());
 }

@@ -468,6 +468,7 @@ LoginResult Client::login(const std::string& username_or_email, const std::strin
     // login that failed still means this caller is done with the principal whose
     // decisions are cached.
     if (p_->memo) p_->memo->clear();
+    Impl::SessionChange change(*p_);
     json body;
     body["username_or_email"] = username_or_email;
     body["password"] = password;
@@ -634,6 +635,7 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
                                  const std::string& password) {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9
+    Impl::SessionChange change(*p_);
 
     // The exchange's destructor releases the native handle on every path where
     // finish() did not spend it -- a refused KSF, a malformed response, a
@@ -773,6 +775,7 @@ LoginResult Client::verify_mfa(const Sensitive<std::string>& challenge_token,
 LoginResult Client::verify_mfa(const std::string& challenge_token, const std::string& totp_code) {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9
+    Impl::SessionChange change(*p_);
     json body;
     body["challenge_token"] = challenge_token;
     body["totp_code"] = totp_code;
@@ -785,30 +788,39 @@ LoginResult Client::verify_mfa(const std::string& challenge_token, const std::st
 
 TokenPair Client::refresh() {
     p_->ensure_open();
-    return p_->do_single_flight_refresh();
+    p_->ensure_not_logged_out();
+    return p_->do_single_flight_refresh(p_->session_epoch.load());
 }
 
 void Client::logout() {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9, before the wire
+    Impl::SessionChange change(*p_);
+    std::exception_ptr failed;
     try {
         p_->execute("POST", "/api/v1/auth/logout", "{}", false);
-    } catch (const AxiamError&) {
-        // Logout is best-effort; local state is cleared regardless.
+    } catch (...) {
+        failed = std::current_exception();
     }
-    std::lock_guard<std::mutex> lock(p_->state_mtx);
-    p_->session = false;
-    // C-12 N4.4: "logout clears it" — before this fix, logout() cleared only
-    // `session`, leaving an adopted device credential (`device_access_token`/
-    // `device_session`) in place, so has_session() stayed true and the
-    // released device bearer kept riding on every request made after logout.
-    p_->release_device_credential_locked();
-    p_->csrf.clear();
-    // §5.2 rule 1: this client no longer holds a login result to gate
-    // acting_tenant() on -- reset to "unknown", not to "not organization-level".
-    // A later acting_tenant() call sends the header and lets the server decide,
-    // same as a client that never logged in at all.
-    p_->login_user_info = std::nullopt;
+    // §9 rule 9: the local credentials go whatever the server answered.
+    {
+        std::lock_guard<std::mutex> lock(p_->state_mtx);
+        // A client that held no session keeps whatever else it authenticates with.
+        const bool held = p_->signed_in || p_->session || p_->device_session;
+        p_->session = false;
+        // C-12 N4.4: "logout clears it" — the device credential goes too.
+        p_->release_device_credential_locked();
+        p_->signed_in = false;
+        p_->logged_out = held;
+        p_->csrf.clear();
+        // §5.2 rule 1: this client no longer holds a login result to gate
+        // acting_tenant() on -- reset to "unknown", not to "not organization-level".
+        // A later acting_tenant() call sends the header and lets the server decide,
+        // same as a client that never logged in at all.
+        p_->login_user_info = std::nullopt;
+    }
+    if (auto curl = p_->curl.lock()) curl->clear_cookies();
+    if (failed) std::rethrow_exception(failed);
 }
 
 Client& Client::acting_tenant(const std::string& tenant_id) {
@@ -878,9 +890,18 @@ void Client::close() {
         // double-releases hides the original failure.
         if (p_->closed) return;
         p_->closed = true;
+    }
+    // §9 rules 8 and 9: a refresh or sign-in on the wire is waited for (the request
+    // timeout bounds it) and counts as overtaken; then the credentials are cleared.
+    p_->session_epoch.fetch_add(1);
+    std::lock_guard<std::recursive_mutex> wire(p_->session_mtx);
+    {
+        std::lock_guard<std::mutex> lock(p_->state_mtx);
         p_->session = false;
+        p_->release_device_credential_locked();
         p_->csrf.clear();
     }
+    if (auto curl = p_->curl.lock()) curl->clear_cookies();
     // NO REQUEST IS ISSUED HERE (§18.1 rule 5). The server-side session
     // deliberately outlives the client object — that is what lets a process
     // restart and resume — so a close() that logged out would silently end every
@@ -980,6 +1001,7 @@ DeviceAuth Client::authenticate_device() {
     // §17.1 rule 9: a credential change, on the caller's INTENT, before the wire --
     // the same discipline login() applies.
     if (p_->memo) p_->memo->clear();
+    Impl::SessionChange change(*p_);
 
     HttpRequest req;
     req.method = "POST";
@@ -1046,6 +1068,8 @@ DeviceAuth Client::authenticate_device() {
         // (build_request()) and withhold the cookie jar for as long as it is set.
         p_->device_access_token = da.access_token;
         p_->device_session = true;
+        p_->signed_in = true;
+        p_->logged_out = false;
         // §5.2 rule 1: a device token carries no LoginUserInfo -- the
         // acting-tenant gate resets to unknown, same as logout() and every other
         // session-completing call with no `user` object.
@@ -1064,7 +1088,11 @@ std::future<LoginResult> Client::login_async(std::string username_or_email, std:
 
 std::future<TokenPair> Client::refresh_async() {
     auto self = p_;
-    return std::async(std::launch::async, [self] { return self->do_single_flight_refresh(); });
+    const auto epoch = self->session_epoch.load();
+    return std::async(std::launch::async, [self, epoch] {
+        self->ensure_not_logged_out();
+        return self->do_single_flight_refresh(epoch);
+    });
 }
 
 std::future<AccessDecision> Client::check_access_async(std::string action, std::string resource_id,

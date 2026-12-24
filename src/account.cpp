@@ -122,6 +122,7 @@ LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) 
 
 MfaEnrollment Client::mfa_enroll() {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     // §25.2 rule 3: the memo is NOT cleared. The subject has not changed, and
     // discarding a warm memo on an unrelated profile action is a needless round
     // trip for every check that follows.
@@ -131,6 +132,7 @@ MfaEnrollment Client::mfa_enroll() {
 bool Client::mfa_confirm(const std::string& totp_code,
                          const std::optional<Sensitive<std::string>>& current_password) {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     json body = json::object();
     body["totp_code"] = totp_code;
     // §5.2 rule 4: present only when the caller gave one.
@@ -160,6 +162,7 @@ MfaEnrollment Client::mfa_setup_enroll(const Sensitive<std::string>& setup_token
 LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
                                       const std::string& totp_code) {
     p_->ensure_open();
+    Impl::SessionChange change(*p_);
     // §25.2 rule 2: this IS the completion of a login, so §24.3's adoption rules
     // apply verbatim — including clearing the §17 memo, on the caller's intent,
     // before the wire.
@@ -198,6 +201,7 @@ void Client::resend_verification(const std::string& email, const std::string& te
 
 void Client::resend_own_verification() {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     // §25.7: session-authenticated, and the refusal is raised HERE, with no wire call.
     // Sending it anyway would leave a rejected request in the audit log for what is a
     // programming error on this side.

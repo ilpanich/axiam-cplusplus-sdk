@@ -236,6 +236,7 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
                                  const Sensitive<std::string>& state_token,
                                  const std::string& response, const char* operation) {
     impl.ensure_open();
+    Client::Impl::SessionChange change(impl);
     const std::string body =
         finish_body(detail::reveal(state_token), std::nullopt, response, operation);
 
@@ -383,6 +384,7 @@ std::string webauthn_failure_message(WebauthnFailure failure) {
 
 WebauthnChallenge Client::webauthn_register_start() {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     require_session(*p_, "webauthn_register_start");
     // No retry budget: §24.4 rule 2 makes the 503 here a configuration state
     // rather than a transient one, and send_raw makes exactly one attempt.
@@ -395,6 +397,7 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
                                                     const std::optional<Sensitive<std::string>>&
                                                         current_password) {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     require_session(*p_, "webauthn_register_finish");
     if (credential_name.empty()) {
         // The label is what the user later recognises the key by in a list. An
@@ -507,6 +510,7 @@ LoginResult Client::webauthn_setup_register_finish(const Sensitive<std::string>&
                                                     const std::string& credential_name,
                                                     const std::string& response) {
     p_->ensure_open();
+    Impl::SessionChange change(*p_);
     if (credential_name.empty()) {
         // Same reasoning as webauthn_register_finish(): the label is how the
         // user later recognises this credential in a list.

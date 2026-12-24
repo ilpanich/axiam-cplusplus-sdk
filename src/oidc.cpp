@@ -1495,6 +1495,7 @@ SsoStartResult Client::sso_start(const std::string& federation_config_id,
 
 SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state) {
     p_->ensure_open();
+    Impl::SessionChange change(*p_);
     // §5.2 rule 1 / §17.1 rule 9: this call completes a NEW session on success --
     // a different principal may now be signed in -- so both the acting-tenant gate
     // and the decision memo are reset on the caller's INTENT, before the wire,
@@ -1658,6 +1659,7 @@ SsoStartResult Client::sso_start_oauth2(const std::string& federation_config_id,
 
 SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std::string& state) {
     p_->ensure_open();
+    Impl::SessionChange change(*p_);
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();
@@ -1673,6 +1675,7 @@ SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std
 
 SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     p_->ensure_open();
+    Impl::SessionChange change(*p_);
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();

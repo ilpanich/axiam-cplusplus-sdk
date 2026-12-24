@@ -144,6 +144,59 @@ struct Client::Impl {
     void release_device_credential_locked() {
         device_access_token = Sensitive<std::string>{};
         device_session = false;
+        // Every session-completing call comes through here; logout() and close()
+        // do too, and set the two flags again afterwards.
+        signed_in = true;
+        logged_out = false;
+    }
+
+    // CONTRACT.md §9 rules 8 and 9 (contract 1.75, draft). `signed_in`: a call has
+    // completed a session on this client. `logged_out`: logout() ended it, and no
+    // later call has completed one. Both guarded by state_mtx.
+    bool signed_in = false;
+    bool logged_out = false;
+
+    /// Counts session changes: up once when one starts and once when it ends, so a
+    /// request sent while it ran does not count as one of the new session's.
+    std::atomic<std::uint64_t> session_epoch{0};
+    /// Held across a sign-in, a logout, and the refresh wire call, so that a late
+    /// refresh response can never land on top of a newer session's cookies.
+    /// Recursive: login_opaque() falls back to login().
+    std::recursive_mutex session_mtx;
+
+    /// Held by a call that replaces or ends the session.
+    class SessionChange {
+    public:
+        explicit SessionChange(Impl& impl) : impl_(impl) {
+            // Before the lock: a refresh on the wire must already count as overtaken.
+            impl_.session_epoch.fetch_add(1);
+            lock_ = std::unique_lock<std::recursive_mutex>(impl_.session_mtx);
+            impl_.ensure_open();
+        }
+        ~SessionChange() { impl_.session_epoch.fetch_add(1); }
+        SessionChange(const SessionChange&) = delete;
+        SessionChange& operator=(const SessionChange&) = delete;
+
+    private:
+        Impl& impl_;
+        std::unique_lock<std::recursive_mutex> lock_;
+    };
+
+    /// A request belongs to the session it was sent under.
+    void ensure_same_session(std::uint64_t epoch) const {
+        if (session_epoch.load() != epoch) {
+            throw AuthError(
+                "the session was replaced or ended (login, logout or close) while this "
+                "call was in flight; it was not repeated");
+        }
+    }
+
+    /// §9 rule 9: after logout(), an authenticated call fails without a request.
+    void ensure_not_logged_out() {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        if (logged_out) {
+            throw AuthError("no active session: this client logged out — call login() again");
+        }
     }
 
     // CONTRACT.md §5.2.2 — the tenant the signed-in principal's record LIVES in, as
@@ -435,9 +488,13 @@ struct Client::Impl {
     // from the events, which one pair per logical operation would hide.
     HttpResponse execute_retrying(const std::string& op, const std::string& path,
                                   const std::string& body) {
+        ensure_not_logged_out();
         const int budget = retry_enabled ? detail::kRetryMaxAttempts : 1;
+        const std::uint64_t epoch = session_epoch.load();
 
         for (int attempt = 1;; ++attempt) {
+            // A §16 retry is a replay too.
+            if (attempt > 1) ensure_same_session(epoch);
             emit(RequestStartEvent{op, "POST", path, attempt});
             const auto started = std::chrono::steady_clock::now();
 
@@ -491,6 +548,7 @@ struct Client::Impl {
             // refresh occurring mid-operation, so the post-refresh call below is
             // exactly one attempt.
             if (resp->status == 401) {
+                ensure_same_session(epoch);
                 bool have_session;
                 {
                     std::lock_guard<std::mutex> lock(state_mtx);
@@ -500,7 +558,8 @@ struct Client::Impl {
                     have_session = session && !device_session;
                 }
                 if (have_session) {
-                    do_single_flight_refresh();  // throws AuthError on failure
+                    do_single_flight_refresh(epoch);  // throws AuthError on failure
+                    ensure_same_session(epoch);
                     emit(RequestStartEvent{op, "POST", path, attempt + 1});
                     const auto retry_started = std::chrono::steady_clock::now();
                     HttpResponse retried = send_raw(build_request("POST", path, body));
@@ -520,10 +579,12 @@ struct Client::Impl {
     // Execute a request with §2 status mapping and §9 refresh-on-401.
     HttpResponse execute(const std::string& method, const std::string& path,
                          const std::string& body, bool allow_refresh) {
+        const std::uint64_t epoch = session_epoch.load();
         HttpResponse resp = send_raw(build_request(method, path, body));
         if (resp.status >= 200 && resp.status < 300) return resp;
 
         if (resp.status == 401 && allow_refresh) {
+            ensure_same_session(epoch);
             bool have_session;
             {
                 std::lock_guard<std::mutex> lock(state_mtx);
@@ -531,11 +592,9 @@ struct Client::Impl {
                 have_session = session && !device_session;
             }
             if (have_session) {
-                try {
-                    do_single_flight_refresh();  // throws AuthError on failure
-                } catch (const AuthError&) {
-                    throw;  // §9.3: no retry loop; surface AuthError
-                }
+                do_single_flight_refresh(epoch);  // throws AuthError on failure (§9.3)
+                // Again, after the wait.
+                ensure_same_session(epoch);
                 // Retry exactly once with a freshly-built request (current CSRF).
                 HttpResponse retry = send_raw(build_request(method, path, body));
                 if (retry.status >= 200 && retry.status < 300) return retry;
@@ -549,10 +608,12 @@ struct Client::Impl {
     // The owner runs perform_refresh() on its own thread with no lock held;
     // waiters block on the shared future. See src/refresh_guard.hpp for the
     // ownership/publication-ordering invariants.
-    TokenPair do_single_flight_refresh() {
+    TokenPair do_single_flight_refresh(std::uint64_t epoch) {
         const auto started = std::chrono::steady_clock::now();
         const int before = refresh_count.load();
-        TokenPair tp = refresh_guard.run([this] { return perform_refresh(); });
+        TokenPair tp = refresh_guard.run([this, epoch] { return perform_refresh(epoch); });
+        // A waiter may hold an older session number than the call it joined.
+        ensure_same_session(epoch);
         // §17.1 rule 9: a refresh is a credential change.
         if (memo) memo->clear();
         // §19.1 refresh. The role is the whole value of the event: a follower's
@@ -567,7 +628,11 @@ struct Client::Impl {
     }
 
     // The actual refresh network call (invoked at most once per single-flight).
-    TokenPair perform_refresh() {
+    TokenPair perform_refresh(std::uint64_t epoch) {
+        // The cookie jar is written as the response arrives, so a sign-in or logout
+        // waits for this call and then writes over it.
+        std::lock_guard<std::recursive_mutex> wire(session_mtx);
+        ensure_same_session(epoch);
         refresh_count.fetch_add(1);
         json body;
         {
@@ -579,6 +644,7 @@ struct Client::Impl {
             body["org_id"] = resolved_org_id.value_or(org_id.value_or(""));
         }
         HttpResponse resp = send_raw(build_request("POST", "/api/v1/auth/refresh", body.dump()));
+        ensure_same_session(epoch);  // overtaken: the result is discarded
         if (resp.status < 200 || resp.status >= 300) {
             // §2 / §9.3: a failed refresh is an AuthError; the user must re-auth.
             throw AuthError("token refresh failed (" + std::to_string(resp.status) + ")");

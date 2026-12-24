@@ -183,7 +183,7 @@ AXIAM_TEST("§34.2 P11 / A6: a second write after a dropped one also arrives onc
 
     AXIAM_REQUIRE_THROWS_AS(c.login("alice", "pw"), NetworkError);
     AXIAM_REQUIRE_THROWS_AS(c.login("alice", "pw"), NetworkError);
-    c.logout();  // best-effort: the failure is swallowed, but the write was still sent once
+    AXIAM_REQUIRE_THROWS_AS(c.logout(), NetworkError);  // surfaced (§9 rule 9), and sent once
 
     server.shutdown();
     AXIAM_CHECK(server.writes.load() == 3);

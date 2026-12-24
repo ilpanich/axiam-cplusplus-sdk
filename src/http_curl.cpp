@@ -22,12 +22,6 @@ void ensure_curl_global_init() {
 
 namespace {
 
-size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* out = static_cast<std::string*>(userdata);
-    out->append(ptr, size * nmemb);
-    return size * nmemb;
-}
-
 // ---- CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange. ----
 //
 // The group lists this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
@@ -496,6 +490,14 @@ struct CurlTransport::Impl {
 
 CurlTransport::CurlTransport(TlsConfig cfg) : impl_(std::make_unique<Impl>(std::move(cfg))) {}
 CurlTransport::~CurlTransport() = default;
+
+void CurlTransport::clear_cookies() {
+    // The jar lives in the share, so one handle reaches it for all of them.
+    CURL* h = impl_->acquire();
+    if (h == nullptr) return;
+    curl_easy_setopt(h, CURLOPT_COOKIELIST, "ALL");
+    impl_->release(h);
+}
 
 namespace {
 
