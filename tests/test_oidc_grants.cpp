@@ -2012,7 +2012,8 @@ AXIAM_TEST("§10.1 rules 10 and 11 stay off the logout-token and ID-token paths"
 
 AXIAM_TEST("1.75: a logout token's times are range checked") {
     for (const char* bad : {",\"exp\":1e300", ",\"iat\":1e300", ",\"iat\":-1e300",
-                            ",\"iat\":18446744073709551615"}) {
+                            ",\"iat\":18446744073709551615", ",\"iat\":1.5", ",\"nbf\":\"1\"",
+                            ",\"nbf\":null", ",\"nbf\":253402300799"}) {
         Fixture f;
         axtest::TestKey key;
         f.replies->jwks_body = key.jwks_json();

@@ -94,7 +94,8 @@ std::vector<std::string> bad_claims() {
             ",\"permissions\":[{\"resource_id\":\"doc\",\"resource_scopes\":[],\"exp\":1}]",
             ",\"permissions\":[{\"resource_id\":\"" + kDoc + "\",\"resource_scopes\":[1],\"exp\":1}]",
             ",\"permissions\":[{\"resource_id\":\"" + kDoc + "\",\"resource_scopes\":[]}]",
-            rpt_claim("1.5"), rpt_claim("1e300"), rpt_claim("-1")};
+            rpt_claim("1.5"), rpt_claim("1e300"), rpt_claim("-1"), rpt_claim("\"4000000000\""),
+            rpt_claim("253402300800")};
 }
 
 }  // namespace
@@ -175,6 +176,28 @@ AXIAM_TEST("1.75 A: the opt-in admits a well-formed permission token and says wh
     AuthenticatorOptions no_audience = fixed_clock();
     no_audience.accept_permission_tokens = true;
     AXIAM_CHECK_FALSE(refusal(r, no_audience).empty());
+}
+
+// One rule for every time claim: an integer-valued number in [0, 253402300799].
+AXIAM_TEST("1.75: every time claim of an access token is a whole number in range") {
+    Rig r;
+    TokenAuthenticator auth(r.jwks, kTenant, audience());
+    const std::string soon = std::to_string(kNow + 900);
+    for (const char* name : {"exp", "nbf", "iat"}) {
+        for (const char* bad : {"\"1\"", "null", "-1", "1.5", "1e300", "253402300800"}) {
+            const std::string claim = std::string(",\"") + name + "\":" + bad;
+            AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(claim)), AuthError);
+        }
+    }
+    AXIAM_REQUIRE_NOTHROW(auth.authenticate(r.token(",\"exp\":" + soon + ".0")));
+    AXIAM_REQUIRE_NOTHROW(auth.authenticate(r.token(",\"iat\":0,\"nbf\":1e3")));
+
+    AuthenticatorOptions opts = audience();
+    opts.accept_permission_tokens = true;
+    TokenAuthenticator rpt(r.jwks, kTenant, opts);
+    for (const char* exp : {"4000000000.0", "1e10", "253402300799"}) {
+        AXIAM_REQUIRE_NOTHROW(rpt.authenticate(r.token(rpt_claim(exp))));
+    }
 }
 
 AXIAM_TEST("1.75 A: the §11 helpers on a permission token") {

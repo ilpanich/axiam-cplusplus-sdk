@@ -2,6 +2,7 @@
 
 #include "axiam/ssf.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "client_impl.hpp"
 #include "jose.hpp"
 #include "management_transport.hpp"
+#include "numeric_date.hpp"
 #include "url_origin.hpp"
 
 namespace axiam::ssf {
@@ -319,18 +321,22 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     const auto sub_id = claims->find("sub_id");
     const auto events = claims->find("events");
     if (jti == claims->end() || !jti->is_string() || jti->get<std::string>().empty() ||
-        iat == claims->end() || !iat->is_number() || sub_id == claims->end() ||
+        iat == claims->end() || !detail::numeric_date(*iat) || sub_id == claims->end() ||
         !sub_id->is_object() || events == claims->end() || !events->is_object() ||
         events->size() != 1) {
         refuse(SetFailureReason::kInvalidRequest,
-               "a SET needs a jti, a numeric iat, an object sub_id and exactly one event");
+               "a SET needs a jti, a whole-second iat, an object sub_id and exactly one event");
     }
-    // The age range (H-116), on the number as decoded and BEFORE any integer
-    // conversion. Written as "accept only if inside", so a NaN fails it too.
-    const double issued = iat->get<double>();
-    const double at = static_cast<double>(unix_seconds(wall_now()));
-    const double window = static_cast<double>(config.replay_window.count());
-    if (!(issued >= at - window && issued <= at + static_cast<double>(kSetFutureSkew.count()))) {
+    if (claims->contains("nbf") && !detail::numeric_date((*claims)["nbf"])) {
+        refuse(SetFailureReason::kInvalidRequest, "nbf is not a usable time");
+    }
+    // The age range (H-116).
+    const std::int64_t issued = *detail::numeric_date(*iat);
+    const std::int64_t at = unix_seconds(wall_now());
+    // Saturated: a window longer than all of history leaves every iat young enough.
+    const std::int64_t window =
+        std::min<std::int64_t>(config.replay_window.count(), detail::kMaxNumericDate);
+    if (!(issued >= at - window && issued <= at + kSetFutureSkew.count())) {
         refuse(SetFailureReason::kInvalidRequest,
                "iat is outside the range a SET is accepted in (is this clock synchronized?)");
     }
@@ -368,9 +374,7 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     out.jti = id;
     // A window wider than the Unix epoch admits times before it, and one near
     // the type's limit admits values no int64 holds: saturate at those ends.
-    out.iat = issued >= 9223372036854775807.0    ? std::numeric_limits<std::int64_t>::max()
-              : issued <= -9223372036854775808.0 ? std::numeric_limits<std::int64_t>::min()
-                                                 : static_cast<std::int64_t>(issued);
+    out.iat = issued;
     out.iss = iss;
     out.aud_json = aud->dump();
     if (const auto txn = claims->find("txn"); txn != claims->end() && txn->is_string()) {

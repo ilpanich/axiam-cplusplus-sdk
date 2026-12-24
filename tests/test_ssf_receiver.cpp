@@ -282,6 +282,10 @@ AXIAM_TEST("§32.8 helper (5): exp, sub, two events or a missing jti/iat/sub_id 
     AXIAM_CHECK(with([](json& b) { b["jti"] = 3; }) == invalid);
     AXIAM_CHECK(with([](json& b) { b.erase("iat"); }) == invalid);
     AXIAM_CHECK(with([](json& b) { b["iat"] = "now"; }) == invalid);
+    AXIAM_CHECK(with([](json& b) { b["iat"] = static_cast<double>(kNowIat) - 0.5; }) == invalid);
+    for (const json& bad : {json("1"), json(nullptr), json(-1), json(1.5), json(1e300)}) {
+        AXIAM_CHECK(with([&bad](json& b) { b["nbf"] = bad; }) == invalid);
+    }
     AXIAM_CHECK(with([](json& b) { b.erase("sub_id"); }) == invalid);
     AXIAM_CHECK(with([](json& b) { b["sub_id"] = "user-1"; }) == invalid);
 }
@@ -977,8 +981,10 @@ AXIAM_TEST("1.75 C: a SET outside the age range is refused and records nothing")
     const std::string input =
         axtest::b64url_encode(header(rig.key).dump()) + "." + axtest::b64url_encode(body);
     AXIAM_CHECK(refusal(receiver, input + "." + axtest::b64url_encode(rig.key.sign(input))).has_value());
-    // A finite number is enough, whole or not, and none of the above burned the jti.
-    AXIAM_CHECK(!aged(static_cast<double>(kNowIat) - 0.5));
+    // A fraction is no time; a whole number written as a float is one. None of the above
+    // burned the jti.
+    AXIAM_CHECK(aged(static_cast<double>(kNowIat) - 0.5) == invalid);
+    AXIAM_CHECK(!aged(static_cast<double>(kNowIat)));
 }
 
 AXIAM_TEST("1.75 C: both ends of the age range are included, and the replay outlives it") {

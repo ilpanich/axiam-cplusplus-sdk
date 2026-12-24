@@ -857,29 +857,30 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
     const std::int64_t skew = clock_skew(impl);
     const auto exp = opt_time(j, "exp");
     const auto iat = opt_time(j, "iat");
+    const auto nbf = opt_time(j, "nbf");
+    // The form of every time claim is judged before any time is compared. An `nbf` the
+    // SDK cannot read is not the same as no `nbf`: honouring it means honouring it.
     if (!exp) {
         throw OidcValidationError("id_token has no usable exp claim",
                                   OidcValidationReason::kTokenExpired);
-    }
-    if (now > *exp + skew) {
-        throw OidcValidationError("id_token has expired", OidcValidationReason::kTokenExpired);
     }
     if (!iat) {
         throw OidcValidationError("id_token has no usable iat claim",
                                   OidcValidationReason::kTokenExpired);
     }
+    if (j.contains("nbf") && !nbf) {
+        throw OidcValidationError("id_token nbf is not a usable time",
+                                  OidcValidationReason::kTokenExpired);
+    }
+    if (now > *exp + skew) {
+        throw OidcValidationError("id_token has expired", OidcValidationReason::kTokenExpired);
+    }
     if (*iat > now + skew) {
         throw OidcValidationError("id_token was issued in the future",
                                   OidcValidationReason::kTokenExpired);
     }
-    if (j.contains("nbf")) {
-        const auto nbf = opt_time(j, "nbf");
-        // An `nbf` the SDK cannot read is not the same as no `nbf`: honouring it
-        // means honouring it.
-        if (!nbf || *nbf > now + skew) {
-            throw OidcValidationError("id_token is not yet valid",
-                                      OidcValidationReason::kTokenExpired);
-        }
+    if (nbf && *nbf > now + skew) {
+        throw OidcValidationError("id_token is not yet valid", OidcValidationReason::kTokenExpired);
     }
 
     // Rule 6.
@@ -1739,8 +1740,19 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
     // Rule 6. AXIAM issues a 120 s lifetime; the same tolerance the ID-token
     // path uses applies.
     const auto exp = opt_time(j, "exp");
+    const auto iat = opt_time(j, "iat");
+    const auto nbf = opt_time(j, "nbf");
+    if (j.contains("iat") && !iat) {
+        throw AuthError("logout token iat is not a usable time");
+    }
+    if (j.contains("nbf") && !nbf) {
+        throw AuthError("logout token nbf is not a usable time");
+    }
     if (!exp || now_seconds() > *exp + clock_skew(*p_)) {
         throw AuthError("logout token has expired or carries no usable exp");
+    }
+    if (nbf && *nbf > now_seconds() + clock_skew(*p_)) {
+        throw AuthError("logout token is not yet valid");
     }
 
     VerifiedLogoutToken out;
@@ -1757,10 +1769,6 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
     // therefore succeeds both times, on purpose.
     out.jwt_id = opt_string(j, "jti");
     out.issuer = *iss;
-    const auto iat = opt_time(j, "iat");
-    if (j.contains("iat") && !iat) {
-        throw AuthError("logout token iat is not a usable time");
-    }
     out.issued_at = iat.value_or(0);
     return out;
 }

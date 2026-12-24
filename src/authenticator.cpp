@@ -80,7 +80,7 @@ std::optional<std::vector<UmaRptPermission>> read_permissions(const json& claim)
         const auto exp = entry.find("exp");
         if (id == entry.end() || !id->is_string() ||
             !detail::looks_like_uuid(id->get<std::string>()) || scopes == entry.end() ||
-            !scopes->is_array() || exp == entry.end() || !exp->is_number_integer()) {
+            !scopes->is_array() || exp == entry.end()) {
             return std::nullopt;
         }
         const auto until = detail::numeric_date(*exp);
@@ -260,33 +260,34 @@ AxiamUser TokenAuthenticator::authenticate_checked(
     const std::int64_t now = options_.now ? options_.now() : system_now_seconds();
     const std::int64_t skew = static_cast<std::int64_t>(options_.clock_skew.count());
 
+    // The form of every time claim is judged before any time is compared.
+    std::int64_t exp = 0;
+    std::int64_t nbf = 0;
+    std::int64_t iat = 0;
+    const ClaimRead has_exp = read_numeric_claim(payload, "exp", exp);
+    const ClaimRead has_nbf = read_numeric_claim(payload, "nbf", nbf);
+    if (has_exp == ClaimRead::kMalformed) {
+        throw AuthError("authentication_failed: token exp claim is not a time");
+    }
+    if (has_nbf == ClaimRead::kMalformed) {
+        throw AuthError("authentication_failed: token nbf claim is not a time");
+    }
+    if (read_numeric_claim(payload, "iat", iat) == ClaimRead::kMalformed) {
+        throw AuthError("authentication_failed: token iat claim is not a time");
+    }
+
     // (3) exp — required. A token without a usable exp never expires, which is
     // exactly what the 15-minute access-token bound exists to prevent.
-    std::int64_t exp = 0;
-    switch (read_numeric_claim(payload, "exp", exp)) {
-        case ClaimRead::kOk:
-            break;
-        case ClaimRead::kAbsent:
-            throw AuthError("authentication_failed: token has no exp claim");
-        case ClaimRead::kMalformed:
-            throw AuthError("authentication_failed: token exp claim is not a number");
+    if (has_exp == ClaimRead::kAbsent) {
+        throw AuthError("authentication_failed: token has no exp claim");
     }
     if (now > exp + skew) {
         throw AuthError("authentication_failed: token has expired");
     }
 
-    // (4) nbf — optional, but must be well formed and reached when present.
-    std::int64_t nbf = 0;
-    switch (read_numeric_claim(payload, "nbf", nbf)) {
-        case ClaimRead::kOk:
-            if (now + skew < nbf) {
-                throw AuthError("authentication_failed: token is not yet valid");
-            }
-            break;
-        case ClaimRead::kAbsent:
-            break;
-        case ClaimRead::kMalformed:
-            throw AuthError("authentication_failed: token nbf claim is not a number");
+    // (4) nbf — optional, but must be reached when present.
+    if (has_nbf == ClaimRead::kOk && now + skew < nbf) {
+        throw AuthError("authentication_failed: token is not yet valid");
     }
 
     // (5) tenant binding — the JWKS endpoint is org-wide, so a good signature

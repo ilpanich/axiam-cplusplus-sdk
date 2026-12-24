@@ -996,7 +996,8 @@ AXIAM_TEST("§12.3 rule 5 no operation calls the userinfo endpoint") {
 AXIAM_TEST("1.75: an ID token's times are range checked, and its sub is a string") {
     for (const char* bad : {",\"exp\":1e300", ",\"exp\":18446744073709551615", ",\"exp\":-1",
                             ",\"iat\":1e300", ",\"iat\":-1e300", ",\"nbf\":1e300",
-                            ",\"nbf\":9223372036854775807", ",\"nbf\":-1e300", ",\"sub\":42"}) {
+                            ",\"nbf\":9223372036854775807", ",\"nbf\":-1e300", ",\"sub\":42",
+                            ",\"exp\":4000000000.5", ",\"iat\":1.5", ",\"nbf\":\"1\""}) {
         Fixture f;
         axtest::TestKey key;
         f.replies->jwks_body = key.jwks_json();

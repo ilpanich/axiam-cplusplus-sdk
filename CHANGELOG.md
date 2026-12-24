@@ -62,12 +62,15 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   rule 1).
 - A captured SET is no longer accepted again after the replay window (contract 1.75 draft, §32.7
   steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
-  finite number. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
+  whole number of seconds from 0 to year 9999 (`5.0` counts). New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
 - A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
   verifies anything, on the access, ID, logout and SET paths (contract 1.75 draft, §12.4 rule 1;
   CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.
-- `exp`, `nbf` and `iat` of access, ID and logout tokens are range checked (0 to year 9999) before
-  they are converted; an out-of-range value refuses the token (introspection reports it as absent).
+- Every time claim of an access, ID, logout token and SET (`exp`, `nbf`, `iat`, and `exp` in a
+  permission entry) must be a whole number of seconds from 0 to year 9999 (`5.0` and `1e10` count),
+  and is judged before any time is compared. **Breaking:** a fractional value, previously accepted,
+  now refuses the token. A logout token's `nbf` is now honoured. Introspection reports an unusable
+  value as absent.
   An ID token whose `sub` is not a string is refused with `AuthError` instead of a JSON library
   exception escaping.
 - The UMA examples now run: the resource server signs in as a service account and authenticates the
