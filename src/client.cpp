@@ -21,6 +21,7 @@
 #include "refresh_guard.hpp"
 #include "retry.hpp"
 #include "uri_text.hpp"
+#include "numeric_date.hpp"
 
 namespace axiam {
 
@@ -1253,8 +1254,10 @@ UmaConfiguration Client::uma_discover() {
     cfg.token_endpoint = j["token_endpoint"].get<std::string>();
     cfg.permission_endpoint = j["permission_endpoint"].get<std::string>();
     cfg.resource_registration_endpoint = j["resource_registration_endpoint"].get<std::string>();
-    if (j.contains("permission_ticket_lifetime") && j["permission_ticket_lifetime"].is_number()) {
-        cfg.permission_ticket_lifetime = j["permission_ticket_lifetime"].get<long>();
+    if (const auto lifetime = j.find("permission_ticket_lifetime"); lifetime != j.end()) {
+        if (const auto seconds = detail::numeric_date(*lifetime)) {
+            cfg.permission_ticket_lifetime = static_cast<long>(*seconds);
+        }
     }
 
     {

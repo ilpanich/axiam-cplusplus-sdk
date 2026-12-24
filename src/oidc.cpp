@@ -27,6 +27,7 @@
 
 #include "client_impl.hpp"
 #include "jose.hpp"
+#include "numeric_date.hpp"
 #include "uri_text.hpp"
 #include "url_origin.hpp"
 
@@ -351,9 +352,18 @@ std::vector<std::string> string_array(const json& j, const char* key) {
     return out;
 }
 
+/// A number no int64 holds reads as absent: converting it would be undefined.
 std::optional<std::int64_t> opt_int(const json& j, const char* key) {
     if (!j.contains(key) || !j[key].is_number()) return std::nullopt;
+    const double value = j[key].get<double>();
+    if (!(value >= -9223372036854775808.0 && value < 9223372036854775807.0)) return std::nullopt;
     return j[key].get<std::int64_t>();
+}
+
+/// A signed token's NumericDate (`exp`, `iat`, `nbf`), range checked.
+std::optional<std::int64_t> opt_time(const json& j, const char* key) {
+    if (!j.contains(key)) return std::nullopt;
+    return detail::numeric_date(j[key]);
 }
 
 /// base64url without padding (RFC 4648 §5).
@@ -845,8 +855,8 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
     // no `missing_exp` and no `token_not_yet_valid` to reach for.
     const std::int64_t now = now_seconds();
     const std::int64_t skew = clock_skew(impl);
-    const auto exp = opt_int(j, "exp");
-    const auto iat = opt_int(j, "iat");
+    const auto exp = opt_time(j, "exp");
+    const auto iat = opt_time(j, "iat");
     if (!exp) {
         throw OidcValidationError("id_token has no usable exp claim",
                                   OidcValidationReason::kTokenExpired);
@@ -863,7 +873,7 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
                                   OidcValidationReason::kTokenExpired);
     }
     if (j.contains("nbf")) {
-        const auto nbf = opt_int(j, "nbf");
+        const auto nbf = opt_time(j, "nbf");
         // An `nbf` the SDK cannot read is not the same as no `nbf`: honouring it
         // means honouring it.
         if (!nbf || *nbf > now + skew) {
@@ -880,6 +890,10 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
                 "id_token nonce is absent or does not match the one oidc_begin produced",
                 OidcValidationReason::kNonceMismatch);
         }
+    }
+
+    if (j.contains("sub") && !j["sub"].is_string()) {
+        throw AuthError("id_token sub is not a string");
     }
 
     IdTokenClaims claims;
@@ -1395,8 +1409,8 @@ IntrospectionResult Client::introspect(const Sensitive<std::string>& token,
     r.audience = opt_string(j, "aud");
     r.issuer = opt_string(j, "iss");
     r.jwt_id = opt_string(j, "jti");
-    r.expires_at = opt_int(j, "exp");
-    r.issued_at = opt_int(j, "iat");
+    r.expires_at = opt_time(j, "exp");
+    r.issued_at = opt_time(j, "iat");
     return r;
 }
 
@@ -1724,7 +1738,7 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
 
     // Rule 6. AXIAM issues a 120 s lifetime; the same tolerance the ID-token
     // path uses applies.
-    const auto exp = opt_int(j, "exp");
+    const auto exp = opt_time(j, "exp");
     if (!exp || now_seconds() > *exp + clock_skew(*p_)) {
         throw AuthError("logout token has expired or carries no usable exp");
     }
@@ -1743,7 +1757,11 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
     // therefore succeeds both times, on purpose.
     out.jwt_id = opt_string(j, "jti");
     out.issuer = *iss;
-    out.issued_at = opt_int(j, "iat").value_or(0);
+    const auto iat = opt_time(j, "iat");
+    if (j.contains("iat") && !iat) {
+        throw AuthError("logout token iat is not a usable time");
+    }
+    out.issued_at = iat.value_or(0);
     return out;
 }
 

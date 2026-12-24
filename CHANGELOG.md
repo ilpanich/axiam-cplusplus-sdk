@@ -33,8 +33,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
   verifies anything, on the access, ID, logout and SET paths (contract 1.75 draft, §12.4 rule 1;
   CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.
-- Access-token `exp` and `nbf` are range checked (0 to year 9999) before they are converted; an
-  out-of-range value is refused.
+- `exp`, `nbf` and `iat` of access, ID and logout tokens are range checked (0 to year 9999) before
+  they are converted; an out-of-range value refuses the token (introspection reports it as absent).
+  An ID token whose `sub` is not a string is refused with `AuthError` instead of a JSON library
+  exception escaping.
 - The UMA examples now run: the resource server signs in as a service account and authenticates the
   caller; the client passes a tenant UUID to the ticket grant.
 

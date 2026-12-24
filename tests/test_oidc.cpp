@@ -992,3 +992,31 @@ AXIAM_TEST("§12.3 rule 5 no operation calls the userinfo endpoint") {
     client.login_client_credentials();
     AXIAM_REQUIRE(f.st->count_path("/oauth2/userinfo") == 0);
 }
+
+AXIAM_TEST("1.75: an ID token's times are range checked, and its sub is a string") {
+    for (const char* bad : {",\"exp\":1e300", ",\"exp\":18446744073709551615", ",\"exp\":-1",
+                            ",\"iat\":1e300", ",\"iat\":-1e300", ",\"nbf\":1e300",
+                            ",\"nbf\":9223372036854775807", ",\"nbf\":-1e300", ",\"sub\":42"}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", good_claims(bad)))}};
+        auto client = make_client(f);
+        bool refused = false;
+        try {
+            client.oidc_exchange(exchange_params());
+        } catch (const axiam::AuthError&) {
+            refused = true;
+        }
+        AXIAM_CHECK(refused);
+    }
+}
+
+AXIAM_TEST("1.75: introspection drops a time no clock can hold") {
+    Fixture f;
+    f.replies->introspect_body = R"({"active":true,"exp":1e300,"iat":-1e300})";
+    auto client = make_client(f);
+    const auto r = client.introspect(axiam::Sensitive<std::string>("t"));
+    AXIAM_CHECK(!r.expires_at.has_value());
+    AXIAM_CHECK(!r.issued_at.has_value());
+}
