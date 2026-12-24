@@ -7,6 +7,8 @@
 // verify.
 
 #include <chrono>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -37,10 +39,14 @@ const char* kIssuer = "https://iam.example.com/t/6f3e0a5c-1b2d-4e8f-9a7b-0c1d2e3
 const char* kAudience = "https://rp.example.com/ssf";
 const char* kJwks = "https://iam.example.com/oauth2/jwks";
 
+/// The SETs of one test run all say they happened when it started: a SET older than
+/// the replay window is refused (contract 1.75 draft).
+const std::int64_t kNowIat = static_cast<std::int64_t>(std::time(nullptr));
+
 json claims(const std::string& jti) {
     return {{"iss", kIssuer},
             {"aud", kAudience},
-            {"iat", 1760000000},
+            {"iat", kNowIat},
             {"jti", jti},
             {"txn", "txn-1"},
             {"sub_id", {{"format", "iss_sub"}, {"iss", kIssuer}, {"sub", "user-1"}}},
@@ -136,7 +142,7 @@ AXIAM_TEST("§32.8 helper (1): a SET signed by the JWKS key verifies, every fiel
 
     const auto event = receiver.verify_set(set_for(rig.key, claims(jti)));
     AXIAM_CHECK(event.jti == jti);
-    AXIAM_CHECK(event.iat == 1760000000);
+    AXIAM_CHECK(event.iat == kNowIat);
     AXIAM_CHECK(event.iss == kIssuer);
     AXIAM_CHECK(json::parse(event.aud_json) == kAudience);
     AXIAM_CHECK(event.txn == std::optional<std::string>("txn-1"));
@@ -946,4 +952,94 @@ AXIAM_TEST("1.75 B: a SET is not verified with a JWK whose alg is not EdDSA") {
         AXIAM_CHECK(refusal(receiver, set_for(rig.key, claims("jti-alg"))) ==
                     SetFailureReason::kInvalidKey);
     }
+}
+
+AXIAM_TEST("1.75 C: a SET outside the age range is refused and records nothing") {
+    Rig rig;
+    auto client = rig.client();
+    ssf::SsfReceiver receiver(client, rig.config());
+    const std::int64_t window = ssf::kMinReplayWindow.count();
+    const auto aged = [&](const json& iat) {
+        json body = claims("jti-aged");
+        body["iat"] = iat;
+        return refusal(receiver, set_for(rig.key, body));
+    };
+    const auto invalid = std::optional<SetFailureReason>(SetFailureReason::kInvalidRequest);
+    AXIAM_CHECK(aged(kNowIat - window - 60) == invalid);
+    AXIAM_CHECK(aged(kNowIat + 3600) == invalid);
+    AXIAM_CHECK(aged(1e300) == invalid);
+    AXIAM_CHECK(aged(-1e300) == invalid);
+    AXIAM_CHECK(aged(UINT64_MAX) == invalid);
+    AXIAM_CHECK(aged(INT64_MIN) == invalid);
+    // A number no decoder can hold, written as such: refused, never an exception.
+    std::string body = claims("jti-aged").dump();
+    body.replace(body.find("\"iat\":") + 6, std::to_string(kNowIat).size(), "1e400");
+    const std::string input =
+        axtest::b64url_encode(header(rig.key).dump()) + "." + axtest::b64url_encode(body);
+    AXIAM_CHECK(refusal(receiver, input + "." + axtest::b64url_encode(rig.key.sign(input))).has_value());
+    // A finite number is enough, whole or not, and none of the above burned the jti.
+    AXIAM_CHECK(!aged(static_cast<double>(kNowIat) - 0.5));
+}
+
+AXIAM_TEST("1.75 C: both ends of the age range are included, and the replay outlives it") {
+    Rig rig;
+    auto client = rig.client();
+    const std::int64_t window = ssf::kMinReplayWindow.count();
+    std::int64_t clock = kNowIat;
+    const auto wall = [&clock] {
+        return std::chrono::system_clock::time_point(std::chrono::seconds(clock));
+    };
+    auto store = std::make_shared<ssf::MemoryReplayStore>();
+    store->_set_wall_clock_for_testing(wall);
+    auto cfg = rig.config();
+    cfg.replay_store = store;
+    ssf::SsfReceiver receiver(client, cfg);
+    receiver._set_wall_clock_for_testing(wall);
+    const auto aged = [&](const std::string& jti, std::int64_t age) {
+        json body = claims(jti);
+        body["iat"] = clock - age;
+        return refusal(receiver, set_for(rig.key, body));
+    };
+    const auto invalid = std::optional<SetFailureReason>(SetFailureReason::kInvalidRequest);
+    AXIAM_CHECK(!aged("a", window));
+    AXIAM_CHECK(aged("b", window + 1) == invalid);
+    AXIAM_CHECK(aged("c", -301) == invalid);
+
+    json body = claims("d");
+    body["iat"] = kNowIat + 300;
+    const std::string set = set_for(rig.key, body);
+    AXIAM_CHECK(!refusal(receiver, set));
+    const auto replayed = std::optional<SetFailureReason>(SetFailureReason::kReplayed);
+    for (const std::int64_t later : {std::int64_t{1}, window, window + 300}) {
+        clock = kNowIat + later;
+        AXIAM_CHECK(refusal(receiver, set) == replayed);
+    }
+    clock = kNowIat + window + 301;
+    AXIAM_CHECK(refusal(receiver, set) == invalid);
+}
+
+AXIAM_TEST("1.75 C: a custom store is given the window plus the margin, saturated") {
+    Rig rig;
+    auto client = rig.client();
+    struct Recording : ssf::ReplayStore {
+        std::chrono::seconds seen{};
+        bool check_and_record(const std::string&, std::chrono::seconds window) override {
+            seen = window;
+            return true;
+        }
+    };
+    for (const auto window : {ssf::kMinReplayWindow, std::chrono::seconds::max()}) {
+        auto store = std::make_shared<Recording>();
+        auto cfg = rig.config();
+        cfg.replay_store = store;
+        cfg.replay_window = window;
+        ssf::SsfReceiver receiver(client, cfg);
+        receiver.verify_set(set_for(rig.key, claims("w")));
+        AXIAM_CHECK(store->seen == (window == ssf::kMinReplayWindow
+                                        ? window + ssf::kReplayMemoryMargin
+                                        : window));
+    }
+    ssf::MemoryReplayStore forever;
+    AXIAM_CHECK(forever.check_and_record("a", std::chrono::seconds::max()));
+    AXIAM_CHECK(!forever.check_and_record("a", std::chrono::seconds::max()));
 }

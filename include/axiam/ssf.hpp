@@ -64,6 +64,13 @@ inline constexpr const char* kStreamUpdated =
 /// still re-send, so one is refused at construction rather than shortened.
 inline constexpr std::chrono::seconds kMinReplayWindow{7 * 24 * 60 * 60};
 
+/// How far in the future a SET's `iat` may lie (§32.7 step 8). Not an option.
+inline constexpr std::chrono::seconds kSetFutureSkew{300};
+
+/// What a `jti` is remembered for beyond the replay window: longer than step 8
+/// accepts the SET, so a captured one can never come back (contract 1.75 draft).
+inline constexpr std::chrono::seconds kReplayMemoryMargin{600};
+
 /// Why verify_set() refused a SET — the step that failed (§32.7).
 enum class SetFailureReason {
     kMalformed,        ///< step 1: not three base64url parts, or not JSON objects
@@ -114,6 +121,8 @@ struct SetErr {
 class ReplayStore {
 public:
     virtual ~ReplayStore() = default;
+    /// The receiver passes its replay window plus kReplayMemoryMargin as `window`.
+    ///
     /// Record `jti` for `window` and return true, or return false WITHOUT
     /// recording when it is already held. Must be atomic: two concurrent calls
     /// with one `jti` must not both see true. A store has THREE answers (seen,
@@ -127,16 +136,22 @@ public:
     virtual bool check_and_record(const std::string& jti, std::chrono::seconds window) = 0;
 };
 
-/// The default ReplayStore: one process, lost on restart; expired entries are
-/// dropped as new ones arrive. Bounded in time by the replay window and
+/// The default ReplayStore: one process, lost on restart (a SET accepted before a
+/// restart can be accepted once more while it is young enough); expired entries
+/// are dropped as new ones arrive. Bounded in time by the replay window and
 /// unbounded in count (§34.2 P4).
 class MemoryReplayStore final : public ReplayStore {
 public:
     bool check_and_record(const std::string& jti, std::chrono::seconds window) override;
 
+    /// TEST SEAM — the wall clock entries expire by. Never called in production.
+    void _set_wall_clock_for_testing(std::function<std::chrono::system_clock::time_point()> now);
+
 private:
     std::mutex mtx_;
-    std::map<std::string, std::chrono::steady_clock::time_point> seen_;
+    std::map<std::string, std::int64_t> seen_;  // jti -> expiry, Unix seconds
+    std::function<std::chrono::system_clock::time_point()> now_ =
+        std::chrono::system_clock::now;
 };
 
 /// Where the transmitter's signing keys come from.
@@ -167,7 +182,8 @@ struct SsfReceiverConfig {
     SsfKeySource keys;
     /// Only poll() needs it; a push-only receiver leaves it empty.
     AccessTokenProvider access_token_provider;
-    /// How long a `jti` is remembered. At least kMinReplayWindow.
+    /// How old a SET may be (by its `iat`), and with kReplayMemoryMargin added,
+    /// how long its `jti` is remembered. At least kMinReplayWindow.
     std::chrono::seconds replay_window = kMinReplayWindow;
     /// Where accepted `jti`s are kept; empty uses a MemoryReplayStore.
     std::shared_ptr<ReplayStore> replay_store;
@@ -259,8 +275,10 @@ public:
     ///  5. the Ed25519 signature [invalid_key];
     ///  6. `iss` equal to the configured issuer [invalid_issuer];
     ///  7. `aud` equal to, or an array containing, the audience [invalid_audience];
-    ///  8. no `exp`, no `sub`; a non-empty `jti`, a numeric `iat`, an object
-    ///     `sub_id`; `events` with exactly one member [invalid_request];
+    ///  8. no `exp`, no `sub`; a non-empty `jti`, an object `sub_id`; `events` with
+    ///     exactly one member; a numeric `iat` no older than the replay window and
+    ///     no more than kSetFutureSkew ahead [invalid_request]. The receiver
+    ///     needs a synchronized clock;
     ///  9. a `jti` not seen within the replay window [replayed] — recorded only
     ///     once steps 1–8 passed.
     ///
@@ -305,6 +323,10 @@ public:
     /// test can step past either without sleeping.
     /// NEVER called in production; nothing in src/ writes it.
     void _set_clock_for_testing(std::function<std::chrono::steady_clock::time_point()> now);
+
+    /// TEST SEAM — the wall clock step 8 reads `iat` against. Never called in
+    /// production.
+    void _set_wall_clock_for_testing(std::function<std::chrono::system_clock::time_point()> now);
 
     struct State;
 

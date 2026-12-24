@@ -8,6 +8,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Upgrade notes
 
+- **The SSF receiver refuses SETs older than its replay window (seven days by default) or dated
+  more than 300 s ahead.** Run it on a host with a synchronized clock. A custom `ReplayStore` is now
+  given `replay_window + 600 s` and must keep a `jti` that long.
 - **Breaking: a `TokenAuthenticator` without an audience no longer starts.** The constructor (and
   `make_authenticator`) throws `std::invalid_argument`. Set
   `AuthenticatorOptions::expected_audience = "axiam:user"` (`"axiam:m2m"` for a server that serves
@@ -24,6 +27,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,
   accept_any_tenant_audience, accept_permission_tokens}`, `AxiamUser::{permissions,
   permissions_leeway, is_permission_token(), is_permitted()}`.
+- A captured SET is no longer accepted again after the replay window (contract 1.75 draft, §32.7
+  steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
+  finite number. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
 - A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
   verifies anything, on the access, ID, logout and SET paths (contract 1.75 draft, §12.4 rule 1;
   CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.

@@ -2915,7 +2915,14 @@ asked nothing more: every later SET that passes steps 1 – 8 is unjudged too (c
 1.60, P1). A `poll` that returns leaving SETs unjudged emits §19's `SsfUnjudgedEvent` —
 `ssf.poll`, the count and the category (`key_fetch` or `replay_store`), never a `jti` —
 because the caller sees no error for it. The default `MemoryReplayStore` is bounded in
-time by the replay window and **unbounded in count** (§34.2 P4).
+time by the replay window and **unbounded in count** (§34.2 P4), and **forgets on restart**.
+
+**A captured SET cannot be replayed later (contract 1.75 draft).** `iat` must lie between
+`now - replay_window` and `now + 300 s` (both ends included), otherwise the SET is
+`invalid_request`; an accepted `jti` is remembered for `replay_window + 600 s`, which is the
+value a `ReplayStore` is given. **The receiver therefore needs a synchronized clock.** A SET
+accepted just before a restart can be accepted once more by the in-memory store while it is
+still young enough; use a durable store if that matters.
 
 ## CIBA (§33)
 
