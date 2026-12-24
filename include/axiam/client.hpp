@@ -185,9 +185,9 @@ public:
         ///
         /// OPTIONAL. A public client omits it, and `oidc_exchange` /
         /// `oidc_refresh` then send no `client_secret` field at all rather than
-        /// an empty one. `introspect`, `revoke` and `token_exchange` are
-        /// confidential-only (§12.1 rule 4, §15.1) and refuse client-side
-        /// without it.
+        /// an empty one, and `revoke` sends `client_id` alone. `introspect` and
+        /// `token_exchange` are confidential-only (§12.1 rule 4, §15.1) and refuse
+        /// client-side without it.
         Builder& oidc_client_secret(std::string secret);
 
         /// §12.3 rule 6: discovery-document cache TTL. Default and FLOOR 300 s —
@@ -388,6 +388,8 @@ public:
     bool opaque_available() const;
 
     TokenPair refresh();
+    /// End the session (§9 rule 9). With the credential of authenticate_device() there
+    /// is no session to end: it is discarded, nothing is sent and the call succeeds.
     void logout();
 
     // ---- §5.2 rule 1: the acting tenant, on an existing client ----
@@ -725,7 +727,7 @@ public:
     /// unknown, expired or already-revoked token, and this MUST report that as
     /// success — that idempotence is the whole point of the endpoint. A `5xx` is
     /// still a failure (§12.1 rule 5, corrected in contract 1.5: returning void
-    /// does not turn a server error into a success).
+    /// does not turn a server error into a success). A public client may revoke.
     void revoke(const Sensitive<std::string>& token,
                 std::optional<std::string> token_type_hint = std::nullopt,
                 std::optional<std::string> tenant_id = std::nullopt);

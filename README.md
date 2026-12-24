@@ -725,6 +725,14 @@ With the bundled transport, a sign-in answered `200` without a live session cook
 check this; and if it ignores `HttpRequest::cookie_jar` it keeps one cookie store for all sessions,
 which is yours to clear.
 
+A request that carries your current password or a single-use proof (a TOTP code, a WebAuthn
+`state_token`, a federation `state`, a reset, verification, setup, export or cancellation token) is
+sent once: its `401` is returned and starts no refresh. `mfa_enroll`, `resend_own_verification` and
+`webauthn_register_start` refresh once on a `401` and are sent again. With the credential of
+`authenticate_device()`, `logout()` discards it, sends nothing and succeeds: that token names no
+session. An application that holds a refresh token from the device grant ends that grant with
+`revoke()`, which a public client may call.
+
 **Held until replaced, on the caller's INTENT (CONTRACT 1.52 N4.4 (C-12)).**
 The device credential is not permanent: it is replaced the instant any other
 call completes a session on this client — `login()`, `login_opaque()`,
