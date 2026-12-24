@@ -1,5 +1,7 @@
 #include "axiam/http_curl.hpp"
 
+#include "http_curl_callbacks.hpp"
+
 #include <curl/curl.h>
 #include <openssl/crypto.h>
 #include <openssl/err.h>
@@ -124,40 +126,51 @@ std::string read_negotiated_group(CURL* h) {
 #endif
 }
 
-/// What the header callback writes to: the response, plus the negotiated group, read
-/// while the connection is live. Re-read on every header line and the last non-empty
-/// answer kept, so the headers of a proxy's CONNECT reply (before the origin handshake)
-/// cannot leave it empty or pointing at the proxy's session.
-struct HeaderSink {
-    HttpResponse* resp = nullptr;
-    CURL* handle = nullptr;
-    std::string group;
-};
+}  // namespace
 
-size_t header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
-    auto* sink = static_cast<HeaderSink*>(userdata);
-    std::string group = read_negotiated_group(sink->handle);
-    if (!group.empty()) sink->group = std::move(group);
-    HttpResponse* resp = sink->resp;
-    const size_t len = size * nitems;
-    std::string line(buffer, len);
-    // Strip trailing CRLF.
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
-    const auto colon = line.find(':');
-    if (colon != std::string::npos) {
-        std::string name = line.substr(0, colon);
-        std::string value = line.substr(colon + 1);
-        // Trim leading spaces on value.
-        size_t start = value.find_first_not_of(" \t");
-        value = (start == std::string::npos) ? std::string{} : value.substr(start);
-        // Set-Cookie repeats per response; keep every value (see HttpResponse).
-        if (CaseInsensitiveLess::lower(name) == "set-cookie") {
-            resp->set_cookies.push_back(value);
-        }
-        resp->headers[name] = value;
+namespace detail {
+
+std::size_t curl_write_body(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) noexcept {
+    try {
+        static_cast<std::string*>(userdata)->append(ptr, size * nmemb);
+    } catch (...) {
+        return 0;  // a short count aborts the transfer (CURLE_WRITE_ERROR)
     }
-    return len;
+    return size * nmemb;
 }
+
+std::size_t curl_header(char* buffer, std::size_t size, std::size_t nitems, void* userdata) noexcept {
+    try {
+        auto* sink = static_cast<HeaderSink*>(userdata);
+        std::string group = read_negotiated_group(sink->handle);
+        if (!group.empty()) sink->group = std::move(group);
+        HttpResponse* resp = sink->resp;
+        const size_t len = size * nitems;
+        std::string line(buffer, len);
+        // Strip trailing CRLF.
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        const auto colon = line.find(':');
+        if (colon != std::string::npos) {
+            std::string name = line.substr(0, colon);
+            std::string value = line.substr(colon + 1);
+            // Trim leading spaces on value.
+            size_t start = value.find_first_not_of(" \t");
+            value = (start == std::string::npos) ? std::string{} : value.substr(start);
+            // Set-Cookie repeats per response; keep every value (see HttpResponse).
+            if (CaseInsensitiveLess::lower(name) == "set-cookie") {
+                resp->set_cookies.push_back(value);
+            }
+            resp->headers[name] = value;
+        }
+        return len;
+    } catch (...) {
+        return 0;  // a short count aborts the transfer
+    }
+}
+
+}  // namespace detail
+
+namespace {
 
 /// Holds Impl::cookie_lock across the window in which libcurl builds and sends
 /// a request's header -- the window lib/http.c leaves unlocked on libcurl
@@ -191,8 +204,12 @@ struct CookieWindow {
     }
     ~CookieWindow() { leave(); }
 
-    static int prereq_cb(void* self, char*, char*, int, int) {
-        static_cast<CookieWindow*>(self)->enter();
+    static int prereq_cb(void* self, char*, char*, int, int) noexcept {
+        try {
+            static_cast<CookieWindow*>(self)->enter();
+        } catch (...) {
+            return CURL_PREREQFUNC_ABORT;
+        }
         return CURL_PREREQFUNC_OK;
     }
     static int debug_cb(CURL*, curl_infotype type, char*, size_t, void* self) {
@@ -639,12 +656,12 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     curl_easy_setopt(h, CURLOPT_HTTPHEADER, header_list);
 
     // Response capture.
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, write_body_cb);
+    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, detail::curl_write_body);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &resp.body);
-    HeaderSink sink;
+    detail::HeaderSink sink;
     sink.resp = &resp;
     sink.handle = h;
-    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, header_cb);
+    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, detail::curl_header);
     curl_easy_setopt(h, CURLOPT_HEADERDATA, &sink);
 
     // ---- §6 strict TLS: ALWAYS verify peer + host. Never disabled. ----
