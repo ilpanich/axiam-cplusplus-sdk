@@ -157,7 +157,7 @@ struct SsfReceiver::State {
                 // Ed25519 only, and only the public half: a JWKS member that is
                 // anything else cannot verify an EdDSA SET (step 3 refused the rest).
                 if (!k.is_object() || string_member(k, "kty") != "OKP" ||
-                    string_member(k, "crv") != "Ed25519") {
+                    string_member(k, "crv") != "Ed25519" || !detail::jose::jwk_alg_accepted(k)) {
                     continue;
                 }
                 const auto raw = base64url_decode(string_member(k, "x"));
@@ -259,7 +259,7 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
 
     // 3. EdDSA, exactly: `none`, every HS* and every other value end here, before
     //    any key is consulted.
-    if (string_member(*header, "alg") != "EdDSA") refuse(SetFailureReason::kInvalidKey, "alg is not EdDSA");
+    if (string_member(*header, "alg") != detail::jose::kAcceptedAlg) refuse(SetFailureReason::kInvalidKey, "alg is not EdDSA");
 
     // 4. Only the configured JWKS — a `jwk` or `x5c` header member is never read.
     const std::string kid = string_member(*header, "kid");

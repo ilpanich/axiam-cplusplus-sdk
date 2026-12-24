@@ -934,3 +934,16 @@ AXIAM_TEST("§32.7: the origin helper splits what it can and refuses the rest") 
 }
 
 }  // namespace
+
+AXIAM_TEST("1.75 B: a SET is not verified with a JWK whose alg is not EdDSA") {
+    for (const json alg : {json("ES256"), json(""), json(nullptr), json(7)}) {
+        Rig rig;
+        json set = json::parse(rig.jwks_body);
+        set["keys"][0]["alg"] = alg;
+        rig.jwks_body = set.dump();
+        auto client = rig.client();
+        ssf::SsfReceiver receiver(client, rig.config());
+        AXIAM_CHECK(refusal(receiver, set_for(rig.key, claims("jti-alg"))) ==
+                    SetFailureReason::kInvalidKey);
+    }
+}

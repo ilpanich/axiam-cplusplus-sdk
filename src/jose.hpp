@@ -12,9 +12,24 @@
 #include <optional>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include "axiam/oidc.hpp"
 
 namespace axiam::detail::jose {
+
+/// CONTRACT.md §12.4 rule 1 (a): the signature algorithms accepted from the
+/// server, fixed at compile time.
+inline constexpr const char* kAcceptedAlg = "EdDSA";
+
+/// §12.4 rule 1 (c) for an OKP/Ed25519 JWK: its algorithm is its `alg` member,
+/// or the one the key type implies when the member is ABSENT. A present member
+/// that is not the accepted name (`""`, `null` and a non-string included) makes
+/// the key unusable.
+inline bool jwk_alg_accepted(const nlohmann::json& jwk) {
+    const auto alg = jwk.find("alg");
+    return alg == jwk.end() || (alg->is_string() && alg->get<std::string>() == kAcceptedAlg);
+}
 
 /// base64url without padding (RFC 4648 §5).
 std::string b64url_encode(const std::string& bytes);

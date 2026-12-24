@@ -223,3 +223,51 @@ AXIAM_TEST("1.75 A: the §11 helpers on a permission token") {
                             AuthzError);
     AXIAM_CHECK(checks == 3);
 }
+
+// ---- B: §12.4 rule 1, the JWK decides the algorithm --------------------------------------
+
+namespace {
+
+/// The one-key set of `key`, with `alg_member` (`,"alg":…`, or "") in the key and `more`
+/// keys after it.
+std::string jwks_with(const TestKey& key, const std::string& alg_member, const std::string& more = "") {
+    std::string set = key.jwks_json();
+    set.insert(set.find('}'), alg_member);
+    set.insert(set.rfind(']'), more);
+    return set;
+}
+
+}  // namespace
+
+AXIAM_TEST("1.75 B: a JWK whose alg is not EdDSA verifies nothing; an absent one is implied") {
+    for (const char* bad : {",\"alg\":\"ES256\"", ",\"alg\":\"\"", ",\"alg\":null", ",\"alg\":7",
+                            ",\"alg\":\"ML-DSA-65\""}) {
+        TestKey key;
+        auto st = std::make_shared<FakeState>();
+        JwksVerifier jwks(jwks_transport(st, jwks_with(key, bad)), "https://api.example.test");
+        const std::string token = key.make_jwt("EdDSA", "{}");
+        AXIAM_CHECK_FALSE(jwks.verify_with_reason(token).ok);  // ID and logout tokens
+        AXIAM_CHECK_FALSE(jwks.verify_access_token_signature_unchecked(token).ok);
+        AXIAM_CHECK(jwks.cached_key_count() == 0);  // the set still loaded
+    }
+    for (const char* good : {"", ",\"alg\":\"EdDSA\""}) {
+        TestKey key;
+        auto st = std::make_shared<FakeState>();
+        JwksVerifier jwks(jwks_transport(st, jwks_with(key, good)), "https://api.example.test");
+        AXIAM_CHECK(jwks.verify_with_reason(key.make_jwt("EdDSA", "{}")).ok);
+    }
+}
+
+AXIAM_TEST("1.75 B: an unknown key type leaves the set usable and ML-DSA-65 costs no fetch") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    const std::string set = jwks_with(
+        key, "", ",{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"kid\":\"pq\",\"pub\":\"AAAA\"},{\"kty\":1},7");
+    JwksVerifier jwks(jwks_transport(st, set), "https://api.example.test");
+    AXIAM_CHECK(jwks.verify_with_reason(key.make_jwt("EdDSA", "{}")).ok);
+    const auto fetches = st->count_path("/oauth2/jwks");
+    const auto pq = jwks.verify_with_reason(
+        key.make_jwt_with_header("{\"alg\":\"ML-DSA-65\",\"kid\":\"pq\"}", "{}"));
+    AXIAM_CHECK_FALSE(pq.ok);
+    AXIAM_CHECK(st->count_path("/oauth2/jwks") == fetches);
+}
