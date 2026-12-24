@@ -415,7 +415,8 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
     const std::string nonce = message.at("nonce").get<std::string>();
     if (seen_nonces != nullptr) {
         for (auto it = seen_nonces->begin(); it != seen_nonces->end();) {
-            it = (it->second <= now) ? seen_nonces->erase(it) : std::next(it);
+            // Kept through `second`: an event is still fresh at its last instant.
+            it = (it->second < now) ? seen_nonces->erase(it) : std::next(it);
         }
         if (seen_nonces->count(nonce) != 0) return refuse(ReactorRefusal::kReplay);
         (*seen_nonces)[nonce] = now + 2 * kFreshnessSkewSecs;

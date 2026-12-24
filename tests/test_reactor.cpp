@@ -420,6 +420,19 @@ AXIAM_TEST("reactor: a repeated nonce is refused as a replay") {
     AXIAM_REQUIRE(again.refusal == axiam::ReactorRefusal::kReplay);
 }
 
+AXIAM_TEST("reactor: a nonce is kept through the last second its event is fresh") {
+    const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
+    const std::int64_t skew = vectors()["freshness_skew_secs"].get<std::int64_t>();
+    std::map<std::string, std::int64_t> seen;
+    // First seen with the event dated `skew` ahead; still fresh `2 * skew` later.
+    AXIAM_REQUIRE(axiam::reactor_verify_event(signing_key(), wire_body(vector), tenant_id(),
+                                              verified_at() - skew, &seen)
+                      .ok);
+    const auto again = axiam::reactor_verify_event(signing_key(), wire_body(vector), tenant_id(),
+                                                   verified_at() + skew, &seen);
+    AXIAM_CHECK(again.refusal == axiam::ReactorRefusal::kReplay);
+}
+
 AXIAM_TEST("reactor: an event for another tenant is refused after the MAC") {
     const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
     const auto v = axiam::reactor_verify_event(signing_key(), wire_body(vector),
