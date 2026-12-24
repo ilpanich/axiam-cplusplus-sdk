@@ -87,6 +87,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed
 
+- `revoke` works for a public client: with no secret configured it sends `client_id` alone.
 - `mfa_enroll`, `resend_own_verification` and `webauthn_register_start` refresh once on a `401` and
   are sent again.
 - The reactor no longer drops a valid reply because a new wall-clock second started while the

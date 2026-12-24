@@ -173,3 +173,33 @@ AXIAM_TEST("recheck: logout with a device credential sends nothing and succeeds"
     AXIAM_CHECK_FALSE(c.has_session());
     AXIAM_CHECK(st->count_path("/auth/logout") == 0);
 }
+
+AXIAM_TEST("recheck: a public client revokes with its client_id alone") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (has(req.url, "openid-configuration")) {
+            return json_response(
+                200, R"({"issuer":"https://iam.example.com",)"
+                     R"("authorization_endpoint":"https://iam.example.com/oauth2/authorize",)"
+                     R"("token_endpoint":"https://iam.example.com/oauth2/token",)"
+                     R"("jwks_uri":"https://iam.example.com/oauth2/jwks",)"
+                     R"("revocation_endpoint":"https://iam.example.com/oauth2/revoke",)"
+                     R"("response_types_supported":["code"],"subject_types_supported":["public"],)"
+                     R"("id_token_signing_alg_values_supported":["EdDSA"]})");
+        }
+        return json_response(200, "{}");
+    };
+    axiam::Client c = axiam::Client::builder()
+                          .base_url("https://iam.example.com")
+                          .tenant_id(kTenant)
+                          .oidc_client_id("public-app")
+                          .transport(axtest::make_fake(st))
+                          .build();
+    c.revoke(Sensitive<std::string>("t"));
+    AXIAM_CHECK(st->count_path("/oauth2/revoke") == 1);
+    const auto sent = st->last();
+    AXIAM_CHECK(has(sent.body, "client_id=public-app"));
+    AXIAM_CHECK_FALSE(has(sent.body, "client_secret"));
+    AXIAM_CHECK(sent.headers.count("Authorization") == 0);
+    AXIAM_REQUIRE_THROWS_AS(c.introspect(Sensitive<std::string>("t")), axiam::AuthError);
+}

@@ -1346,7 +1346,12 @@ std::string token_admin_call(Client::Impl& impl, const OidcConfiguration& config
         throw AuthError(std::string(operation) + " requires a token");
     }
     const std::string& client_id = require_client_id(impl, operation);
-    const std::string& secret = require_client_secret(impl, operation);
+    // §12.1 rule 4: a public client may revoke, naming itself alone.
+    std::optional<std::string> secret;
+    if (std::string(operation) != "revoke" ||
+        (impl.oidc_client_secret && !detail::reveal(*impl.oidc_client_secret).empty())) {
+        secret = require_client_secret(impl, operation);
+    }
 
     // The document advertises both endpoints; the fallback exists only for a
     // deployment whose discovery omits one, and is joined onto the CLIENT'S BASE
