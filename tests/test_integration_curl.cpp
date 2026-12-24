@@ -188,6 +188,7 @@ struct MiniServer {
                 R"({"session_id":"s","expires_in":900,)"
                 R"("user":{"id":"u","username":"a","email":"a@x","tenant_id":"t"}})";
             extra_headers =
+                "Set-Cookie: axiam_access=int-token; Path=/\r\n"
                 "Set-Cookie: axiam_session=xyz; Path=/\r\n"
                 "Set-Cookie: axiam_csrf=csrf-int; Path=/\r\n"  // C163-08: the CSRF cookie too
                 "X-CSRF-Token: csrf-int\r\n";

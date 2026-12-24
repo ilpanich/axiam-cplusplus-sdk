@@ -377,10 +377,10 @@ AXIAM_TEST("§9 rule 9: logout clears the session whatever the server answers") 
         AXIAM_CHECK(s.count(kRefresh) == refreshes);
         c.sso_providers();
         AXIAM_CHECK(s.last_cookie(kProviders).empty());
-        // The refresh cookie's own path too: a sign-in that sets none leaves none.
-        c.login("a@x", "nocookie");
-        c.refresh();
-        AXIAM_CHECK(s.last_cookie(kRefresh).empty());
+        // A sign-in answered without session cookies is refused and signs nobody in.
+        AXIAM_CHECK(outcome([&] { c.login("a@x", "nocookie"); }) == "auth");
+        AXIAM_CHECK(outcome([&] { c.refresh(); }) == "auth");
+        AXIAM_CHECK(s.count(kRefresh) == refreshes);
         s.release(kLogout);
     }
 }

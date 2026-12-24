@@ -29,6 +29,7 @@
 #include "numeric_date.hpp"
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
+#include "axiam/http_curl.hpp"
 #include "axiam/jwks.hpp"
 #include "axiam/oidc.hpp"
 #include "axiam/transport.hpp"
@@ -117,6 +118,8 @@ struct Client::Impl {
     std::shared_ptr<detail::Session> current = std::make_shared<detail::Session>();
     std::uint64_t ends = 0;      // logout() and close()
     std::uint64_t switches = 0;  // acting_tenant(), clear_acting_tenant()
+    std::uint64_t started = 0;   // sign-ins started
+    std::uint64_t adopted = 0;   // the start number of the last one adopted
     bool session = false;
     std::optional<std::string> resolved_tenant_id;  // captured from login user info
     std::optional<std::string> resolved_org_id;     // decoded from the access-token org_id claim (D-14)
@@ -229,18 +232,21 @@ struct Client::Impl {
     struct SignIn {
         std::shared_ptr<detail::Session> session;
         std::uint64_t ends = 0;
+        std::uint64_t start = 0;  ///< Sign-ins are ordered by when they started.
     };
 
     SignIn begin_sign_in() {
         ensure_open();
         std::shared_ptr<detail::Session> from;
         std::uint64_t seen;
+        std::uint64_t start;
         {
             std::lock_guard<std::mutex> lock(state_mtx);
             from = current;
             seen = ends;
+            start = ++started;
         }
-        return SignIn{make_session(from), seen};
+        return SignIn{make_session(from), seen, start};
     }
 
     void ensure_still_wanted_locked(const SignIn& s) const {
@@ -263,6 +269,21 @@ struct Client::Impl {
     void adopt(const SignIn& s, Write&& write) {
         std::lock_guard<std::mutex> lock(state_mtx);
         ensure_still_wanted_locked(s);
+        if (s.start < adopted) {
+            throw AuthError(
+                "a sign-in started after this one has already signed this client in; this one "
+                "was not adopted (CONTRACT.md §9 rule 10)");
+        }
+        // The bundled transport can say what the answer set; a transport of the
+        // application's own holds its cookies itself and is not asked.
+        if (s.session->device_access_token.empty()) {
+            const auto jar_of = curl.lock();
+            if (jar_of && !jar_of->has_cookie(s.session->jar, "axiam_access")) {
+                throw AuthError(
+                    "sign-in: the server's answer set no session cookie; nothing was changed");
+            }
+        }
+        adopted = s.start;
         current = s.session;
         write();
         if (memo) memo->clear();

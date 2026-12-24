@@ -715,8 +715,15 @@ already on the wire, refreshes once itself if the access token is gone or refuse
 the server answered `204` or refused that refresh with `401`; until the next sign-in an
 authenticated call throws `AuthError` without a request. A request, retry, poll or manifest
 operation that a sign-in, logout or `close()` overtook throws `AuthError`: nothing is repeated under
-another account, and a sign-in that a logout overtook signs nobody in. A transport of your own that
-ignores `HttpRequest::cookie_jar` keeps one cookie store for all sessions, which is yours to clear.
+another account, and a sign-in that a logout overtook signs nobody in. A `device_login` or
+`ciba_await` poll also ends on an in-place tenant switch. Sign-ins are ordered by when they were
+started: one that completes after a later-started one has signed the client in throws `AuthError`
+and is not adopted, while a later one that fails does not stop an earlier one.
+
+With the bundled transport, a sign-in answered `200` without a live session cookie throws
+`AuthError` and changes nothing. A transport of your own holds the cookies itself, so the SDK cannot
+check this; and if it ignores `HttpRequest::cookie_jar` it keeps one cookie store for all sessions,
+which is yours to clear.
 
 **Held until replaced, on the caller's INTENT (CONTRACT 1.52 N4.4 (C-12)).**
 The device credential is not permanent: it is replaced the instant any other

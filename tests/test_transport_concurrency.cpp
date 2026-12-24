@@ -170,6 +170,7 @@ struct ConcurrentMiniServer {
                     R"({"session_id":"s","expires_in":900,)"
                     R"("user":{"id":"u","username":"a","email":"a@x","tenant_id":"t"}})";
                 extra =
+                    "Set-Cookie: axiam_access=conc-token; Path=/\r\n"
                     "Set-Cookie: axiam_session=xyz; Path=/\r\n"
                     "X-CSRF-Token: csrf-conc\r\n";
             } else {

@@ -347,11 +347,23 @@ std::function<std::string()> check_of(Client& c) {
 }
 
 /// Signs `who` in with a password, answering from this thread.
+void expire_access_cookie(Server& s, Client& c);
+
 void sign_in(Server& s, Client& c, const Who& who, bool access_expired = false) {
     auto call = in_background([&c, &who] { c.login(who.name + "@x", "pw"); });
-    s.next(kLogin)->reply(who.signs_in(access_expired));
+    s.next(kLogin)->reply(who.signs_in());
     const auto result = ended(call, "login");
     if (!result.empty()) throw std::runtime_error("login failed: " + result);
+    if (access_expired) expire_access_cookie(s, c);
+}
+
+/// A later answer expires the access cookie, as `Max-Age` running out does.
+void expire_access_cookie(Server& s, Client& c) {
+    auto call = in_background([&c] { c.check_access("read", "r"); });
+    Reply reply = with_body(R"({"allowed":true})");
+    reply.cookies = {"axiam_access=; Path=/; Max-Age=0"};
+    s.next(kCheck)->reply(reply);
+    if (!ended(call, "check").empty()) throw std::runtime_error("check failed");
 }
 
 /// Sends an authorization check, expects it to go out as `who`, and allows it.
@@ -628,6 +640,64 @@ AXIAM_TEST("a 401 that arrives after the refresh replays without a second refres
         replay->reply(with_body(body));
         AXIAM_CHECK(ended(second, "second").empty());
         AXIAM_CHECK(s.count(kRefresh) == 1);
+    }
+}
+
+// --------------------------------------------- sign-ins are ordered by their start
+
+AXIAM_TEST("an earlier sign-in that completes last is not adopted") {
+    Server s;
+    Client c = builder_for(s).build();
+    auto first = in_background([&c] { c.login("a@x", "pw"); });
+    auto first_held = s.next(kLogin);
+    sign_in(s, c, b);
+    first_held->reply(a.signs_in());
+    AXIAM_CHECK(ended(first, "the earlier login") == "auth");
+    acts_as(s, c, b);
+}
+
+AXIAM_TEST("a later sign-in that fails does not stop an earlier one") {
+    Server s;
+    Client c = builder_for(s).build();
+    auto first = in_background([&c] { c.login("a@x", "pw"); });
+    auto first_held = s.next(kLogin);
+    auto second = in_background([&c] { c.login("b@x", "pw"); });
+    s.next(kLogin)->reply(401);
+    AXIAM_CHECK(ended(second, "the later login") == "auth");
+    first_held->reply(a.signs_in());
+    AXIAM_CHECK(ended(first, "the earlier login").empty());
+    acts_as(s, c, a);
+}
+
+// ------------------------------------------- a 200 without the session's cookies
+
+AXIAM_TEST("a sign-in answered without its cookies fails and changes nothing") {
+    struct Way {
+        const char* path;
+        std::function<void(Client&)> run;
+    };
+    const std::vector<Way> ways = {
+        {kLogin, [](Client& c) { c.login("b@x", "pw"); }},
+        {"/api/v1/auth/mfa/verify", [](Client& c) { c.verify_mfa("t", "123456"); }},
+        {"/api/v1/auth/federation/oidc/callback",
+         [](Client& c) { c.sso_complete("code", "state"); }},
+    };
+    for (const auto& way : ways) {
+        Server s;
+        Client c = builder_for(s).build();
+        sign_in(s, c, a);
+        auto call = in_background([&c, &way] { way.run(c); });
+        Reply answer = b.signs_in();
+        answer.cookies.clear();
+        if (std::string(way.path).find("federation") != std::string::npos) {
+            answer.body = R"({"user_id":"u-b","session_id":"s-b","expires_in":900})";
+        }
+        s.next(way.path)->reply(answer);
+        const std::string result = ended(call, way.path);
+        if (result != "auth") throw std::runtime_error(std::string(way.path) + ": " + result);
+        AXIAM_CHECK(c.has_session());
+        AXIAM_CHECK(c.csrf_token() == std::optional<std::string>("a-csrf"));
+        acts_as(s, c, a);
     }
 }
 
@@ -927,7 +997,7 @@ void refreshable(const std::string& path, const std::function<void(Client&)>& ru
     Server s;
     Client c = builder_for(s).with_client_cert(kFakeCert, kFakeKey).build();
     Reply answer;
-    answer.cookies = b.cookies(/*access_expired=*/true);
+    answer.cookies = b.cookies();
     answer.body = std::move(body);
     // A second user's sign-in over A's: nothing of A may be left in the refresh.
     sign_in(s, c, a);
@@ -936,6 +1006,7 @@ void refreshable(const std::string& path, const std::function<void(Client&)>& ru
     const auto result = ended(signing, "sign-in");
     AXIAM_CHECK(result.empty());
     AXIAM_CHECK(c.has_session());
+    expire_access_cookie(s, c);
 
     auto refreshing = in_background([&c] { c.refresh(); });
     auto request = s.next(kRefresh);
@@ -1008,9 +1079,10 @@ AXIAM_TEST("matrix row 13: OPAQUE login") {
     s.next("/api/v1/auth/opaque/login/start")
         ->reply(with_body(R"({"opaque_session":"o","ke2":"6b6532","ksf":"argon2id",)"
                           R"("memory_kib":19456,"iterations":2,"parallelism":1})"));
-    Reply done = b.signs_in(/*access_expired=*/true);
+    Reply done = b.signs_in();
     s.next("/api/v1/auth/opaque/login/finish")->reply(done);
     AXIAM_CHECK(ended(signing, "opaque").empty());
+    expire_access_cookie(s, c);
     auto refreshing = in_background([&c] { c.refresh(); });
     auto request = s.next(kRefresh);
     AXIAM_CHECK(has(request->body, "\"tenant_id\":\"tenant-b\""));

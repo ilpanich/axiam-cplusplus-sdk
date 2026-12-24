@@ -65,6 +65,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - **`oidc_exchange` refuses a token response without an `id_token`** (`OidcValidationError`, reason
   `id_token_missing`) and returns none of its other tokens. It succeeded before, with no nonce,
   signature or audience checked.
+- **A sign-in that completes after a later-started one has signed the client in throws `AuthError`**;
+  before, the last one to finish won.
+- **With the bundled transport, a sign-in answered `200` without a live session cookie throws
+  `AuthError`** and leaves the previous session in place.
 
 ### Added
 
