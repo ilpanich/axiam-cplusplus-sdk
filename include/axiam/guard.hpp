@@ -13,6 +13,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <initializer_list>
@@ -63,6 +64,9 @@ struct AxiamUser {
     std::optional<std::vector<UmaRptPermission>> permissions;
     /// The leeway applied to each entry's `exp`; the authenticator's clock_skew.
     std::chrono::seconds permissions_leeway{0};
+    /// The authenticator's clock (seconds since the epoch), on which each entry's
+    /// `exp` is judged. Empty => the system clock.
+    std::function<std::int64_t()> now{};
 
     /// Whether this identity was built from a UMA permission token.
     bool is_permission_token() const noexcept { return permissions.has_value(); }
@@ -78,12 +82,14 @@ struct AxiamUser {
             }
             return s;
         };
-        const auto now = std::chrono::duration_cast<std::chrono::seconds>(
-                             std::chrono::system_clock::now().time_since_epoch())
-                             .count();
+        const std::int64_t at =
+            now ? now()
+                : std::chrono::duration_cast<std::chrono::seconds>(
+                      std::chrono::system_clock::now().time_since_epoch())
+                      .count();
         const std::string wanted = lower(resource_id);
         for (const auto& entry : *permissions) {
-            if (now > entry.exp + permissions_leeway.count() || lower(entry.resource_id) != wanted) {
+            if (at > entry.exp + permissions_leeway.count() || lower(entry.resource_id) != wanted) {
                 continue;
             }
             for (const auto& listed : entry.resource_scopes) {
@@ -183,6 +189,16 @@ inline void require_scope(const std::optional<AxiamUser>& user,
     throw AuthzError("authorization_denied: missing required scope");
 }
 
+namespace detail {
+/// §11.2 rule 13: with no subject there is nobody to ask about, and a check sent
+/// with an empty `subject_id` is never made.
+inline void require_subject(const AxiamUser& user) {
+    if (user.user_id.empty()) {
+        throw AuthzError("authorization_denied: the identity has no subject");
+    }
+}
+}  // namespace detail
+
 /// §11 require_access — authorize the REQUEST's user (subject propagation:
 /// subject_id = user.user_id) for `action` on `resource_id`.
 ///
@@ -197,6 +213,7 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
                            const std::string& action, const std::string& resource_id,
                            std::optional<std::string> scope = std::nullopt) {
     const AxiamUser& u = require_auth(user);
+    detail::require_subject(u);
     if (resource_id.empty()) {
         // §11.3: unresolvable resource id is a programming error (400).
         throw std::invalid_argument("invalid_request: unresolved resource id");
@@ -259,7 +276,7 @@ struct UmaChallenger {
 /// §11 require_access, with §20.3 challenge emission on a denial.
 ///
 /// Identical to the overload above in every outcome; additionally, a denial
-/// throws AuthzChallengeError (which *is* an AuthzError) carrying a freshly
+/// (not `authz_unavailable`, for which no ticket is minted) throws AuthzChallengeError (which *is* an AuthzError) carrying a freshly
 /// minted ticket for (resource_id, action).
 ///
 /// The requested UMA scope is the AXIAM *action*: asking for anything else would
@@ -269,10 +286,14 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
                            const std::string& action, const std::string& resource_id,
                            const UmaChallenger& challenger,
                            std::optional<std::string> scope = std::nullopt) {
+    // Outside the try: a refusal for lack of a subject mints nothing.
+    detail::require_subject(require_auth(user));
     try {
         require_access(client, user, action, resource_id, std::move(scope));
         return;
     } catch (const AuthzError& denial) {
+        // AXIAM was not reached: nothing was refused, so nothing to challenge.
+        if (std::string(denial.what()) == "authz_unavailable") throw;
         // Captured before the nested try: inside it, current_exception() would be
         // the *minting* failure, and a bare `throw;` there would surface that
         // instead of the denial — turning a 403 into whatever went wrong at the
@@ -313,6 +334,7 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
                            const std::optional<McpChallenges>& challenges,
                            std::optional<std::string> scope = std::nullopt) {
     const AxiamUser& u = require_auth(user);
+    detail::require_subject(u);
     if (resource_id.empty()) {
         throw std::invalid_argument("invalid_request: unresolved resource id");
     }

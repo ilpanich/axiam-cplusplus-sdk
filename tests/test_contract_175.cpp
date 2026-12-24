@@ -8,6 +8,7 @@
 
 #include "assert.hpp"
 #include "axiam/authenticator.hpp"
+#include "axiam/guard.hpp"
 #include "fake_transport.hpp"
 #include "management_json.hpp"
 #include "test_key.hpp"
@@ -310,4 +311,47 @@ AXIAM_TEST("1.75: a server number no int64 holds is never converted") {
             std::string("{\"binding\":\"HttpPost\",\"url\":\"u\",\"index\":") + bad + "}");
         AXIAM_REQUIRE_THROWS_AS(body.get<management::AcsEndpoint>(), nlohmann::json::exception);
     }
+}
+
+// ---- The findings of the third SDK review ----------------------------------------------
+
+AXIAM_TEST("1.75 M1: with resource_metadata_url there is exactly one audience") {
+    Rig r;
+    AuthenticatorOptions opts = fixed_clock();
+    opts.expected_audiences = {"https://api.example.test", "axiam:m2m"};
+    opts.resource_metadata_url = "https://api.example.test/.well-known/oauth-protected-resource";
+    AXIAM_CHECK(names(refusal(r, opts), "resource_metadata_url", "exactly one"));
+    opts.expected_audiences = {"https://api.example.test", "https://api.example.test"};
+    AXIAM_CHECK(refusal(r, opts).empty());
+}
+
+AXIAM_TEST("1.75 L11: a permission's expiry is judged on the authenticator's clock") {
+    Rig r;
+    AuthenticatorOptions opts = audience();
+    opts.accept_permission_tokens = true;
+    TokenAuthenticator auth(r.jwks, kTenant, opts);
+    // In the past on the system clock, in the future on the injected one.
+    const AxiamUser user = auth.authenticate(r.token(rpt_claim(std::to_string(kNow + 100))));
+    AXIAM_CHECK(user.is_permitted("read", kDoc));
+}
+
+AXIAM_TEST("1.75 L7: require_access refuses an identity with no subject, without a call") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest&, FakeState&) {
+        HttpResponse resp;
+        resp.status = 200;
+        resp.body = R"({"allowed":true})";
+        return resp;
+    };
+    Client client = Client::builder()
+                        .base_url("https://api.example.test")
+                        .tenant_id(kTenant)
+                        .transport(axtest::make_fake(st))
+                        .build();
+    const std::optional<AxiamUser> nobody = AxiamUser{};
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, nobody, "read", kDoc), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, nobody, "read", kDoc, UmaChallenger{}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(
+        require_access(client, nobody, "read", kDoc, std::optional<McpChallenges>{}), AuthzError);
+    AXIAM_CHECK(st->count() == 0);
 }

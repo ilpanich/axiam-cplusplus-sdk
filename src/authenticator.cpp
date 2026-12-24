@@ -164,6 +164,16 @@ TokenAuthenticator::TokenAuthenticator(JwksVerifier& jwks, std::string expected_
     // mcp_challenges() itself refuses a resource_metadata_url set without an
     // expected_audience, naming both options.
     if (options_.resource_metadata_url.has_value()) {
+        // §28.5 rule 3: the announced resource is the ONLY audience; comparing
+        // one of several with the document would admit the others' tokens.
+        for (const auto& audience : audiences_) {
+            if (audience != audiences_.front()) {
+                throw std::invalid_argument(
+                    "TokenAuthenticator: with resource_metadata_url, expect exactly one "
+                    "audience in expected_audience / expected_audiences (CONTRACT.md §28.5 "
+                    "rule 3)");
+            }
+        }
         mcp_challenges_ = axiam::mcp_challenges(
             *options_.resource_metadata_url,
             audiences_.empty() ? std::string() : audiences_.front());
@@ -356,6 +366,7 @@ AxiamUser TokenAuthenticator::authenticate_checked(
             throw AuthError("authentication_failed: token permissions claim is not well-formed");
         }
         user.permissions_leeway = options_.clock_skew;
+        user.now = options_.now;
     }
     // `sub` is who every later decision is made for: a token naming nobody
     // authenticates nobody, and require_access would have no subject to send.

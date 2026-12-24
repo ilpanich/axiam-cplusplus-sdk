@@ -188,7 +188,7 @@ public:
 
     /// CONTRACT.md §28.5 — this authenticator's own §28 challenges, precomputed
     /// at construction from `AuthenticatorOptions::resource_metadata_url` and
-    /// expected audience (the first, when several). `std::nullopt` when `resource_metadata_url` was not
+    /// one expected audience (the constructor refuses several). `std::nullopt` when `resource_metadata_url` was not
     /// set: §28 is off, and every guard built from this authenticator emits no
     /// `WWW-Authenticate` header (§28.5 rule 1).
     ///
