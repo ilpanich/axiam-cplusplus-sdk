@@ -469,8 +469,9 @@ AXIAM_TEST("§12.1 rule 4 the openid scope check matches whole tokens only") {
 
 AXIAM_TEST("§12.1 exchange is form-encoded with the tenant in the query") {
     Fixture f;
-    f.replies->token_script = {
-        {200, R"({"access_token":"at","token_type":"Bearer","expires_in":900})"}};
+    axtest::TestKey key;
+    f.replies->jwks_body = key.jwks_json();
+    f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", good_claims()))}};
     auto client = make_client(f);
     const auto set = client.oidc_exchange(exchange_params());
 
@@ -490,7 +491,21 @@ AXIAM_TEST("§12.1 exchange is form-encoded with the tenant in the query") {
     AXIAM_REQUIRE(body_has_field(*f.st, "/oauth2/token", "client_secret"));
     AXIAM_REQUIRE(body_has_field(*f.st, "/oauth2/token", "code_verifier"));
     AXIAM_REQUIRE(req.body.find("grant_type=authorization_code") != std::string::npos);
-    AXIAM_REQUIRE(axiam::detail::reveal(set.access_token) == "at");
+    AXIAM_REQUIRE(axiam::detail::reveal(set.access_token) == "the-access-token");
+}
+
+AXIAM_TEST("§12.4 an exchange answer without an id_token is refused") {
+    Fixture f;
+    f.replies->token_script = {
+        {200, R"({"access_token":"at","token_type":"Bearer","expires_in":900,"scope":"openid"})"}};
+    auto client = make_client(f);
+    std::string reason;
+    try {
+        client.oidc_exchange(exchange_params());
+    } catch (const axiam::OidcValidationError& e) {
+        reason = e.reason();
+    }
+    AXIAM_REQUIRE(reason == "id_token_missing");
 }
 
 AXIAM_TEST("§12.3 rule 4 a slug-only client is refused client-side with no wire call") {

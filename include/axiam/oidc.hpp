@@ -124,6 +124,8 @@ struct OidcValidationReason {
     static constexpr const char* kInvalidAudience = "invalid_audience";
     static constexpr const char* kTokenExpired = "token_expired";
     static constexpr const char* kNonceMismatch = "nonce_mismatch";
+    /// A code exchange, which expects a nonce, was answered without an `id_token`.
+    static constexpr const char* kIdTokenMissing = "id_token_missing";
 };
 
 /// An ID-token (or logout-token) validation failure (§12.3 rule 3).

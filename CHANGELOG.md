@@ -62,6 +62,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   server resources of one name under one parent, and two declarations of one, are refused.
 - **An in-place tenant switch ends a `device_login` or `ciba_await` poll** with `AuthError`, and a
   poll answered after a sign-in, logout, `close()` or switch no longer returns its tokens.
+- **`oidc_exchange` refuses a token response without an `id_token`** (`OidcValidationError`, reason
+  `id_token_missing`) and returns none of its other tokens. It succeeded before, with no nonce,
+  signature or audience checked.
 
 ### Added
 

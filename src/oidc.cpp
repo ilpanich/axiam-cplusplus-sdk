@@ -1032,7 +1032,8 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
 /// audience check into a live session for the wrong relying party.
 OidcTokenSet parse_token_set(Client::Impl& impl, const std::string& body,
                              const OidcConfiguration& config,
-                             const std::optional<std::string>& expected_nonce) {
+                             const std::optional<std::string>& expected_nonce,
+                             bool require_id_token = false) {
     const json j = parse_or_object(body);
     const auto access = opt_string(j, "access_token");
     if (!access) {
@@ -1041,6 +1042,12 @@ OidcTokenSet parse_token_set(Client::Impl& impl, const std::string& body,
 
     OidcTokenSet set;
     const auto id_token = opt_string(j, "id_token");
+    // Where a nonce is expected, an answer without an ID token would skip every check that
+    // binds it to the request.
+    if (!id_token && require_id_token) {
+        throw OidcValidationError("the token response has no id_token",
+                                  OidcValidationReason::kIdTokenMissing);
+    }
     if (id_token) {
         const JwtVerification v = impl.jwks_verifier->verify_with_reason(*id_token);
         if (!v.ok) {
@@ -1110,7 +1117,7 @@ OidcTokenSet Client::oidc_exchange(const OidcExchangeParams& params) {
     // NOT retryable (§16.2): the authorization code is consumed by the attempt.
     const std::string body =
         token_grant(*p_, config, tenant, form, /*retryable=*/false, "oidc exchange failed");
-    return parse_token_set(*p_, body, config, params.nonce);
+    return parse_token_set(*p_, body, config, params.nonce, /*require_id_token=*/true);
 }
 
 OidcTokenSet Client::login_client_credentials(std::optional<std::string> scope,
