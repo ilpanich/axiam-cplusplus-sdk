@@ -127,7 +127,7 @@ MfaEnrollment Client::mfa_enroll() {
     // §25.2 rule 3: the memo is NOT cleared. The subject has not changed, and
     // discarding a warm memo on an unrelated profile action is a needless round
     // trip for every check that follows.
-    return read_enrollment(post(*p_, kMfaEnroll, "{}"));
+    return read_enrollment(p_->execute("POST", kMfaEnroll, "{}", /*allow_refresh=*/true));
 }
 
 bool Client::mfa_confirm(const std::string& totp_code,
@@ -220,7 +220,7 @@ void Client::resend_own_verification() {
     }
     // The empty object, exactly as mfa_enroll() sends: the server takes the address off
     // the caller's own record, and §25.6 asks for a request carrying NO address field.
-    post(*p_, kResendOwnVerification, "{}");
+    p_->execute("POST", kResendOwnVerification, "{}", /*allow_refresh=*/true);
 }
 
 // ---------------------------------------------------------------------------

@@ -134,3 +134,19 @@ AXIAM_TEST("recheck: a user update without a password is still refreshed and rep
         c.management().users().delete_mfa_method(kId, "m", std::nullopt);
     });
 }
+
+AXIAM_TEST("recheck: mfa_enroll is refreshed once") {
+    refreshed_once("/auth/mfa/enroll",
+                   R"({"secret_base32":"S","totp_uri":"otpauth://totp/x"})",
+                   [](axiam::Client& c) { c.mfa_enroll(); });
+}
+
+AXIAM_TEST("recheck: resend_own_verification is refreshed once") {
+    refreshed_once("/users/me/resend-verification", "{}",
+                   [](axiam::Client& c) { c.resend_own_verification(); });
+}
+
+AXIAM_TEST("recheck: webauthn_register_start is refreshed once") {
+    refreshed_once("/webauthn/register/start", R"({"challenge":{},"state_token":"s"})",
+                   [](axiam::Client& c) { c.webauthn_register_start(); });
+}

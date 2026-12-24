@@ -197,20 +197,8 @@ std::string finish_body(const std::string& state_token,
     return body;
 }
 
-/// Run either *_start call and return the options untouched.
-///
-/// `no_stored_cookies` is §24.1's setup/register/start exception: it takes no
-/// session, and MUST NOT carry the client's session credential even when one
-/// is configured (contract 1.45). Default false leaves the six ordinary wire
-/// operations untouched.
-WebauthnChallenge start(Client::Impl& impl, const char* path, const std::string& body,
-                        bool no_stored_cookies = false) {
-    const auto session = impl.current_session();
-    HttpRequest req = impl.build_request(*session, "POST", path, body);
-    req.no_stored_cookies = no_stored_cookies;
-    const HttpResponse resp = impl.send_raw(req, session.get());
-    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
-
+/// The answer of a *_start call: the options, untouched.
+WebauthnChallenge read_challenge(const HttpResponse& resp) {
     const json j = json::parse(resp.body, nullptr, false);
     if (j.is_discarded() || !j.is_object()) {
         // A 200 whose body cannot be parsed is not a challenge with missing
@@ -230,6 +218,22 @@ WebauthnChallenge start(Client::Impl& impl, const char* path, const std::string&
             ? j["state_token"].get<std::string>()
             : std::string{});
     return challenge;
+}
+
+/// Run either *_start call and return the options untouched.
+///
+/// `no_stored_cookies` is §24.1's setup/register/start exception: it takes no
+/// session, and MUST NOT carry the client's session credential even when one
+/// is configured (contract 1.45). Default false leaves the six ordinary wire
+/// operations untouched.
+WebauthnChallenge start(Client::Impl& impl, const char* path, const std::string& body,
+                        bool no_stored_cookies = false) {
+    const auto session = impl.current_session();
+    HttpRequest req = impl.build_request(*session, "POST", path, body);
+    req.no_stored_cookies = no_stored_cookies;
+    const HttpResponse resp = impl.send_raw(req, session.get());
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
+    return read_challenge(resp);
 }
 
 /// The shared tail of both authentication ceremonies.
@@ -385,8 +389,8 @@ WebauthnChallenge Client::webauthn_register_start() {
     p_->ensure_not_logged_out();
     require_session(*p_, "webauthn_register_start");
     // No retry budget: §24.4 rule 2 makes the 503 here a configuration state
-    // rather than a transient one, and send_raw makes exactly one attempt.
-    return start(*p_, kRegisterStart, "{}");
+    // rather than a transient one. A 401 refreshes once (§9 rule 1).
+    return read_challenge(p_->execute("POST", kRegisterStart, "{}", /*allow_refresh=*/true));
 }
 
 WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>& state_token,
