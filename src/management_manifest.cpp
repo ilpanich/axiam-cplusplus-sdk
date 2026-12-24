@@ -425,6 +425,24 @@ void ManifestApi::validate(const Manifest& manifest) {
         }
     }
 
+    // Two entities of one kind with one natural name are two statements about one server
+    // object: each would undo what the other declares (§27.6.1). Resources are not
+    // included, being distinct under different parents, and network segments are keyed
+    // by site, kind and name below.
+    std::map<std::pair<ManifestKind, std::string>, std::string> named;  // -> key
+    for (const auto& e : manifest.entities) {
+        if (e.kind != ManifestKind::Permission && e.kind != ManifestKind::Role &&
+            e.kind != ManifestKind::Group && e.kind != ManifestKind::ServiceAccount) {
+            continue;
+        }
+        const auto [first, fresh] = named.emplace(std::make_pair(e.kind, match_name(e)), e.key);
+        if (!fresh) {
+            throw ManifestError("manifest: \"" + first->second + "\" and \"" + e.key +
+                                "\" are both " + kind_name(e.kind) + " \"" + match_name(e) +
+                                "\" -- declare it once (CONTRACT.md §27.6.1)");
+        }
+    }
+
     // A dangling reference is invisible until apply reaches the entity that needs it, by
     // which point the objects before it are already created.
     for (const auto& e : manifest.entities) {
@@ -514,17 +532,6 @@ void ManifestApi::validate(const Manifest& manifest) {
     // §27.6.1 item 2: the two-shape role binding, for Group and ServiceAccount specs.
     for (const auto& e : manifest.entities) {
         if (e.kind != ManifestKind::Group && e.kind != ManifestKind::ServiceAccount) continue;
-        // Each entry's list is complete for the subject it names, so a second entry for the
-        // same server subject would remove what this one lists, and the reverse.
-        const auto twins = std::count_if(
-            manifest.entities.begin(), manifest.entities.end(), [&e](const ManifestEntity& other) {
-                return other.kind == e.kind && other.name == e.name;
-            });
-        if (!e.roles.empty() && twins > 1) {
-            throw ManifestError("manifest declares " + std::string(kind_name(e.kind)) + " \"" +
-                                e.name + "\" twice -- its roles[] must be stated in one entry "
-                                "(CONTRACT.md §27.6.1)");
-        }
         std::set<std::pair<std::string, std::string>> scopes_seen;  // role name, resource key
         for (const auto& b : e.roles) {
             const ManifestEntity* role = find_key_of_kind(manifest, b.role, ManifestKind::Role);
@@ -744,12 +751,9 @@ std::vector<PlannedChange> plan_bindings(const PlannedChange& subject, const Man
 
     std::vector<PlannedChange> out;
     std::set<std::string> roles_done;
-    const auto role_of = [&manifest](const ManifestRoleBinding& b) {
-        return find_key_of_kind(manifest, b.role, ManifestKind::Role);
-    };
     for (const auto& first : e.roles) {
-        const auto* role = role_of(first);
-        if (!roles_done.insert(role->name).second) continue;
+        if (!roles_done.insert(first.role).second) continue;
+        const auto* role = find_key_of_kind(manifest, first.role, ManifestKind::Role);
         std::vector<const RoleAssignment*> rows;
         for (const auto& a : held) {
             if (a.role.name == role->name) rows.push_back(&a);
@@ -758,7 +762,7 @@ std::vector<PlannedChange> plan_bindings(const PlannedChange& subject, const Man
         std::vector<PlannedChange> creates, updates, unchanged, removes;
         std::set<const RoleAssignment*> listed;
         for (const auto& b : e.roles) {
-            if (role_of(b)->name != role->name) continue;
+            if (b.role != first.role) continue;
             ManifestBindingChange binding;
             binding.role = b.role;
             binding.resource = b.resource;

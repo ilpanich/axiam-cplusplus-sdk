@@ -2364,7 +2364,8 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   refuses (`ManifestError`, before any write) when they differ. A `Create` for a subject that
   does not hold the role sends none, which in an organization's scope reaches every tenant of
   the organization. `plan` also refuses a binding on a resource name two resources share, and
-  two entries of one kind with one name that bind roles.
+  and two entries of one kind (permission, role, group or service account) with one name are
+  refused by `validate`, naming both keys.
   **Needs an AXIAM server that implements contract 1.75** to move a role or add a second
   scope: an older one answers the `Create` with `409` and `apply` stops there, leaving the
   old assignment in place.

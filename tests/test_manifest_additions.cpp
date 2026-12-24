@@ -1479,20 +1479,33 @@ AXIAM_TEST("§27.9: a binding on a resource not yet created never matches the te
     }
 }
 
-AXIAM_TEST("§27.6.1: a subject or a role declared under two keys cannot remove its own scopes") {
-    Tenant t(ManifestKind::Group);
-    t.held = {Tenant::row(kResourceId), Tenant::row(kResourceIdTwo)};
-    // Two keys, one role: its scopes are one list.
-    Manifest aliased = t.manifest({kOnA, ManifestRoleBinding{"r2", std::string("b"), std::nullopt}});
-    aliased.entities.push_back(role_entity("r2", "editor"));
-    AXIAM_CHECK(planned(t, aliased).converged());
-    // Two entries, one group: refused before any request.
-    Manifest twice = t.manifest({kOnA});
-    ManifestEntity again = twice.entities.back();
-    again.key = "s2";
-    again.roles = {kOnB};
-    twice.entities.push_back(again);
-    AXIAM_REQUIRE_THROWS_AS(ManifestApi::validate(twice), ManifestError);
+// Two specs with one natural name would each remove what the other lists (or flip what the
+// other set), so the manifest is refused before any request, naming both keys.
+AXIAM_TEST("§27.6.1: two entities of one kind with one natural name are refused, naming both") {
+    for (const auto kind : {ManifestKind::Permission, ManifestKind::Role, ManifestKind::Group,
+                            ManifestKind::ServiceAccount}) {
+        ManifestEntity first;
+        first.kind = kind;
+        first.key = "one-key";
+        first.name = "same";
+        first.action = "same";
+        ManifestEntity second = first;
+        second.key = "other-key";
+        std::string message;
+        try {
+            ManifestApi::validate(Manifest{{first, second}});
+        } catch (const ManifestError& e) {
+            message = e.what();
+        }
+        AXIAM_CHECK(message.find("\"one-key\"") != std::string::npos);
+        AXIAM_CHECK(message.find("\"other-key\"") != std::string::npos);
+    }
+    // One name in two kinds is two different things.
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = "g";
+    group.name = "editor";
+    AXIAM_REQUIRE_NOTHROW(ManifestApi::validate(Manifest{{role_entity("r", "editor"), group}}));
 }
 
 AXIAM_TEST("§27.6.1: a binding on a name two resources share is refused before any write") {
