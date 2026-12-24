@@ -205,9 +205,10 @@ std::string finish_body(const std::string& state_token,
 /// operations untouched.
 WebauthnChallenge start(Client::Impl& impl, const char* path, const std::string& body,
                         bool no_stored_cookies = false) {
-    HttpRequest req = impl.build_request("POST", path, body);
+    const auto session = impl.current_session();
+    HttpRequest req = impl.build_request(*session, "POST", path, body);
     req.no_stored_cookies = no_stored_cookies;
-    const HttpResponse resp = impl.send_raw(req);
+    const HttpResponse resp = impl.send_raw(req, session.get());
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     const json j = json::parse(resp.body, nullptr, false);
@@ -236,7 +237,7 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
                                  const Sensitive<std::string>& state_token,
                                  const std::string& response, const char* operation) {
     impl.ensure_open();
-    Client::Impl::SessionChange change(impl);
+    const Client::Impl::SignIn sign_in = impl.begin_sign_in();
     const std::string body =
         finish_body(detail::reveal(state_token), std::nullopt, response, operation);
 
@@ -245,7 +246,8 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
     // exactly as login() does it.
     if (impl.memo) impl.memo->clear();
 
-    const HttpResponse resp = impl.send_raw(impl.build_request("POST", path, body));
+    const HttpResponse resp = impl.send_in(sign_in.session, "POST", path, body);
+    impl.ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     const json j = json::parse(resp.body, nullptr, false);
@@ -263,21 +265,17 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
     out.expires_in = detail::wire_int_or(j, "expires_in", 0);
 
     // §24.3: the cookie triple arrived on this response and the transport stored
-    // it; this is the in-memory half.
-    {
-        std::lock_guard<std::mutex> lock(impl.state_mtx);
+    // it; this is the in-memory half. CONTRACT.md §5.2 rule 1: WebauthnLoginResult
+    // carries no `LoginUserInfo`, so the acting-tenant gate resets to UNKNOWN; what a
+    // later refresh names comes from the access token.
+    impl.adopt(sign_in, [&] {
         impl.session = true;
-        // C-12 N4.4: a WebAuthn authentication completes a session, so it
-        // replaces any device credential this client had previously adopted.
+        // C-12 N4.4: this completes a session, so it replaces any device
+        // credential this client had previously adopted.
         impl.release_device_credential_locked();
-        // CONTRACT.md §5.2 rule 1 (contract 1.51): WebauthnLoginResult carries no
-        // `LoginUserInfo` -- this ceremony completes a session without one, so
-        // the acting-tenant gate resets to UNKNOWN (never to "not
-        // organization-level"). A later acting_tenant() sends the header and
-        // lets the server's 403 decide, per §5.2's "which sessions count as
-        // holding a login result" clause.
-        impl.login_user_info = std::nullopt;
-    }
+        impl.record_identity_locked(std::nullopt, detail::access_claim(resp, "tenant_id"),
+                                    detail::access_claim(resp, "org_id"));
+    });
     return out;
 }
 
@@ -408,7 +406,7 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
 
     const std::string body = finish_body(detail::reveal(state_token), credential_name, response,
                                          "webauthn_register_finish", std::nullopt, current_password);
-    const HttpResponse resp = p_->send_raw(p_->build_request("POST", kRegisterFinish, body));
+    const HttpResponse resp = p_->send_current("POST", kRegisterFinish, body);
 
     if (resp.status == 403) {
         // §24.4 rule 1: the 403 from register/finish is the one whose BODY
@@ -510,7 +508,7 @@ LoginResult Client::webauthn_setup_register_finish(const Sensitive<std::string>&
                                                     const std::string& credential_name,
                                                     const std::string& response) {
     p_->ensure_open();
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     if (credential_name.empty()) {
         // Same reasoning as webauthn_register_finish(): the label is how the
         // user later recognises this credential in a list.
@@ -528,15 +526,16 @@ LoginResult Client::webauthn_setup_register_finish(const Sensitive<std::string>&
         finish_body(detail::reveal(state_token), credential_name, response,
                    "webauthn_setup_register_finish", detail::reveal(setup_token));
 
-    HttpRequest req = p_->build_request("POST", kSetupRegisterFinish, body);
+    HttpRequest req = p_->build_request(*sign_in.session, "POST", kSetupRegisterFinish, body);
     // §24.1: no session credential outbound, even if one is configured — the
     // setup token is the only credential this call accepts.
     req.no_stored_cookies = true;
-    const HttpResponse resp = p_->send_raw(req);
+    const HttpResponse resp = p_->send_raw(req, sign_in.session.get());
+    p_->ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     // Adopted exactly as mfa_setup_confirm() adopts its answer (account.cpp).
-    return detail::adopt_setup_completion(*p_, resp.body);
+    return detail::adopt_setup_completion(*p_, sign_in, resp);
 }
 
 }  // namespace axiam

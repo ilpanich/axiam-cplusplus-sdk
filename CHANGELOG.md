@@ -29,9 +29,21 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   it swallowed the error. The local session is gone either way, so catch and log it.
 - **After `logout()`, authenticated calls throw `AuthError` without a request** until the next
   sign-in, and the cookie jar is emptied, by `close()` too.
-- **A sign-in, `logout()` and `refresh()` take turns.** One waits for the call on the wire (bounded
-  by the request timeout), and a refresh or a request overtaken by a sign-in or logout throws
-  `AuthError` instead of being repeated under the new session.
+- **Each session has its own cookie jar, and only `logout()` waits.** A sign-in no longer waits for
+  a `refresh()` on the wire; `logout()` does (bounded by the request timeout), to send what that
+  refresh rotated. A refresh, request, retry or manifest `plan`/`apply` overtaken by a sign-in,
+  logout or `close()` throws `AuthError`, and so does a `device_login` or `ciba_await` poll.
+  `close()` waits for nothing. A login that a logout or `close()` overtook throws and signs nobody in.
+- **`logout()` may now send a refresh.** With an expired access cookie, or after a `401`, it
+  refreshes once for itself and then logs out; a refresh the server refuses with `401` counts as
+  logged out.
+- **A `200` sign-in answer that is not a JSON object now throws `NetworkError`** and leaves the
+  previous session in place; before, `login()` returned an empty result.
+- **A management call answered `401` now refreshes once and is sent again** (§9 rule 1), writes
+  included: the server refused the first one.
+- **Source (custom transports): `HttpRequest` gained `cookie_jar`.** A transport of your own may
+  ignore it and keep one cookie store, as before; then a late answer of an earlier session can
+  still write into that store, and clearing it stays your job.
 - **`resource_metadata_url` needs exactly one audience**, `require_access` refuses an identity with
   an empty `user_id`, a logout token with an empty or non-string `sid`/`sub` is refused, and so is a
   SET whose `nbf` is more than 300 s ahead.
@@ -67,6 +79,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - A refresh still in flight can no longer put an earlier session's cookies back after a sign-in,
   logout or close, and a late `401` or §16 retry is not repeated under another account (§9 rule 8).
 - `logout()` and `close()` clear every cookie, the CSRF token and any device token (§9 rule 9).
+- The session matrix (§9 rules 8 to 10, §17.1 rule 9): one cookie jar per session; a late logout
+  answer leaves a newer sign-in alone; an answer of an earlier session is never memoised; a manifest
+  `plan`/`apply`, a §16 retry and a device or CIBA poll stop when the session changes; `close()` no
+  longer races a call in progress on the transport.
+- After a federation SSO or handoff sign-in `has_session()` is true, so management calls and the
+  401 refresh work; every sign-in without a `user` object now takes the tenant and organization from
+  the access token instead of keeping the previous account's.
 - The curl callbacks no longer let an exception unwind through libcurl; the transfer is aborted and
   reported as `NetworkError`.
 - A reactor nonce is kept through the last second at which its event is still fresh.

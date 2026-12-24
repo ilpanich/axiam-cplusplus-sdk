@@ -38,6 +38,11 @@ class Transport {
 public:
     explicit Transport(std::shared_ptr<Client::Impl> impl) : impl_(std::move(impl)) {}
 
+    /// The same transport, bound to the session in place now: for an operation of several
+    /// requests, which stops with an error before its next one once the session has
+    /// changed (§9 rule 10). A transport that is already bound stays bound.
+    std::shared_ptr<Transport> pinned() const;
+
     /// The client's `{org_id}`, resolved through the scope (§27.4 rule 3).
     ///
     /// Throws when neither the scope nor the client has one: sending an empty path
@@ -121,6 +126,7 @@ public:
 
 private:
     std::shared_ptr<Client::Impl> impl_;
+    std::optional<Client::Impl::Mark> pin_;
 };
 
 }  // namespace axiam::management

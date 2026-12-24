@@ -68,6 +68,8 @@ add_executable(axiam_cpp_tests
   test_contract_175.cpp
   # Contract 1.75 §9 rules 8 and 9 on the bundled transport and its real cookie jar.
   test_session_rules.cpp
+  # The session matrix, one test per row.
+  test_session_matrix.cpp
   test_curl_callbacks.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.

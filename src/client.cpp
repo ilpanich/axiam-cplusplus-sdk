@@ -118,16 +118,25 @@ void ensure_secure_scheme(const std::string& base_url) {
         "127.0.0.1 and ::1)");
 }
 
-/// Resolve the org_id (UUID) from the access-token cookie set by a login
-/// response, if present. See jwt_claim for the trust rationale.
-std::optional<std::string> org_id_from_cookies(const std::vector<std::string>& set_cookies) {
-    const auto access = cookie_value(set_cookies, "axiam_access");
-    if (!access) return std::nullopt;
-    return jwt_claim(*access, "org_id");
-}
-
 }  // namespace
 
+
+namespace detail {
+std::optional<std::string> access_claim(const HttpResponse& resp, const char* claim) {
+    const auto access = cookie_value(resp.set_cookies, "axiam_access");
+    if (!access) return std::nullopt;
+    return jwt_claim(*access, claim);
+}
+}  // namespace detail
+
+std::shared_ptr<detail::Session> Client::Impl::make_session(
+    const std::shared_ptr<detail::Session>& from) {
+    auto made = std::make_shared<detail::Session>();
+    if (auto transport_of_cookies = curl.lock()) {
+        made->jar = transport_of_cookies->make_cookie_jar(from ? from->jar : nullptr);
+    }
+    return made;
+}
 
 // ------------------------- Builder -------------------------
 
@@ -310,6 +319,7 @@ Client Client::Builder::build() {
         // reference for the §6.2 diagnostics (see Client::Impl::curl).
         auto curl = std::make_shared<CurlTransport>(std::move(tls));
         impl->curl = curl;
+        impl->current->jar = curl->make_cookie_jar();
         impl->bundled_transport = true;
         impl->transport = [curl](const HttpRequest& req) -> HttpResponse {
             return curl->perform(req);
@@ -450,32 +460,21 @@ bool read_mfa_challenge(const HttpResponse& resp, const json& j, LoginResult& re
     return true;
 }
 
-// Adopt a session-completing answer (login(), login_opaque(), verify_mfa()): the
-// shared session adoption, plus the org_id recovered from the access-token cookie.
-void adopt_login_session(Client::Impl& impl, const HttpResponse& resp, const json& j,
-                         LoginResult& result) {
-    // D-14: the login response body carries tenant_id/org_slug but NOT
-    // org_id — recover the org_id UUID from the access-token cookie so
-    // refresh() can supply it even when the client was built with a slug.
-    detail::adopt_completed_session(impl, j, result, org_id_from_cookies(resp.set_cookies));
-}
 }  // namespace
 
-LoginResult Client::login(const std::string& username_or_email, const std::string& password) {
-    p_->ensure_open();
-    // §17.1 rule 9: cleared on the CALLER'S INTENT to change credentials, not on
-    // the server's answer. Entries are keyed by subject rather than session, so a
-    // login that failed still means this caller is done with the principal whose
-    // decisions are cached.
-    if (p_->memo) p_->memo->clear();
-    Impl::SessionChange change(*p_);
+namespace {
+
+/// login(), and login_opaque()'s fallback, under the sign-in that has already started: a
+/// logout during the OPAQUE exchange also overtakes the fallback.
+LoginResult password_login(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                           const std::string& username_or_email, const std::string& password) {
     json body;
     body["username_or_email"] = username_or_email;
     body["password"] = password;
-    if (p_->tenant_slug) body["tenant_slug"] = *p_->tenant_slug;
-    if (p_->tenant_id) body["tenant_id"] = *p_->tenant_id;
-    if (p_->org_slug) body["org_slug"] = *p_->org_slug;
-    if (p_->org_id) body["org_id"] = *p_->org_id;
+    if (impl.tenant_slug) body["tenant_slug"] = *impl.tenant_slug;
+    if (impl.tenant_id) body["tenant_id"] = *impl.tenant_id;
+    if (impl.org_slug) body["org_slug"] = *impl.org_slug;
+    if (impl.org_id) body["org_id"] = *impl.org_id;
 
     // send_raw rather than execute(): §25.2 rule 1 gives the 403 from this
     // endpoint a specific, non-error meaning when its body says
@@ -483,7 +482,8 @@ LoginResult Client::login(const std::string& username_or_email, const std::strin
     // into an AuthzError with the body discarded — leaving the caller with a
     // generic denial and no setup token to act on. Every other status still goes
     // through the same mapping, below.
-    HttpResponse resp = p_->send_raw(p_->build_request("POST", "/api/v1/auth/login", body.dump()));
+    HttpResponse resp = impl.send_in(sign_in.session, "POST", "/api/v1/auth/login", body.dump());
+    impl.ensure_still_wanted(sign_in);
     auto j = json::parse(resp.body, nullptr, false);
 
     LoginResult result;
@@ -503,8 +503,20 @@ LoginResult Client::login(const std::string& username_or_email, const std::strin
 
     if (read_mfa_challenge(resp, j, result)) return result;
 
-    adopt_login_session(*p_, resp, j, result);
+    detail::adopt_completed_session(impl, sign_in, resp, result);
     return result;
+}
+
+}  // namespace
+
+LoginResult Client::login(const std::string& username_or_email, const std::string& password) {
+    p_->ensure_open();
+    // §17.1 rule 9: cleared on the CALLER'S INTENT to change credentials, not on
+    // the server's answer. Entries are keyed by subject rather than session, so a
+    // login that failed still means this caller is done with the principal whose
+    // decisions are cached.
+    if (p_->memo) p_->memo->clear();
+    return password_login(*p_, p_->begin_sign_in(), username_or_email, password);
 }
 
 // ---------------------------------------------------------------------------
@@ -579,12 +591,13 @@ struct OpaqueLoginStart {
 /// failure cannot drift between them.
 ///
 /// `what` names the endpoint in the malformed-response message only.
-json opaque_start(Client::Impl& impl, const char* path, const json& body, const char* what) {
+json opaque_start(Client::Impl& impl, const std::shared_ptr<detail::Session>& session,
+                  const char* path, const json& body, const char* what) {
     // send_raw rather than execute(): §23.5 gives 404 a specific, non-error
     // meaning on these endpoints ("this tenant has OPAQUE disabled"), and
     // execute()'s raise_for_status would collapse it into the same NetworkError
     // every other 4xx produces.
-    HttpResponse resp = impl.send_raw(impl.build_request("POST", path, body.dump()));
+    HttpResponse resp = impl.send_in(session, "POST", path, body.dump());
     if (resp.status == 404) {
         // A property of the tenant, not of the user, and not a credential
         // failure — so a caller can fall back to login() without mistaking it
@@ -635,7 +648,7 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
                                  const std::string& password) {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
 
     // The exchange's destructor releases the native handle on every path where
     // finish() did not spend it -- a refused KSF, a malformed response, a
@@ -652,7 +665,8 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     add_scope_fields(*p_, body);
 
     const OpaqueLoginStart started = read_login_start(
-        opaque_start(*p_, "/api/v1/auth/opaque/login/start", body, "login/start"));
+        opaque_start(*p_, sign_in.session, "/api/v1/auth/opaque/login/start", body,
+                     "login/start"));
 
     if (started.ke2.empty()) {
         throw NetworkError("OPAQUE: login/start returned no `ke2`", "opaque_malformed");
@@ -682,15 +696,17 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
         // login() rather than a second hand-rolled request: the fallback must be
         // the SAME login, MFA branches, session adoption and error mapping the
         // caller would have got from login() directly.
-        return login(username_or_email, password);
+        return password_login(*p_, sign_in, username_or_email, password);
     }
 
     json finish_body;
     finish_body["opaque_session"] = started.opaque_session;
     finish_body["ke3"] = ke3;
 
-    HttpResponse resp = p_->execute("POST", "/api/v1/auth/opaque/login/finish",
-                                    finish_body.dump(), /*allow_refresh=*/false);
+    HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/opaque/login/finish",
+                                    finish_body.dump());
+    p_->ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     auto j = json::parse(resp.body, nullptr, false);
 
     // Identical adoption to login(): the union is the same, so the session
@@ -700,7 +716,7 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     LoginResult result;
     if (read_mfa_challenge(resp, j, result)) return result;
 
-    adopt_login_session(*p_, resp, j, result);
+    detail::adopt_completed_session(*p_, sign_in, resp, result);
     return result;
 }
 
@@ -750,7 +766,7 @@ OpaqueEnrollment Client::enroll(const std::string& password,
     }
 
     const json started =
-        opaque_start(*p_, "/api/v1/auth/opaque/register/start", body,
+        opaque_start(*p_, p_->current_session(), "/api/v1/auth/opaque/register/start", body,
                      "register/start");
 
     const std::string response = json_str(started, "registration_response");
@@ -775,52 +791,105 @@ LoginResult Client::verify_mfa(const Sensitive<std::string>& challenge_token,
 LoginResult Client::verify_mfa(const std::string& challenge_token, const std::string& totp_code) {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     json body;
     body["challenge_token"] = challenge_token;
     body["totp_code"] = totp_code;
-    HttpResponse resp = p_->execute("POST", "/api/v1/auth/mfa/verify", body.dump(), false);
-    auto j = json::parse(resp.body, nullptr, false);
+    HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/mfa/verify",
+                                    body.dump());
+    p_->ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     LoginResult result;
-    adopt_login_session(*p_, resp, j, result);
+    detail::adopt_completed_session(*p_, sign_in, resp, result);
     return result;
 }
 
 TokenPair Client::refresh() {
     p_->ensure_open();
     p_->ensure_not_logged_out();
-    return p_->do_single_flight_refresh(p_->session_epoch.load());
+    return p_->do_single_flight_refresh(p_->current_session());
 }
 
 void Client::logout() {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9, before the wire
-    Impl::SessionChange change(*p_);
-    std::exception_ptr failed;
-    try {
-        p_->execute("POST", "/api/v1/auth/logout", "{}", false);
-    } catch (...) {
-        failed = std::current_exception();
-    }
-    // §9 rule 9: the local credentials go whatever the server answered.
+
+    // §9 rule 9: the local credentials are detached and gone before anything is sent.
+    const std::shared_ptr<detail::Session> fresh = p_->make_session(p_->current_session());
+    std::shared_ptr<detail::Session> old;
+    std::optional<std::string> tenant;
+    std::optional<std::string> org;
+    bool refreshable = false;
+    bool in_flight = false;
     {
         std::lock_guard<std::mutex> lock(p_->state_mtx);
+        old = p_->current;
+        in_flight = old->refreshing;
         // A client that held no session keeps whatever else it authenticates with.
         const bool held = p_->signed_in || p_->session || p_->device_session;
+        refreshable = held && old->device_access_token.empty();
+        tenant = p_->resolved_tenant_id;
+        org = p_->resolved_org_id;
+        p_->current = fresh;
+        ++p_->ends;
         p_->session = false;
         // C-12 N4.4: "logout clears it" — the device credential goes too.
         p_->release_device_credential_locked();
         p_->signed_in = false;
         p_->logged_out = held;
-        p_->csrf.clear();
         // §5.2 rule 1: this client no longer holds a login result to gate
         // acting_tenant() on -- reset to "unknown", not to "not organization-level".
         // A later acting_tenant() call sends the header and lets the server decide,
         // same as a client that never logged in at all.
-        p_->login_user_info = std::nullopt;
+        p_->record_identity_locked(std::nullopt, std::nullopt, std::nullopt);
+        if (p_->memo) p_->memo->clear();
     }
-    if (auto curl = p_->curl.lock()) curl->clear_cookies();
-    if (failed) std::rethrow_exception(failed);
+    if (detail::session_detached_hook()) detail::session_detached_hook()();
+
+    // A refresh of this session on the wire is waited for: what it rotated is what the
+    // logout sends, and its single-use token is not presented a second time.
+    const std::lock_guard<std::mutex> wire(old->wire);
+    using Refresh = detail::Session::Refresh;
+    const bool refused = in_flight && old->last_refresh == Refresh::kRefused;
+    const bool failed = in_flight && old->last_refresh == Refresh::kFailed;
+
+    const auto send_logout = [&] {
+        return p_->send_in(old, "POST", "/api/v1/auth/logout", "{}");
+    };
+    // One refresh with the detached credentials, for this logout only. True when the
+    // server refuses it: the session is over there already.
+    const auto refresh_once = [&] {
+        HttpRequest req;
+        {
+            std::lock_guard<std::mutex> lock(p_->state_mtx);
+            req = p_->build_refresh_locked(*old, tenant, org);
+        }
+        p_->refresh_count.fetch_add(1);
+        const HttpResponse resp = p_->send_raw(req, old.get());
+        if (resp.status == 401) return true;
+        if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
+        return false;
+    };
+
+    bool refreshed = false;
+    const auto jar_of = p_->curl.lock();
+    const auto holds = [&](const char* name) {
+        return jar_of && old->jar && jar_of->has_cookie(old->jar, name);
+    };
+    // Only the bundled jar can say that the access cookie has expired; with a transport of
+    // the application's own the 401 below says it.
+    if (refreshable && !refused && !failed && !holds("axiam_access") && holds("axiam_refresh")) {
+        if (refresh_once()) return;
+        refreshed = true;
+    }
+    HttpResponse resp = send_logout();
+    if (resp.status == 401 && refreshable && refused) return;
+    if (resp.status == 401 && refreshable && !refreshed && !failed &&
+        (!old->jar || holds("axiam_refresh"))) {
+        if (refresh_once()) return;
+        resp = send_logout();
+    }
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 }
 
 Client& Client::acting_tenant(const std::string& tenant_id) {
@@ -865,6 +934,7 @@ Client& Client::acting_tenant(const std::string& tenant_id) {
             }
         }
         p_->acting_tenant_id = tenant_id;
+        ++p_->switches;
     }
     return *this;
 }
@@ -873,6 +943,7 @@ Client& Client::clear_acting_tenant() {
     p_->ensure_open();
     std::lock_guard<std::mutex> lock(p_->state_mtx);
     p_->acting_tenant_id = std::nullopt;
+    ++p_->switches;
     return *this;
 }
 
@@ -882,24 +953,20 @@ std::optional<std::string> Client::acting_tenant_id() const {
 }
 
 void Client::close() {
+    // §18.1 rule 3 / §9 rule 9: the local credentials go. A call in progress writes into
+    // the session it was sent under, which nothing reads any more.
+    Transport dropped;
     {
         std::lock_guard<std::mutex> lock(p_->state_mtx);
-        // §18.1 rule 2: idempotent. The flag is checked and set under the same
-        // lock, so two threads racing on close cannot both reach the release
-        // below — cleanup runs from error paths, and an error path that
-        // double-releases hides the original failure.
-        if (p_->closed) return;
+        if (p_->closed) return;  // §18.1 rule 1: idempotent
         p_->closed = true;
-    }
-    // §9 rules 8 and 9: a refresh or sign-in on the wire is waited for (the request
-    // timeout bounds it) and counts as overtaken; then the credentials are cleared.
-    p_->session_epoch.fetch_add(1);
-    std::lock_guard<std::recursive_mutex> wire(p_->session_mtx);
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
+        p_->current = std::make_shared<detail::Session>();
+        ++p_->ends;
         p_->session = false;
         p_->release_device_credential_locked();
-        p_->csrf.clear();
+        p_->record_identity_locked(std::nullopt, std::nullopt, std::nullopt);
+        dropped = std::move(p_->transport);
+        p_->transport = Transport{};
     }
     if (auto curl = p_->curl.lock()) curl->clear_cookies();
     // NO REQUEST IS ISSUED HERE (§18.1 rule 5). The server-side session
@@ -907,12 +974,9 @@ void Client::close() {
     // restart and resume — so a close() that logged out would silently end every
     // user's session on each deploy.
     if (p_->memo) p_->memo->clear();
-    // Dropping the std::function releases the last reference this client holds to
-    // the transport, and with it the libcurl handle pool. Cleared under no lock
-    // because a transport destructor may block on in-flight handles, and holding
-    // state_mtx across that would deadlock any concurrent operation trying to
-    // observe `closed`.
-    p_->transport = Transport{};
+    // `dropped` releases the last reference this client holds to the transport, and with
+    // it the libcurl handle pool, outside state_mtx: a transport destructor may block on
+    // in-flight handles.
 }
 
 AccessDecision Client::check_access(const std::string& action, const std::string& resource_id,
@@ -939,6 +1003,7 @@ AccessDecision Client::check_access(const std::string& action, const std::string
     body["resource_id"] = resource_id;
     if (scope) body["scope"] = *scope;
     if (subject_id) body["subject_id"] = *subject_id;
+    const Impl::Mark sent_under = p_->mark();
     HttpResponse resp = p_->execute_retrying("check_access", "/api/v1/authz/check", body.dump());
     auto j = json::parse(resp.body, nullptr, false);
     if (j.is_discarded()) return AccessDecision{};
@@ -948,7 +1013,13 @@ AccessDecision Client::check_access(const std::string& action, const std::string
     // NetworkError never reaches here. Rule 4: allows and denies are stored
     // identically, because asymmetric caching changes the timing of the two
     // outcomes and so leaks which one occurred to anyone who can observe latency.
-    if (use_memo) p_->memo->put(key, decision);
+    if (use_memo) {
+        // Only into the session that asked (§17.1 rule 9, §9 rule 10).
+        std::lock_guard<std::mutex> lock(p_->state_mtx);
+        if (sent_under.session == p_->current && sent_under.switches == p_->switches) {
+            p_->memo->put(key, decision);
+        }
+    }
     return decision;
 }
 
@@ -1001,11 +1072,12 @@ DeviceAuth Client::authenticate_device() {
     // §17.1 rule 9: a credential change, on the caller's INTENT, before the wire --
     // the same discipline login() applies.
     if (p_->memo) p_->memo->clear();
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
 
     HttpRequest req;
     req.method = "POST";
     req.url = p_->base_url + "/api/v1/auth/device";
+    req.cookie_jar = sign_in.session->jar;
     req.headers["X-Tenant-ID"] = p_->tenant_header;  // §5: every request
     req.headers["Accept"] = "application/json";
     // §6.1 rule 6: "issues POST /api/v1/auth/device with no request body" -- so
@@ -1028,7 +1100,8 @@ DeviceAuth Client::authenticate_device() {
     // No §9 refresh guard for this call: authenticate_device() IS the login
     // (rule 8), and there is no refresh token to spend even if a stale session
     // were somehow still usable.
-    HttpResponse resp = p_->send_raw(req);
+    HttpResponse resp = p_->send_raw(req, sign_in.session.get());
+    p_->ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) {
         // Rule 8: every refusal is a 401 -> AuthError. A 429 (the per-client-IP
         // rate limit) maps to NetworkError here, same as any other route, and is
@@ -1061,20 +1134,20 @@ DeviceAuth Client::authenticate_device() {
     da.access_token = Sensitive<std::string>(j.value("access_token", ""));
     da.token_type = j.value("token_type", "");
     da.expires_in = detail::wire_int_or(j, "expires_in", 0);
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        // Rule 6: adopted as this client's credential, exactly as login() adopts
-        // a session -- subsequent calls present it as `Authorization: Bearer`
-        // (build_request()) and withhold the cookie jar for as long as it is set.
-        p_->device_access_token = da.access_token;
+    // Rule 6: adopted as this client's credential, exactly as login() adopts
+    // a session -- subsequent calls present it as `Authorization: Bearer`
+    // (build_request()) and withhold the cookie jar for as long as it is set.
+    sign_in.session->device_access_token = da.access_token;
+    p_->adopt(sign_in, [&] {
+        p_->session = false;
         p_->device_session = true;
         p_->signed_in = true;
         p_->logged_out = false;
         // §5.2 rule 1: a device token carries no LoginUserInfo -- the
         // acting-tenant gate resets to unknown, same as logout() and every other
         // session-completing call with no `user` object.
-        p_->login_user_info = std::nullopt;
-    }
+        p_->record_identity_locked(std::nullopt, std::nullopt, std::nullopt);
+    });
     return da;
 }
 
@@ -1088,10 +1161,10 @@ std::future<LoginResult> Client::login_async(std::string username_or_email, std:
 
 std::future<TokenPair> Client::refresh_async() {
     auto self = p_;
-    const auto epoch = self->session_epoch.load();
-    return std::async(std::launch::async, [self, epoch] {
+    const auto session = self->current_session();
+    return std::async(std::launch::async, [self, session] {
         self->ensure_not_logged_out();
-        return self->do_single_flight_refresh(epoch);
+        return self->do_single_flight_refresh(session);
     });
 }
 
@@ -1127,8 +1200,8 @@ int Client::refresh_call_count() const { return p_->refresh_count.load(); }
 
 std::optional<std::string> Client::csrf_token() const {
     std::lock_guard<std::mutex> lock(p_->state_mtx);
-    if (p_->csrf.empty()) return std::nullopt;
-    return p_->csrf;
+    if (p_->current->csrf.empty()) return std::nullopt;
+    return p_->current->csrf;
 }
 
 bool Client::has_session() const {
@@ -1266,8 +1339,7 @@ UmaConfiguration Client::uma_discover() {
         }
     }
 
-    HttpRequest req = p_->build_request("GET", "/.well-known/uma2-configuration", "");
-    HttpResponse resp = p_->send_raw(req);
+    HttpResponse resp = p_->send_current("GET", "/.well-known/uma2-configuration", "");
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     const json j = parse_or_object(resp.body);

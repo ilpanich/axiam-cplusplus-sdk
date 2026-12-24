@@ -21,6 +21,7 @@
 #include "assert.hpp"
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
+#include "client_impl.hpp"
 
 using namespace axiam;
 using namespace std::chrono_literals;
@@ -239,9 +240,16 @@ bool has(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
 }
 
-/// Gives `other` time to reach the server while a refresh is held. A client that makes it
-/// wait for the refresh never gets there, which is why this does not require arrival.
-void let_it_run(Server& s, const char* path, std::size_t n = 1) { s.arrived(path, n, 400ms); }
+/// Runs a logout on another thread and returns once it has detached the session.
+std::future<void> logout_detached(Client& c) {
+    std::promise<void> detached;
+    detail::session_detached_hook() = [&] { detached.set_value(); };
+    auto call = std::async(std::launch::async, [&c] { c.logout(); });
+    const bool reached = detached.get_future().wait_for(5000ms) == std::future_status::ready;
+    detail::session_detached_hook() = nullptr;
+    if (!reached) throw std::runtime_error("logout did not start");
+    return call;
+}
 
 }  // namespace
 
@@ -253,9 +261,8 @@ AXIAM_TEST("§9 rule 8: a refresh in flight, then login: only the new session's 
     auto refreshing = std::async(std::launch::async, [&] { return outcome([&] { c.refresh(); }); });
     AXIAM_REQUIRE(s.arrived(kRefresh));
     auto login = std::async(std::launch::async, [&] { c.login("b@x", "pw"); });
-    let_it_run(s, kLogin, 2);
+    login.get();  // it does not wait for the refresh
     s.release(kRefresh);
-    login.get();
     AXIAM_CHECK(refreshing.get() == "auth");
 
     c.check_access("read", "r");
@@ -270,8 +277,7 @@ AXIAM_TEST("§9 rule 8: a refresh in flight, then logout: nobody is left") {
     s.hold(kRefresh);
     auto refreshing = std::async(std::launch::async, [&] { return outcome([&] { c.refresh(); }); });
     AXIAM_REQUIRE(s.arrived(kRefresh));
-    auto logout = std::async(std::launch::async, [&] { c.logout(); });
-    let_it_run(s, kLogout);
+    auto logout = logout_detached(c);
     s.release(kRefresh);
     logout.get();
     AXIAM_CHECK(refreshing.get() == "auth");
@@ -289,10 +295,8 @@ AXIAM_TEST("§9 rule 8: a refresh in flight, then close: its caller gets the aut
     s.hold(kRefresh);
     auto refreshing = std::async(std::launch::async, [&] { return outcome([&] { c.refresh(); }); });
     AXIAM_REQUIRE(s.arrived(kRefresh));
-    auto closing = std::async(std::launch::async, [&] { c.close(); });
-    closing.wait_for(400ms);
+    c.close();  // it does not wait for the server
     s.release(kRefresh);
-    closing.get();
     AXIAM_CHECK(refreshing.get() == "auth");
 }
 
@@ -361,14 +365,16 @@ AXIAM_TEST("§9 rule 9: logout clears the session whatever the server answers") 
             s.answer_next(kLogout, Reply{status});
         }
         const std::string result = outcome([&] { c.logout(); });
-        AXIAM_CHECK(result.empty() == (status == 204));
+        // A 401 is refreshed once and the logout sent once more (§9 rule 9).
+        AXIAM_CHECK(result.empty() == (status == 204 || status == 401));
+        const std::size_t refreshes = status == 401 ? 1 : 0;
         AXIAM_CHECK_FALSE(c.has_session());
         AXIAM_CHECK_FALSE(c.csrf_token().has_value());
         AXIAM_CHECK(outcome([&] { c.check_access("read", "r"); }) == "auth");
         AXIAM_CHECK(outcome([&] { c.batch_check({}); }) == "auth");
         AXIAM_CHECK(outcome([&] { c.refresh(); }) == "auth");
         AXIAM_CHECK(s.count(kCheck) == 0);
-        AXIAM_CHECK(s.count(kRefresh) == 0);
+        AXIAM_CHECK(s.count(kRefresh) == refreshes);
         c.sso_providers();
         AXIAM_CHECK(s.last_cookie(kProviders).empty());
         // The refresh cookie's own path too: a sign-in that sets none leaves none.

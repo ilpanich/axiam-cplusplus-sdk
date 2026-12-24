@@ -48,6 +48,14 @@ public:
     /// Client::close() call it (CONTRACT.md §9 rule 9).
     void clear_cookies();
 
+    /// A cookie jar of its own, for HttpRequest::cookie_jar. It starts with the cookies of
+    /// `from` other than the session's (`axiam_access`, `axiam_refresh`, `axiam_csrf`): the
+    /// federation browser-binding cookie, for one, must survive a sign-in.
+    std::shared_ptr<void> make_cookie_jar(const std::shared_ptr<void>& from = {});
+
+    /// Whether `jar` holds an unexpired cookie of this name.
+    bool has_cookie(const std::shared_ptr<void>& jar, const std::string& name) const;
+
     /// CONTRACT.md §6.2 rule 4 (contract 1.70): whether a CurlTransport offers
     /// `X25519MLKEM768` -- first, with X25519, P-256 and P-384 behind it -- in this
     /// process. True only when the libcurl loaded at run time uses OpenSSL 3.5 or
@@ -81,8 +89,7 @@ private:
     // configured), so §6's TLS policy applies identically to both.
     HttpResponse transfer(void* curl_handle, const HttpRequest& req);
     HttpResponse perform_isolated(const HttpRequest& req);
-    void merge_into_shared_jar(const std::string& request_url,
-                               const std::vector<std::string>& set_cookies);
+    void merge_into_jar(const HttpRequest& req, const std::vector<std::string>& set_cookies);
 };
 
 /// Process-wide libcurl init/cleanup guard (idempotent).

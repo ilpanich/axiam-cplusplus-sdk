@@ -1145,7 +1145,8 @@ void perform(const ManagementApi& api, const Manifest& manifest, PlannedChange& 
 
 Plan ManifestApi::plan(const Manifest& manifest) const {
     const auto entities = ordered(manifest);
-    const ManagementApi api(transport_, scope_);
+    // Every request belongs to the session this started in (§9 rule 10).
+    const ManagementApi api(transport_->pinned(), scope_);
 
     // One read per KIND, not one per entity: ten roles is one list call.
     std::map<ManifestKind, ExistingSet> cache;
@@ -1216,8 +1217,10 @@ Plan ManifestApi::plan(const Manifest& manifest) const {
 }
 
 ApplyReport ManifestApi::apply(const Manifest& manifest) const {
-    const auto computed = plan(manifest);
-    const ManagementApi api(transport_, scope_);
+    // Plan and writes belong to one session (§9 rule 10).
+    const ManifestApi bound(transport_->pinned(), scope_);
+    const auto computed = bound.plan(manifest);
+    const ManagementApi api(bound.transport_, scope_);
 
     // Seeded with every entity's EXISTING id (Update and Unchanged alike) before any
     // write, so a Create processed later in this run can resolve a dependency that

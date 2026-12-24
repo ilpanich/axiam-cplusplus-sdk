@@ -131,7 +131,7 @@ struct SsfReceiver::State {
         req.url = url;
         req.headers["Accept"] = "application/json";
         req.sessionless = true;
-        const HttpResponse resp = impl->transport(req);
+        const HttpResponse resp = impl->send_direct(req);
         if (!resp.transport_error.empty()) {
             throw NetworkError(std::string("ssf: ") + what + " fetch failed: " +
                                    resp.transport_error,
@@ -463,7 +463,7 @@ SsfPollResult SsfReceiver::poll(const std::string& stream_id, const SsfPollOptio
     req.replayable = budget > 1;  // §34.2 P11: only a request the SDK itself repeats keeps the pool
     HttpResponse resp;
     for (int attempt = 1;; ++attempt) {
-        resp = impl.transport(req);
+        resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         if (status && *status >= 200 && *status < 300) break;

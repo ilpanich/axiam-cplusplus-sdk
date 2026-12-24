@@ -54,11 +54,38 @@ inline std::function<void()>& oidc_refresh_published_hook() {
     static std::function<void()> hook;
     return hook;
 }
+/// Visible-for-testing seams of §9 rules 8-10, empty in production: the first runs when a
+/// refresh is about to be sent, before its session is checked; the second once a logout has
+/// detached the session, before anything is sent.
+inline std::function<void()>& before_refresh_send_hook() {
+    static std::function<void()> hook;
+    return hook;
+}
+inline std::function<void()>& session_detached_hook() {
+    static std::function<void()> hook;
+    return hook;
+}
 }  // namespace detail
 
 using json = nlohmann::json;
 
 class CurlTransport;
+
+namespace detail {
+/// One session: what a request is sent with and where its answer is written. Every
+/// session change (a sign-in, logout, close()) puts a new one in place, so a late answer
+/// writes into the session it was sent under and into nothing else (§9 rule 10).
+struct Session {
+    std::shared_ptr<void> jar;              ///< Bundled transport only.
+    std::string csrf;                       ///< §3. Guarded by Impl::state_mtx.
+    Sensitive<std::string> device_access_token;  ///< §6.1 rule 6. Guarded by state_mtx.
+    RefreshGuard refresh_guard;             ///< §9: one flight per session.
+    std::mutex wire;                        ///< Held while its refresh is on the wire.
+    enum class Refresh { kNone, kDone, kRefused, kFailed };
+    Refresh last_refresh = Refresh::kNone;  ///< Guarded by wire.
+    bool refreshing = false;  ///< A refresh of it may be on the wire. Guarded by state_mtx.
+};
+}  // namespace detail
 
 struct Client::Impl {
     Transport transport;
@@ -78,7 +105,10 @@ struct Client::Impl {
 
     // Session state (§3 CSRF, session flag).
     std::mutex state_mtx;
-    std::string csrf;
+    // The session in place. Guarded by state_mtx, like the two counters below.
+    std::shared_ptr<detail::Session> current = std::make_shared<detail::Session>();
+    std::uint64_t ends = 0;      // logout() and close()
+    std::uint64_t switches = 0;  // acting_tenant(), clear_acting_tenant()
     bool session = false;
     std::optional<std::string> resolved_tenant_id;  // captured from login user info
     std::optional<std::string> resolved_org_id;     // decoded from the access-token org_id claim (D-14)
@@ -107,18 +137,7 @@ struct Client::Impl {
     // state_mtx.
     std::optional<UserInfo> login_user_info;
 
-    // CONTRACT.md §6.1 rule 6 (contract 1.51): authenticate_device() ADOPTS its
-    // token as this client's credential, the same way login() adopts a session
-    // cookie. Empty means "not adopted" (Sensitive<std::string>::empty()).
-    // Guarded by state_mtx. Presented as `Authorization: Bearer <token>` on
-    // every request build_request() builds from here on, and pairs with
-    // `device_session` below to withhold the §9 refresh guard: there is no
-    // refresh token for this credential (D-6), so a later 401 on it must not
-    // spend a wire call trying to refresh a cookie session that may not even
-    // exist.
-    Sensitive<std::string> device_access_token;
-
-    // Set alongside `device_access_token`, and checked instead of `session` at
+    // Set alongside Session::device_access_token, and checked instead of `session` at
     // both §9 refresh-trigger sites (execute() and execute_retrying()): a
     // device token has no refresh token to spend, so `session && !device_session`
     // is what gates a refresh attempt. `has_session()` still reports true for
@@ -142,7 +161,7 @@ struct Client::Impl {
     // values, which is the correct "replaced" outcome for that call.
     // Callers already hold `state_mtx`; this does not lock it itself.
     void release_device_credential_locked() {
-        device_access_token = Sensitive<std::string>{};
+        current->device_access_token = Sensitive<std::string>{};
         device_session = false;
         // Every session-completing call comes through here; logout() and close()
         // do too, and set the two flags again afterwards.
@@ -156,39 +175,101 @@ struct Client::Impl {
     bool signed_in = false;
     bool logged_out = false;
 
-    /// Counts session changes: up once when one starts and once when it ends, so a
-    /// request sent while it ran does not count as one of the new session's.
-    std::atomic<std::uint64_t> session_epoch{0};
-    /// Held across a sign-in, a logout, and the refresh wire call, so that a late
-    /// refresh response can never land on top of a newer session's cookies.
-    /// Recursive: login_opaque() falls back to login().
-    std::recursive_mutex session_mtx;
-
-    /// Held by a call that replaces or ends the session.
-    class SessionChange {
-    public:
-        explicit SessionChange(Impl& impl) : impl_(impl) {
-            // Before the lock: a refresh on the wire must already count as overtaken.
-            impl_.session_epoch.fetch_add(1);
-            lock_ = std::unique_lock<std::recursive_mutex>(impl_.session_mtx);
-            impl_.ensure_open();
-        }
-        ~SessionChange() { impl_.session_epoch.fetch_add(1); }
-        SessionChange(const SessionChange&) = delete;
-        SessionChange& operator=(const SessionChange&) = delete;
-
-    private:
-        Impl& impl_;
-        std::unique_lock<std::recursive_mutex> lock_;
+    /// What a call that may send more than once, or waits, belongs to.
+    struct Mark {
+        std::shared_ptr<detail::Session> session;
+        std::uint64_t switches = 0;
     };
 
-    /// A request belongs to the session it was sent under.
-    void ensure_same_session(std::uint64_t epoch) const {
-        if (session_epoch.load() != epoch) {
-            throw AuthError(
-                "the session was replaced or ended (login, logout or close) while this "
-                "call was in flight; it was not repeated");
+    Mark mark() {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        return Mark{current, switches};
+    }
+
+    std::shared_ptr<detail::Session> current_session() {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        return current;
+    }
+
+    [[noreturn]] static void overtaken() {
+        throw AuthError(
+            "the session was replaced or ended (login, logout, close or tenant switch) while "
+            "this call was in flight; it was not repeated");
+    }
+
+    void ensure_same_session_locked(const Mark& m) const {
+        if (m.session != current || m.switches != switches) overtaken();
+    }
+
+    /// §9 rules 8 and 10: a request belongs to the session it was sent under.
+    void ensure_same_session(const Mark& m) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        ensure_same_session_locked(m);
+    }
+
+    /// The same for a polling loop, which a tenant switch does not reach.
+    void ensure_same_sign_in(const std::shared_ptr<detail::Session>& s) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        if (s != current) overtaken();
+    }
+
+    /// A new session whose jar keeps what of `from`'s is not the session's. Takes no lock.
+    std::shared_ptr<detail::Session> make_session(const std::shared_ptr<detail::Session>& from);
+
+    /// A sign-in that has started: the session it will put in place if it succeeds, and
+    /// how often the client had been logged out or closed by then.
+    struct SignIn {
+        std::shared_ptr<detail::Session> session;
+        std::uint64_t ends = 0;
+    };
+
+    SignIn begin_sign_in() {
+        ensure_open();
+        std::shared_ptr<detail::Session> from;
+        std::uint64_t seen;
+        {
+            std::lock_guard<std::mutex> lock(state_mtx);
+            from = current;
+            seen = ends;
         }
+        return SignIn{make_session(from), seen};
+    }
+
+    void ensure_still_wanted_locked(const SignIn& s) const {
+        if (closed || ends != s.ends) {
+            throw AuthError(
+                "this client logged out or was closed while the sign-in was in flight; "
+                "nobody was signed in (CONTRACT.md §9 rule 10)");
+        }
+    }
+
+    /// The answer of an overtaken sign-in is an error whatever it says.
+    void ensure_still_wanted(const SignIn& s) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        ensure_still_wanted_locked(s);
+    }
+
+    /// Puts a completed sign-in in place in one step: its cookies and CSRF token, whatever
+    /// `write` records about it, and an empty memo.
+    template <class Write>
+    void adopt(const SignIn& s, Write&& write) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        ensure_still_wanted_locked(s);
+        current = s.session;
+        write();
+        if (memo) memo->clear();
+    }
+
+    /// The pieces of a completed sign-in that a later refresh or management call names.
+    void record_identity_locked(const std::optional<UserInfo>& user,
+                                std::optional<std::string> tenant,
+                                std::optional<std::string> org) {
+        login_user_info = user;
+        resolved_tenant_id = std::move(tenant);
+        resolved_org_id = std::move(org);
+        principal_tenant_id.reset();
+        if (user && !user->principal_tenant_id.empty())
+            principal_tenant_id = user->principal_tenant_id;
     }
 
     /// §9 rule 9: after logout(), an authenticated call fails without a request.
@@ -208,10 +289,6 @@ struct Client::Impl {
     // Disengaged until a login completes. Guarded by state_mtx.
     std::optional<std::string> principal_tenant_id;
 
-    // §9 single-flight refresh. The guard owns all of the coalescing state and
-    // its invariants (see src/refresh_guard.hpp); this class only supplies the
-    // wire call.
-    detail::RefreshGuard refresh_guard;
     std::atomic<int> refresh_count{0};
 
     /// Whether this client was built with a §6.1 mTLS identity
@@ -317,17 +394,30 @@ struct Client::Impl {
     /// §18.1 rule 4: use after close is an error, not undefined.
     void ensure_open() {
         std::lock_guard<std::mutex> lock(state_mtx);
-        if (closed) {
-            throw NetworkError("client is closed (CONTRACT.md \u00a718.1 rule 4)", "closed");
-        }
+        if (closed) throw_closed();
     }
 
     static bool is_state_changing(const std::string& method) {
         return method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE";
     }
 
-    HttpRequest build_request(const std::string& method, const std::string& path,
+    /// A request of session `s`, whether or not it is still the one in place.
+    HttpRequest build_request(detail::Session& s, const std::string& method,
+                              const std::string& path, const std::string& body) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        return build_request_locked(s, method, path, body);
+    }
+
+    /// The same, refused when `m` has been overtaken: the last step before a send.
+    HttpRequest build_checked(const Mark& m, const std::string& method, const std::string& path,
                               const std::string& body) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        ensure_same_session_locked(m);
+        return build_request_locked(*m.session, method, path, body);
+    }
+
+    HttpRequest build_request_locked(detail::Session& s, const std::string& method,
+                                     const std::string& path, const std::string& body) {
         HttpRequest req;
         req.method = method;
         req.url = base_url + path;
@@ -335,10 +425,10 @@ struct Client::Impl {
         req.headers["Accept"] = "application/json";
         if (!body.empty()) req.headers["Content-Type"] = "application/json";
         req.body = body;
+        req.cookie_jar = s.jar;
         {
-            std::lock_guard<std::mutex> lock(state_mtx);
             // §3: echo captured CSRF token on state-changing requests.
-            if (is_state_changing(method) && !csrf.empty()) req.headers["X-CSRF-Token"] = csrf;
+            if (is_state_changing(method) && !s.csrf.empty()) req.headers["X-CSRF-Token"] = s.csrf;
             // §5.2 rule 1 (contract 1.51): sent ONLY when set -- a client that
             // never called acting_tenant()/with_acting_tenant() sends no
             // X-Axiam-Tenant at all, byte-for-byte what it sent before 1.51.
@@ -358,32 +448,57 @@ struct Client::Impl {
             // that adopted the device token while still replaying a stale
             // session cookie would run as the previous session's principal
             // instead of the device's.
-            if (!device_access_token.empty()) {
-                req.headers["Authorization"] = "Bearer " + detail::reveal(device_access_token);
+            if (!s.device_access_token.empty()) {
+                req.headers["Authorization"] =
+                    "Bearer " + detail::reveal(s.device_access_token);
                 req.no_stored_cookies = true;
             }
         }
         return req;
     }
 
-    void capture_csrf(const HttpResponse& resp) {
-        auto it = resp.headers.find("X-CSRF-Token");
-        if (it != resp.headers.end() && !it->second.empty()) {
+    /// The transport, unless close() has taken it. A copy, so close() cannot pull it from
+    /// under a call in progress.
+    HttpResponse send_direct(const HttpRequest& req) {
+        Transport send;
+        {
             std::lock_guard<std::mutex> lock(state_mtx);
-            csrf = it->second;
+            if (closed) throw_closed();
+            send = transport;
         }
+        return send(req);
     }
 
-    // Low-level send: performs the exchange, captures CSRF, and translates
-    // transport failures. Does NOT map HTTP status codes or trigger refresh.
-    HttpResponse send_raw(const HttpRequest& req) {
-        HttpResponse resp = transport(req);
+    // Low-level send: performs the exchange, captures CSRF into the session the request
+    // belongs to, and translates transport failures. Does NOT map HTTP status codes or
+    // trigger refresh.
+    HttpResponse send_raw(const HttpRequest& req, detail::Session* s = nullptr) {
+        HttpResponse resp = send_direct(req);
         if (!resp.transport_error.empty()) {
             throw NetworkError("transport failure: " + resp.transport_error,
                                resp.transport_error);
         }
-        capture_csrf(resp);
+        auto it = resp.headers.find("X-CSRF-Token");
+        if (s != nullptr && it != resp.headers.end() && !it->second.empty()) {
+            std::lock_guard<std::mutex> lock(state_mtx);
+            s->csrf = it->second;
+        }
         return resp;
+    }
+
+    HttpResponse send_in(const std::shared_ptr<detail::Session>& s, const std::string& method,
+                         const std::string& path, const std::string& body) {
+        return send_raw(build_request(*s, method, path, body), s.get());
+    }
+
+    /// One request of the session in place, sent once.
+    HttpResponse send_current(const std::string& method, const std::string& path,
+                              const std::string& body) {
+        return send_in(current_session(), method, path, body);
+    }
+
+    [[noreturn]] static void throw_closed() {
+        throw NetworkError("client is closed (CONTRACT.md \u00a718.1 rule 4)", "closed");
     }
 
     [[noreturn]] static void raise_for_status(const HttpResponse& resp) {
@@ -490,11 +605,11 @@ struct Client::Impl {
                                   const std::string& body) {
         ensure_not_logged_out();
         const int budget = retry_enabled ? detail::kRetryMaxAttempts : 1;
-        const std::uint64_t epoch = session_epoch.load();
+        const Mark m = mark();
 
         for (int attempt = 1;; ++attempt) {
             // A §16 retry is a replay too.
-            if (attempt > 1) ensure_same_session(epoch);
+            if (attempt > 1) ensure_same_session(m);
             emit(RequestStartEvent{op, "POST", path, attempt});
             const auto started = std::chrono::steady_clock::now();
 
@@ -502,12 +617,12 @@ struct Client::Impl {
             std::optional<HttpResponse> resp;
             std::exception_ptr thrown;
             try {
-                HttpRequest attempt_req = build_request("POST", path, body);
+                HttpRequest attempt_req = build_checked(m, "POST", path, body);
                 // An authorization check changes no server state and this loop is its §16
                 // retry (§34.2 P11): it may keep the connection pool, where every other
                 // POST/PUT/PATCH/DELETE goes on a fresh connection nothing reuses.
                 attempt_req.replayable = true;
-                resp = send_raw(attempt_req);
+                resp = send_raw(attempt_req, m.session.get());
                 status = resp->status;
             } catch (const NetworkError&) {
                 // No HTTP response arrived at all, so the request may never have
@@ -548,7 +663,7 @@ struct Client::Impl {
             // refresh occurring mid-operation, so the post-refresh call below is
             // exactly one attempt.
             if (resp->status == 401) {
-                ensure_same_session(epoch);
+                ensure_same_session(m);
                 bool have_session;
                 {
                     std::lock_guard<std::mutex> lock(state_mtx);
@@ -558,11 +673,11 @@ struct Client::Impl {
                     have_session = session && !device_session;
                 }
                 if (have_session) {
-                    do_single_flight_refresh(epoch);  // throws AuthError on failure
-                    ensure_same_session(epoch);
+                    do_single_flight_refresh(m.session);  // throws AuthError on failure
                     emit(RequestStartEvent{op, "POST", path, attempt + 1});
                     const auto retry_started = std::chrono::steady_clock::now();
-                    HttpResponse retried = send_raw(build_request("POST", path, body));
+                    HttpResponse retried =
+                        send_raw(build_checked(m, "POST", path, body), m.session.get());
                     const bool retried_ok = retried.status >= 200 && retried.status < 300;
                     emit(RequestEndEvent{op, "POST", path, attempt + 1, retried.status,
                                          std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -579,12 +694,12 @@ struct Client::Impl {
     // Execute a request with §2 status mapping and §9 refresh-on-401.
     HttpResponse execute(const std::string& method, const std::string& path,
                          const std::string& body, bool allow_refresh) {
-        const std::uint64_t epoch = session_epoch.load();
-        HttpResponse resp = send_raw(build_request(method, path, body));
+        const Mark m = mark();
+        HttpResponse resp = send_raw(build_checked(m, method, path, body), m.session.get());
         if (resp.status >= 200 && resp.status < 300) return resp;
 
         if (resp.status == 401 && allow_refresh) {
-            ensure_same_session(epoch);
+            ensure_same_session(m);
             bool have_session;
             {
                 std::lock_guard<std::mutex> lock(state_mtx);
@@ -592,11 +707,10 @@ struct Client::Impl {
                 have_session = session && !device_session;
             }
             if (have_session) {
-                do_single_flight_refresh(epoch);  // throws AuthError on failure (§9.3)
-                // Again, after the wait.
-                ensure_same_session(epoch);
-                // Retry exactly once with a freshly-built request (current CSRF).
-                HttpResponse retry = send_raw(build_request(method, path, body));
+                do_single_flight_refresh(m.session);  // throws AuthError on failure (§9.3)
+                // Retry exactly once, checked again after the wait (current CSRF).
+                HttpResponse retry =
+                    send_raw(build_checked(m, method, path, body), m.session.get());
                 if (retry.status >= 200 && retry.status < 300) return retry;
                 raise_for_status(retry);
             }
@@ -608,12 +722,11 @@ struct Client::Impl {
     // The owner runs perform_refresh() on its own thread with no lock held;
     // waiters block on the shared future. See src/refresh_guard.hpp for the
     // ownership/publication-ordering invariants.
-    TokenPair do_single_flight_refresh(std::uint64_t epoch) {
+    TokenPair do_single_flight_refresh(const std::shared_ptr<detail::Session>& s) {
         const auto started = std::chrono::steady_clock::now();
         const int before = refresh_count.load();
-        TokenPair tp = refresh_guard.run([this, epoch] { return perform_refresh(epoch); });
-        // A waiter may hold an older session number than the call it joined.
-        ensure_same_session(epoch);
+        TokenPair tp = s->refresh_guard.run([this, &s] { return perform_refresh(*s); });
+        ensure_same_sign_in(s);
         // §17.1 rule 9: a refresh is a credential change.
         if (memo) memo->clear();
         // §19.1 refresh. The role is the whole value of the event: a follower's
@@ -628,24 +741,41 @@ struct Client::Impl {
     }
 
     // The actual refresh network call (invoked at most once per single-flight).
-    TokenPair perform_refresh(std::uint64_t epoch) {
-        // The cookie jar is written as the response arrives, so a sign-in or logout
-        // waits for this call and then writes over it.
-        std::lock_guard<std::recursive_mutex> wire(session_mtx);
-        ensure_same_session(epoch);
-        refresh_count.fetch_add(1);
-        json body;
+    TokenPair perform_refresh(detail::Session& s) {
+        if (detail::before_refresh_send_hook()) detail::before_refresh_send_hook()();
+        // A logout that overtakes this call waits for it and uses what it rotated.
+        std::lock_guard<std::mutex> wire(s.wire);
+        // Cleared on every way out, before `wire` is released.
+        struct OnWire {
+            std::mutex& mtx;
+            detail::Session& session;
+            ~OnWire() {
+                std::lock_guard<std::mutex> lock(mtx);
+                session.refreshing = false;
+            }
+        } on_wire{state_mtx, s};
+        HttpRequest req;
         {
+            // The session is checked and the request built in one step (§9 rule 10).
             std::lock_guard<std::mutex> lock(state_mtx);
-            body["tenant_id"] = resolved_tenant_id.value_or(tenant_id.value_or(""));
-            // Prefer the org_id decoded from the access token (§5, D-14) so a
-            // slug-only-configured client still sends a valid UUID; fall back
-            // to a UUID-form construction option.
-            body["org_id"] = resolved_org_id.value_or(org_id.value_or(""));
+            if (&s != current.get()) overtaken();
+            req = build_refresh_locked(s, resolved_tenant_id, resolved_org_id);
+            s.refreshing = true;
         }
-        HttpResponse resp = send_raw(build_request("POST", "/api/v1/auth/refresh", body.dump()));
-        ensure_same_session(epoch);  // overtaken: the result is discarded
-        if (resp.status < 200 || resp.status >= 300) {
+        refresh_count.fetch_add(1);
+        HttpResponse resp;
+        try {
+            resp = send_raw(req, &s);
+        } catch (const NetworkError&) {
+            s.last_refresh = detail::Session::Refresh::kFailed;
+            ensure_still_current(s);
+            throw;
+        }
+        const bool ok = resp.status >= 200 && resp.status < 300;
+        s.last_refresh = ok ? detail::Session::Refresh::kDone
+                            : resp.status == 401 ? detail::Session::Refresh::kRefused
+                                                 : detail::Session::Refresh::kFailed;
+        if (!ok) {
             // §2 / §9.3: a failed refresh is an AuthError; the user must re-auth.
             throw AuthError("token refresh failed (" + std::to_string(resp.status) + ")");
         }
@@ -655,6 +785,23 @@ struct Client::Impl {
             tp.expires_in = detail::wire_int(j["expires_in"]).value_or(tp.expires_in);
         }
         return tp;
+    }
+
+    void ensure_still_current(const detail::Session& s) {
+        std::lock_guard<std::mutex> lock(state_mtx);
+        if (&s != current.get()) overtaken();
+    }
+
+    HttpRequest build_refresh_locked(detail::Session& s,
+                                     const std::optional<std::string>& tenant,
+                                     const std::optional<std::string>& org) {
+        json body;
+        body["tenant_id"] = tenant.value_or(tenant_id.value_or(""));
+        // Prefer the org_id decoded from the access token (§5, D-14) so a
+        // slug-only-configured client still sends a valid UUID; fall back
+        // to a UUID-form construction option.
+        body["org_id"] = org.value_or(org_id.value_or(""));
+        return build_request_locked(s, "POST", "/api/v1/auth/refresh", body.dump());
     }
 };
 
@@ -676,8 +823,8 @@ inline void vacate_oidc_refresh_flight(
 /// (C-12 N4.4), resets the §5.2 rule 1 gate to exactly what `j` reported and, when
 /// given, records `org_id` (D-14) in the same critical section.
 /// Defined in account.cpp.
-void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& result,
-                             std::optional<std::string> org_id = std::nullopt);
+void adopt_completed_session(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                             const HttpResponse& resp, LoginResult& result);
 
 /// Adopts the answer of a forced-enrolment completion -- mfa_setup_confirm() (§25.2
 /// rule 2) or webauthn_setup_register_finish() (§24.1) -- the setup carve-out of
@@ -686,7 +833,12 @@ void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& res
 /// under `state_mtx`, marks the session established, releases any device credential
 /// (C-12 N4.4) and resets the §5.2 rule 1 gate to exactly what THIS response reported.
 /// Defined in account.cpp.
-LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body);
+LoginResult adopt_setup_completion(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                                   const HttpResponse& resp);
+
+/// A claim of the access token a sign-in's answer set, read without verification: it
+/// only says what a later refresh names, and the server checks that.
+std::optional<std::string> access_claim(const HttpResponse& resp, const char* claim);
 }  // namespace detail
 
 }  // namespace axiam

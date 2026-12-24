@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,13 @@ struct HttpRequest {
     /// libcurl has no dead pooled connection to re-send it over. The default, `false`, is
     /// the safe one. A transport with no connection pool MAY ignore this field.
     bool replayable = false;
+
+    /// The cookie jar this request reads and writes, made by
+    /// `CurlTransport::make_cookie_jar()`; empty means the transport's own jar. The client
+    /// gives each session its own, so an answer that arrives after another sign-in, a
+    /// logout or close() cannot touch the newer session's cookies. A transport of your own
+    /// may ignore it and keeps its cookies as it always did.
+    std::shared_ptr<void> cookie_jar;
 };
 
 /// An HTTP response, or a transport failure. When `transport_error` is non-empty

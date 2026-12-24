@@ -190,7 +190,9 @@ AXIAM_TEST("§32.8 management (6): 400 with the message, 409, 404 and 401 map pe
         {{400, R"({"error":"validation_error","message":"endpoint_url: not https"})"},
          {409, R"({"error":"conflict","message":"audience"})"},
          {404, R"({"error":"not_found","message":"none"})"},
-         {401, R"({"error":"unauthorized"})"}});
+         {401, R"({"error":"unauthorized"})"},
+         // §9 rule 1: that 401 is refreshed once; refused.
+         {401, ""}});
     auto s = fixture.client.ssf();
     AXIAM_CHECK(what_of<ValidationError>([&] { s.update_stream("s-1", input()); })
                     .find("endpoint_url: not https") != std::string::npos);

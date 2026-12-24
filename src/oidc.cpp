@@ -949,13 +949,14 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
 
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
+    const auto polled_under = impl.current_session();
     HttpResponse resp;
     for (int attempt = 1; attempt <= budget; ++attempt) {
-        // The transport, not send_raw(): send_raw throws on a transport failure, which would end
+        // send_direct(), not send_raw(): send_raw throws on a transport failure, which would end
         // the attempt at once; here a transport failure is a retryable outcome (§16.2: the device
         // poll on "a 5xx or transport failure"), and the failure is raised below once the budget
         // is spent. A /oauth2/* request is sessionless, so there is no CSRF to capture.
-        resp = impl.transport(req);
+        resp = impl.send_direct(req);
         if (attempt == budget) break;
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
@@ -982,6 +983,7 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
                 "expired_token", std::nullopt);
         }
         impl.sleeper(delay);
+        impl.ensure_same_sign_in(polled_under);  // §9 rule 10
         // C164-54: the check above runs BEFORE the sleep, and an OS oversleep can carry the clock
         // past the deadline; look again before the request is built and send nothing if it has.
         if (deadline && impl.now_ms_fn() >= *deadline) {
@@ -1359,7 +1361,7 @@ std::string token_admin_call(Client::Impl& impl, const OidcConfiguration& config
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
     HttpResponse resp;
     for (int attempt = 1; attempt <= budget; ++attempt) {
-        resp = impl.transport(req);  // not send_raw(): a transport failure is retried, then raised below
+        resp = impl.send_direct(req);  // not send_raw(): a transport failure is retried, then raised below
         if (attempt == budget) break;
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
@@ -1493,9 +1495,26 @@ SsoStartResult Client::sso_start(const std::string& federation_config_id,
                             redirect_uri, "sso start: malformed OidcStartResponse");
 }
 
+namespace {
+
+/// A completed SSO sign-in is a session (§12.1 note 6). It has no `user` object, so what a
+/// later refresh or management call names comes from the access token.
+void adopt_federation_session(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                              const HttpResponse& resp) {
+    impl.adopt(sign_in, [&] {
+        impl.session = true;
+        // C-12 N4.4: it replaces any device credential this client had adopted.
+        impl.release_device_credential_locked();
+        impl.record_identity_locked(std::nullopt, detail::access_claim(resp, "tenant_id"),
+                                    detail::access_claim(resp, "org_id"));
+    });
+}
+
+}  // namespace
+
 SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state) {
     p_->ensure_open();
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §5.2 rule 1 / §17.1 rule 9: this call completes a NEW session on success --
     // a different principal may now be signed in -- so both the acting-tenant gate
     // and the decision memo are reset on the caller's INTENT, before the wire,
@@ -1507,9 +1526,10 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     body["code"] = code;
     body["state"] = state;
 
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oidc/callback", body.dump(),
-                    /*allow_refresh=*/false);
+    const HttpResponse resp = p_->send_in(sign_in.session, "POST",
+                                          "/api/v1/auth/federation/oidc/callback", body.dump());
+    p_->ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     const json j = parse_or_object(resp.body);
     SsoCompleteResult r;
     const auto user_id = opt_string(j, "user_id");
@@ -1532,13 +1552,7 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     // gate at UNKNOWN, never at "not organization-level". A later
     // acting_tenant() call therefore sends the header and lets the server's 403
     // decide, rather than refusing on a stale report from before this call.
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        // C-12 N4.4: an SSO completion completes a session, so it replaces any
-        // device credential this client had previously adopted.
-        p_->release_device_credential_locked();
-        p_->login_user_info = std::nullopt;
-    }
+    adopt_federation_session(*p_, sign_in, resp);
     return r;
 }
 
@@ -1553,14 +1567,13 @@ namespace {
 /// §12.1 note 6 applies to both: the response carries NO token material — the
 /// session is the `Set-Cookie` the §4 jar keeps. Neither is retried, so note
 /// 12's terminal `401` and rule 12a's `400` each cost exactly one request.
-///
-/// Called only after a 2xx (both call sites raise_for_status first via
-/// execute()), so reaching here IS a successful completion — §5.2 rule 1: reset
-/// the acting-tenant gate to UNKNOWN (not to "not organization-level"), the
-/// same carve-out sso_complete() documents; SsoLoginSuccessResponse carries no
-/// LoginUserInfo either way.
-SsoCompleteResult parse_federation_session(Client::Impl& impl, const json& j,
-                                           const char* context) {
+SsoCompleteResult complete_federation(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                                      const char* path, const std::string& body,
+                                      const char* context) {
+    const HttpResponse resp = impl.send_in(sign_in.session, "POST", path, body);
+    impl.ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
+    const json j = parse_or_object(resp.body);
     SsoCompleteResult r;
     const auto user_id = opt_string(j, "user_id");
     const auto session_id = opt_string(j, "session_id");
@@ -1572,13 +1585,7 @@ SsoCompleteResult parse_federation_session(Client::Impl& impl, const json& j,
     r.session_id = *session_id;
     r.expires_in = opt_int(j, "expires_in").value_or(0);
     r.redirect_uri = opt_string(j, "redirect_uri");
-    {
-        std::lock_guard<std::mutex> lock(impl.state_mtx);
-        // C-12 N4.4: an SSO completion completes a session, so it replaces any
-        // device credential this client had previously adopted.
-        impl.release_device_credential_locked();
-        impl.login_user_info = std::nullopt;
-    }
+    adopt_federation_session(impl, sign_in, resp);
     return r;
 }
 
@@ -1659,7 +1666,7 @@ SsoStartResult Client::sso_start_oauth2(const std::string& federation_config_id,
 
 SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std::string& state) {
     p_->ensure_open();
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();
@@ -1667,15 +1674,13 @@ SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std
     body["state"] = state;
     body["code"] = code;
 
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oauth2/callback", body.dump(),
-                    /*allow_refresh=*/false);
-    return parse_federation_session(*p_, parse_or_object(resp.body), "sso complete oauth2");
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/oauth2/callback", body.dump(),
+                               "sso complete oauth2");
 }
 
 SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     p_->ensure_open();
-    Impl::SessionChange change(*p_);
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();
@@ -1686,10 +1691,8 @@ SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     // §12.1 note 12: a 401 is TERMINAL — unknown, expired and already-redeemed
     // answer alike and the code is spent either way — so this is issued exactly
     // once and never retried.
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/handoff", body.dump(),
-                    /*allow_refresh=*/false);
-    return parse_federation_session(*p_, parse_or_object(resp.body), "sso complete handoff");
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/handoff", body.dump(),
+                               "sso complete handoff");
 }
 
 // ---------------------------------------------------------------------------
@@ -1907,6 +1910,8 @@ OidcTokenSet Client::device_poll(const Sensitive<std::string>& device_code,
 OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::string> scope,
                                   std::optional<std::string> tenant_id) {
     p_->ensure_open();
+    // A login, logout or close() ends the polling (§9 rule 10).
+    const auto polled_under = p_->current_session();
     const DeviceAuthorization authorization = device_authorize(scope, tenant_id);
 
     // §14.3 rule 2: the caller gets the codes BEFORE the first poll, always. An
@@ -1945,6 +1950,7 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
                 "expired_token", std::nullopt);
         }
         p_->sleeper(std::chrono::milliseconds(wait_ms));
+        p_->ensure_same_sign_in(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (p_->now_ms_fn() >= deadline) {
             throw OAuthProtocolError(
@@ -2317,7 +2323,7 @@ HttpResponse registration_request(Client::Impl& impl, const char* method,
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
     for (int attempt = 1;; ++attempt) {
-        HttpResponse resp = impl.transport(req);
+        HttpResponse resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         const bool ok = status && *status >= 200 && *status < 300;
@@ -2605,8 +2611,9 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
     CibaPollOutcome out;
     const int budget = impl.retry_enabled ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11
+    const auto polled_under = impl.current_session();
     for (int attempt = 1;; ++attempt) {
-        HttpResponse resp = impl.transport(req);
+        HttpResponse resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         if (status && *status >= 200 && *status < 300) {
@@ -2662,6 +2669,7 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
             return out;
         }
         impl.sleeper(delay);
+        impl.ensure_same_sign_in(polled_under);  // §9 rule 10
         // C164-54: re-check after the sleep (an oversleep must not carry the retry past the deadline).
         if (clock != nullptr && deadline && clock->now() >= *deadline) {
             out.transient = false;
@@ -2759,6 +2767,8 @@ OidcTokenSet Client::ciba_poll(const Sensitive<std::string>& auth_req_id,
 OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
                                 const CibaAwaitOptions& options) {
     p_->ensure_open();
+    // A login, logout or close() ends the polling (§9 rule 10).
+    const auto polled_under = p_->current_session();
     if (detail::reveal(initiated.auth_req_id).empty()) {
         throw AuthError("ciba_await requires an auth_req_id");
     }
@@ -2785,6 +2795,7 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
         }
         // Rule 2: the first poll waits too — polling earlier only earns slow_down.
         clock.sleep(std::chrono::seconds(interval));
+        p_->ensure_same_sign_in(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (clock.now() >= deadline) {
             throw OAuthProtocolError(

@@ -708,12 +708,15 @@ re-authenticates by calling `authenticate_device()` again. A `429` (the
 per-client-IP rate limit) is `NetworkError`, not `AuthError`, and is never
 retried by this call.
 
-**A change of session (§9 rules 8 and 9).** `logout()` and `close()` clear the cookies, the CSRF
-token and any device token whatever the server answers; `logout()` then throws if the server refused
-or was not reached, and until the next sign-in an authenticated call throws `AuthError` without a
-request. A sign-in, `logout()` and `refresh()` take turns (the request timeout bounds the wait), and
-a refresh or request that a sign-in or logout overtook throws `AuthError`: nothing is repeated under
-another account. With a transport of your own, its cookie store is yours to clear.
+**A change of session (§9 rules 8 to 10).** Each session has its own cookie jar, CSRF token and
+refresh, so a late answer of an earlier session changes nothing in the current one. `logout()` and
+`close()` drop the session at once, whatever the server answers. `logout()` then waits for a refresh
+already on the wire, refreshes once itself if the access token is gone or refused, and throws unless
+the server answered `204` or refused that refresh with `401`; until the next sign-in an
+authenticated call throws `AuthError` without a request. A request, retry, poll or manifest
+operation that a sign-in, logout or `close()` overtook throws `AuthError`: nothing is repeated under
+another account, and a sign-in that a logout overtook signs nobody in. A transport of your own that
+ignores `HttpRequest::cookie_jar` keeps one cookie store for all sessions, which is yours to clear.
 
 **Held until replaced, on the caller's INTENT (CONTRACT 1.52 N4.4 (C-12)).**
 The device credential is not permanent: it is replaced the instant any other
