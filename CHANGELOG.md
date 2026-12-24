@@ -8,6 +8,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Upgrade notes
 
+- **An empty reactor signing key is now an error.** `reactor_serve`, `reactor_verify_event` and
+  `reactor_build_reply` throw `std::invalid_argument`; set `ReactorConfig::signing_key` to the
+  tenant's AMQP subkey (check that the variable you read it from is set).
 - **The SSF receiver refuses SETs older than its replay window (seven days by default) or dated
   more than 300 s ahead.** Run it on a host with a synchronized clock. A custom `ReplayStore` is now
   given `replay_window + 600 s` and must keep a `jti` that long.
@@ -27,6 +30,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,
   accept_any_tenant_audience, accept_permission_tokens}`, `AxiamUser::{permissions,
   permissions_leeway, is_permission_token(), is_permitted()}`.
+- An empty AMQP signing key no longer verifies messages anyone can sign (contract 1.75 draft, §8
+  rule 1).
 - A captured SET is no longer accepted again after the replay window (contract 1.75 draft, §32.7
   steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
   finite number. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.

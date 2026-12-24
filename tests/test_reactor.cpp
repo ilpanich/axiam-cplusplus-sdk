@@ -1116,3 +1116,32 @@ AXIAM_TEST("reactor: two deliveries with different nonces both dispatch") {
 }
 
 
+
+// Contract 1.75 draft, §8 rule 1: HMAC accepts a key of zero bytes, so an
+// unconfigured reactor would accept whatever anybody signed with it.
+AXIAM_TEST("1.75 D: an empty signing key is refused at start and by both primitives") {
+    const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
+    ScriptedTransport transport({delivery_of(vector)});
+    axiam::ReactorConfig config = pinned_config("n");
+    config.signing_key = axiam::Sensitive<std::string>("");
+    bool handled = false;
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_serve(config, transport,
+                             [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                                 handled = true;
+                                 return std::nullopt;
+                             }),
+        std::invalid_argument);
+    AXIAM_CHECK(!handled);
+    AXIAM_CHECK(transport.next_delivery().has_value());  // nothing was consumed
+
+    const axiam::Sensitive<std::string> empty("");
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_verify_event(empty, wire_body(vector), tenant_id(), verified_at(), nullptr),
+        std::invalid_argument);
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_build_reply(empty, correlation_id(), tenant_id(),
+                                   axiam::kReactorEventLoginPostAuth,
+                                   axiam::ReactorDecision::allow(), "n", "2026-01-01T00:00:00Z"),
+        std::invalid_argument);
+}

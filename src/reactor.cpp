@@ -201,6 +201,15 @@ std::string random_nonce() {
     return out;
 }
 
+/// §8 rule 1 (contract 1.75 draft): HMAC accepts a key of zero bytes, so an
+/// unconfigured consumer would accept whatever anybody signed with it.
+void require_signing_key(const Sensitive<std::string>& key, const char* option) {
+    if (detail::reveal(key).empty()) {
+        throw std::invalid_argument(std::string(option) +
+                                    " is empty (CONTRACT.md §8 rule 1)");
+    }
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -323,6 +332,7 @@ std::string reactor_build_reply(const Sensitive<std::string>& signing_key,
                                 const std::string& correlation_id, const std::string& tenant_id,
                                 const std::string& event, const ReactorDecision& decision,
                                 const std::string& nonce, const std::string& issued_at) {
+    require_signing_key(signing_key, "reactor_build_reply: signing_key");
     // Two client-side refusals §22.13 asks for. Both must result in NO REPLY
     // rather than a corrected one: the registration's failure_policy decides,
     // never a synthesized allow.
@@ -351,6 +361,7 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
                                          const std::string& body,
                                          const std::string& expected_tenant, std::int64_t now,
                                          std::map<std::string, std::int64_t>* seen_nonces) {
+    require_signing_key(signing_key, "reactor_verify_event: signing_key");
     ReactorVerification result;
     auto refuse = [&result](ReactorRefusal why) {
         result.ok = false;
@@ -440,6 +451,7 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
                    const ReactorHandler& handler) {
     if (!handler) throw AuthError("reactor_serve needs a handler");
     if (config.tenant_id.empty()) throw AuthError("reactor_serve needs a tenant_id");
+    require_signing_key(config.signing_key, "reactor_serve: ReactorConfig::signing_key");
 
     const auto clock = config.clock ? config.clock : [] {
         return static_cast<std::int64_t>(std::time(nullptr));
