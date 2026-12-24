@@ -757,16 +757,24 @@ post-quantum only if the client asks. This SDK's REST transport asks, per connec
 | REST | libcurl + OpenSSL | libcurl ≥ 7.73.0 whose active TLS backend is **OpenSSL ≥ 3.5**, the same OpenSSL this library links (e.g. Debian 13, Ubuntu 26.04) | classical key exchange (OpenSSL's own defaults: X25519 first), `rest == false`, nothing fails |
 | gRPC, AMQP | — | not shipped by this SDK | — |
 
-* **How.** The transport hands libcurl `CURLOPT_SSL_EC_CURVES = "*X25519MLKEM768:*X25519:P-256:P-384"`
-  on each easy handle it owns, which libcurl's OpenSSL backend applies to the `SSL_CTX` it builds for
-  that connection: the hybrid group first, a key share for it **and** for X25519 (so a classical-only
-  server answers without a `HelloRetryRequest`), P-256 and P-384 still offered. OpenSSL 3.5's built-in
-  default happens to put the hybrid group first too, but a system `openssl.cnf` can change that default;
-  setting the list explicitly is what makes it the first preference whatever the host's configuration.
+* **How.** The transport sets `CURLOPT_SSL_EC_CURVES` on each easy handle it owns, which libcurl's
+  OpenSSL backend applies to the `SSL_CTX` of that connection only. The default order is
+  `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` (rule 7: for peers limited to the NIST
+  curves), X25519, P-256, P-384, then OpenSSL's other default classical groups (X448, P-521,
+  ffdhe2048, ffdhe3072). Key shares are sent for `X25519MLKEM768` and X25519 only. No pure ML-KEM
+  group is offered. **This list overrides a group list configured in `openssl.cnf`** for the SDK's
+  connections.
+* **Prefer the strongest (rule 8, off by default).** `Client::Builder::prefer_strongest_kex(true)`
+  (or `TlsConfig::prefer_strongest_kex`) lists `SecP384r1MLKEM1024` first, then `X25519MLKEM768`, for
+  that client alone. It is a preference and fails no handshake. It costs a larger `ClientHello`
+  (a second hybrid key share, about 1.7 KB).
+* **Not a FIPS claim.** The groups use FIPS 203 ML-KEM and NIST curves, but whether a deployment is
+  FIPS-validated depends on the cryptographic modules, not on group names.
 * **Below the floor** -- OpenSSL 3.0 to 3.4 (Ubuntu 24.04 ships 3.0.13), a libcurl on another backend
   (GnuTLS, wolfSSL, mbedTLS, Schannel, Secure Transport, BoringSSL, AWS-LC, LibreSSL), a libcurl whose
   OpenSSL is not the one this library links, an OpenSSL whose providers do not accept the group (a
-  FIPS-only configuration, say), or a build compiled against libcurl < 7.73.0 / OpenSSL < 3.5 headers --
+  FIPS-only configuration, say), or a build compiled against libcurl < 7.73.0 headers (the OpenSSL version is checked at run time
+  only, so a binary built on an older OpenSSL offers the groups once it runs on 3.5) --
   the SDK sets **no** group list (naming a group the library does not know would fail the connection),
   the stack's classical defaults apply, `post_quantum_kex_available().rest` is `false`, and nothing fails.
 * **Never required.** A server without the hybrid group is answered over X25519 or a NIST curve. There
@@ -798,7 +806,8 @@ client.uma_discover();  // any request
 auto group = client.negotiated_key_exchange_group();  // e.g. "X25519MLKEM768"
 ```
 
-`tests/test_contract_170.cpp` runs §6.2's three required tests against local TLS 1.3 servers trusted
+`tests/test_contract_170.cpp` runs §6.2's required tests (the order of the `ClientHello`, a
+`SecP256r1MLKEM768`-only server and the `prefer_strongest_kex` order included) against local TLS 1.3 servers trusted
 through `with_custom_ca`: a hybrid-only server (in-process OpenSSL where the linked OpenSSL has ML-KEM,
 otherwise a small Go ≥ 1.24 program built at test time; the handshake must succeed and read
 `X25519MLKEM768` where `rest` is true, and must **fail** where it is false), an X25519-only server

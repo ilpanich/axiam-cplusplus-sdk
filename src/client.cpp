@@ -162,6 +162,11 @@ Client::Builder& Client::Builder::oidc_discovery_ttl(std::chrono::seconds ttl) {
     oidc_discovery_ttl_ = ttl;
     return *this;
 }
+Client::Builder& Client::Builder::prefer_strongest_kex(bool enabled) {
+    prefer_strongest_kex_ = enabled;
+    return *this;
+}
+
 Client::Builder& Client::Builder::oidc_clock_skew(std::chrono::seconds skew) {
     oidc_clock_skew_ = skew;
     return *this;
@@ -300,6 +305,7 @@ Client Client::Builder::build() {
         tls.connect_timeout_ms = static_cast<long>(connect_timeout_.count());
         tls.request_timeout_ms = static_cast<long>(request_timeout_.count());
         tls.max_concurrent_requests = max_concurrent_requests_;
+        tls.prefer_strongest_kex = prefer_strongest_kex_;
         // make_transport()'s shape, kept open here so the client holds a weak
         // reference for the §6.2 diagnostics (see Client::Impl::curl).
         auto curl = std::make_shared<CurlTransport>(std::move(tls));

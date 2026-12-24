@@ -74,7 +74,8 @@ struct TestPki {
         if (::mkdtemp(dir) == nullptr) return;
         const std::string d = dir;
         auto run = [](const std::string& cmd) {
-            std::string full = cmd + " >/dev/null 2>&1";
+            // The CLI must not load an OpenSSL the test run was given through LD_LIBRARY_PATH.
+            std::string full = "unset LD_LIBRARY_PATH; " + cmd + " >/dev/null 2>&1";
             return std::system(full.c_str()) == 0;
         };
         bool good = true;

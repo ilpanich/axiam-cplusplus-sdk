@@ -345,3 +345,87 @@ AXIAM_TEST("§6.2 test 2 contract 1.70: an X25519-only server is reached in ever
     if (stack_should_offer()) AXIAM_REQUIRE(group.has_value());
     if (group.has_value()) AXIAM_CHECK(*group == "x25519");
 }
+
+// ---------------------------------------------------------------------------
+// required test 4 (contract 1.75 draft, rule 7): the default order
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr int kX25519MlKem768 = 0x11EC, kSecP256r1MlKem768 = 0x11EB, kSecP384r1MlKem1024 = 0x11ED,
+              kX25519 = 0x001D, kP256 = 0x0017, kP384 = 0x0018, kP521 = 0x0019, kX448 = 0x001E;
+
+std::vector<int> first(const std::vector<int>& ids, std::size_t n) {
+    return {ids.begin(), ids.begin() + static_cast<std::ptrdiff_t>(std::min(n, ids.size()))};
+}
+
+bool contains(const std::vector<int>& ids, int id) {
+    for (int each : ids) {
+        if (each == id) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+AXIAM_TEST("§6.2 test 4 contract 1.75: the default ClientHello lists the groups in order, no pure ML-KEM") {
+    if (!stack_should_offer()) {
+        std::cout << "    [skip] no hybrid group in this stack" << std::endl;
+        return;
+    }
+    Pki pki;
+    AXIAM_REQUIRE(pki.ok);
+    OpenSslServer server(pki, "X25519");
+    AXIAM_REQUIRE(server.started());
+    Client client = client_for(pki, server.port);
+    AXIAM_REQUIRE(exchange(client));
+
+    const std::vector<int> offered = server.offered_groups();
+    AXIAM_CHECK(first(offered, 6) == (std::vector<int>{kX25519MlKem768, kSecP256r1MlKem768,
+                                                       kSecP384r1MlKem1024, kX25519, kP256, kP384}));
+    // The library's other default classical groups stay, after these.
+    AXIAM_CHECK(contains(offered, kP521) && contains(offered, kX448));
+    for (int pure : {0x0200, 0x0201, 0x0202}) AXIAM_CHECK(!contains(offered, pure));
+    // A share for the first group and for X25519; none for the two further hybrids.
+    AXIAM_CHECK(server.key_share_groups() == (std::vector<int>{kX25519MlKem768, kX25519}));
+}
+
+AXIAM_TEST("§6.2 test 4 contract 1.75: a SecP256r1MLKEM768-only server is reached") {
+    if (!stack_should_offer()) {
+        std::cout << "    [skip] no hybrid group in this stack" << std::endl;
+        return;
+    }
+    Pki pki;
+    AXIAM_REQUIRE(pki.ok);
+    OpenSslServer server(pki, "SecP256r1MLKEM768");
+    AXIAM_REQUIRE(server.started());
+    Client client = client_for(pki, server.port);
+    AXIAM_REQUIRE(exchange(client));
+    AXIAM_CHECK(client.negotiated_key_exchange_group().value_or("") == "SecP256r1MLKEM768");
+}
+
+// ---------------------------------------------------------------------------
+// required test 5 (contract 1.75 draft, rule 8): prefer_strongest_kex
+// ---------------------------------------------------------------------------
+
+AXIAM_TEST("§6.2 test 5 contract 1.75: prefer_strongest_kex reorders one client's list and nothing else") {
+    Pki pki;
+    AXIAM_REQUIRE(pki.ok);
+    OpenSslServer server(pki, "X25519");
+    AXIAM_REQUIRE(server.started());
+    auto builder = Client::builder()
+                       .base_url("https://127.0.0.1:" + std::to_string(server.port))
+                       .tenant_slug("acme")
+                       .with_custom_ca(pki.ca_pem);
+    Client plain = builder.build();
+    Client strongest = builder.prefer_strongest_kex(true).build();
+    // The query does not change, and an X25519-only server is still reached (test 2).
+    AXIAM_CHECK(strongest.post_quantum_kex_available().rest ==
+                plain.post_quantum_kex_available().rest);
+    AXIAM_REQUIRE(exchange(strongest));
+    if (!stack_should_offer()) return;
+    AXIAM_CHECK(first(server.offered_groups(), 3) ==
+                (std::vector<int>{kSecP384r1MlKem1024, kX25519MlKem768, kSecP256r1MlKem768}));
+    AXIAM_REQUIRE(exchange(plain));
+    AXIAM_CHECK(first(server.offered_groups(), 1) == std::vector<int>{kX25519MlKem768});
+}

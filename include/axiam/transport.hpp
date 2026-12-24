@@ -119,6 +119,12 @@ struct TlsConfig {
     /// kind -- never more than this many `/oauth2/*` requests in flight (C163-20).
     unsigned max_concurrent_requests = 16;
 
+    /// CONTRACT.md §6.2 rule 8: list SecP384r1MLKEM1024 first, ahead of X25519MLKEM768,
+    /// where the stack offers post-quantum groups at all. Off by default. A preference only:
+    /// no handshake fails because of it. It costs a larger ClientHello (a second hybrid key
+    /// share, about 1.7 KB).
+    bool prefer_strongest_kex = false;
+
     bool has_client_cert() const {
         return !client_cert_pem.empty() && !client_key_pem.empty();
     }

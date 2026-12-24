@@ -55,6 +55,7 @@ Configuration is read from the environment (defaults in parentheses).
 | `AXIAM_REDIRECT_URI` | `https://app.example.com/callback` | Replayed byte-identically at exchange time (par_login) |
 | `AXIAM_AUTH_CODE`   | unset | Set it to make `par_login` also run the exchange |
 | `AXIAM_RESOURCE_ID` | all-zero UUID | Resource id to check (rest_authz only) |
+| `AXIAM_PREFER_STRONGEST_KEX` | unset | Set it to list `SecP384r1MLKEM1024` first (rest_authz) |
 
 ```bash
 export AXIAM_BASE_URL=https://your-axiam-host:8443

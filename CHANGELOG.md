@@ -24,6 +24,19 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   carry `AxiamUser::permissions`, which `require_access` enforces, and `require_role` /
   `require_scope` refuse.
 
+### Added
+
+- Post-quantum key exchange (contract 1.75 draft, §6.2 rules 7 and 8; PQ-1): the REST transport also
+  offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
+  them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by
+  default) lists `SecP384r1MLKEM1024` first.
+
+### Fixed
+
+- The group list no longer drops OpenSSL's other default classical groups (X448, P-521, ffdhe).
+- `post_quantum_kex_available()` is decided at run time alone: a binary built against OpenSSL
+  headers older than 3.5 no longer answers `false` when it runs on 3.5.
+
 ### Security
 
 - A guard now states its audience and refuses a UMA permission token (contract 1.75 draft,

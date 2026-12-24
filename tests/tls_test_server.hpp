@@ -19,8 +19,10 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <openssl/crypto.h>
 #include <openssl/err.h>
@@ -41,7 +43,9 @@ inline std::string read_file(const std::string& path) {
 }
 
 inline bool run_quiet(const std::string& cmd) {
-    return std::system((cmd + " >/dev/null 2>&1").c_str()) == 0;
+    // The CLI tools run on their own libraries: a test run that loads another OpenSSL through
+    // LD_LIBRARY_PATH must not load it into them.
+    return std::system(("unset LD_LIBRARY_PATH; " + cmd + " >/dev/null 2>&1").c_str()) == 0;
 }
 
 // A throwaway P-256 CA and a server leaf for 127.0.0.1, in a temp dir removed on exit.
@@ -100,6 +104,7 @@ public:
         kind = "in-process OpenSSL " + std::string(OpenSSL_version(OPENSSL_VERSION_STRING));
         ctx_ = SSL_CTX_new(TLS_server_method());
         if (ctx_ == nullptr) return;
+        SSL_CTX_set_client_hello_cb(ctx_, &OpenSslServer::on_client_hello, this);
         if (SSL_CTX_set_min_proto_version(ctx_, min_version) != 1 ||
             SSL_CTX_set_max_proto_version(ctx_, max_version) != 1 ||
             SSL_CTX_set1_groups_list(ctx_, group.c_str()) != 1 ||
@@ -135,7 +140,39 @@ public:
 
     bool started() const { return started_; }
 
+    /// The group ids of the last ClientHello: `supported_groups`, and those it sent a key
+    /// share for. Read them once the exchange has ended.
+    std::vector<int> offered_groups() {
+        std::lock_guard<std::mutex> lock(hello_mtx_);
+        return offered_;
+    }
+    std::vector<int> key_share_groups() {
+        std::lock_guard<std::mutex> lock(hello_mtx_);
+        return shares_;
+    }
+
 private:
+    static int on_client_hello(SSL* ssl, int*, void* self) {
+        auto* server = static_cast<OpenSslServer*>(self);
+        std::lock_guard<std::mutex> lock(server->hello_mtx_);
+        const unsigned char* p = nullptr;
+        std::size_t len = 0;
+        const auto u16 = [&p](std::size_t at) { return (p[at] << 8) | p[at + 1]; };
+        // Extension 10, supported_groups: a 2-byte length, then 2-byte ids.
+        if (SSL_client_hello_get0_ext(ssl, 10, &p, &len) == 1) {
+            server->offered_.clear();
+            for (std::size_t at = 2; at + 1 < len; at += 2) server->offered_.push_back(u16(at));
+        }
+        // Extension 51, key_share: a 2-byte length, then (id, 2-byte length, key) entries.
+        if (SSL_client_hello_get0_ext(ssl, 51, &p, &len) == 1) {
+            server->shares_.clear();
+            for (std::size_t at = 2; at + 3 < len; at += 4 + static_cast<std::size_t>(u16(at + 2))) {
+                server->shares_.push_back(u16(at));
+            }
+        }
+        return SSL_CLIENT_HELLO_SUCCESS;
+    }
+
     void loop() {
         while (!stop_) {
             fd_set rfds;
@@ -181,6 +218,8 @@ private:
     bool started_ = false;
     std::atomic<bool> stop_{false};
     std::thread thread_;
+    std::mutex hello_mtx_;
+    std::vector<int> offered_, shares_;
 };
 
 }  // namespace axtest

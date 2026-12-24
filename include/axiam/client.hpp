@@ -93,6 +93,10 @@ public:
         /// §6.1: present a client identity certificate (PEM chain + PEM key) for
         /// mutual TLS. Strict server verification is unchanged.
         Builder& with_client_cert(std::string cert_pem, std::string key_pem);
+        /// §6.2 rule 8: prefer the strongest key-exchange group on every connection of this
+        /// client (see TlsConfig::prefer_strongest_kex). Off by default. Has no effect on a
+        /// transport given with transport(), which is configured by its caller.
+        Builder& prefer_strongest_kex(bool enabled);
 
         /// CONTRACT.md §5.2 rule 1 (contract 1.51): the ACTING tenant, sent as
         /// `X-Axiam-Tenant` on every `/api/v1` REST request this client makes.
@@ -233,6 +237,7 @@ public:
         std::optional<std::string> oidc_client_secret_;
         std::chrono::seconds oidc_discovery_ttl_{kOidcDiscoveryTtlFloorSeconds};
         std::chrono::seconds oidc_clock_skew_{kOidcMaxClockSkewSeconds};
+        bool prefer_strongest_kex_ = false;
     };
 
     static Builder builder();

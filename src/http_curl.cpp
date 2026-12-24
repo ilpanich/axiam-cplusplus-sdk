@@ -28,20 +28,28 @@ size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
 
 // ---- CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange. ----
 //
-// The group list this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
+// The group lists this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
 // OpenSSL backend passes to SSL_CTX_set1_groups_list on the SSL_CTX it creates for
-// each connection -- never a process-wide setting, rule 3). The hybrid group is the
-// client's FIRST preference (rule 1; AXIAM's rustls listener picks the first group in
-// the CLIENT's order that it supports), X25519 is the fallback and P-256 / P-384 stay
-// offered for peers that support nothing else. The `*` prefix asks OpenSSL 3.5 for a
-// key share on both X25519MLKEM768 and X25519 in the ClientHello, so a classical-only
-// server answers without a HelloRetryRequest.
+// each connection -- never a process-wide setting, rule 3). The list REPLACES the
+// library's, so it ends with OpenSSL's other default classical groups (rule 7).
 //
-// Set ONLY when offers_post_quantum_kex() is true: OpenSSL older than 3.5 does not
-// know the hybrid group, and a list naming a group the library does not know fails
-// the connection, so below the floor the handshake keeps the library's own classical
-// defaults instead (rule 6: nothing fails, the query reports false).
-constexpr const char* kPostQuantumGroups = "*X25519MLKEM768:*X25519:P-256:P-384";
+// Default order (rules 1 and 7): X25519MLKEM768 first (AXIAM's rustls listener follows the
+// client's order among post-quantum groups), then the two NIST-curve hybrids, X25519, P-256,
+// P-384. No pure ML-KEM group. `*` asks for a key share: on X25519MLKEM768 and X25519 only,
+// so a classical-only server answers without a HelloRetryRequest and no ClientHello carries
+// the larger shares. `?` skips a group this OpenSSL (or its provider) lacks instead of
+// failing; X25519MLKEM768 carries none, which is what makes the probe below answer for it.
+//
+// Set ONLY when offers_post_quantum_kex() is true: OpenSSL older than 3.5 knows neither the
+// hybrid group nor this syntax, so below the floor the handshake keeps the library's own
+// classical defaults (rule 6: nothing fails, the query reports false).
+#define AXIAM_CLASSICAL_GROUPS "*X25519:P-256:P-384:?X448:?P-521:?ffdhe2048:?ffdhe3072"
+constexpr const char* kPostQuantumGroups =
+    "*X25519MLKEM768:?SecP256r1MLKEM768:?SecP384r1MLKEM1024:" AXIAM_CLASSICAL_GROUPS;
+// Rule 8, TlsConfig::prefer_strongest_kex: SecP384r1MLKEM1024 first, with its own share.
+constexpr const char* kStrongestGroups =
+    "?*SecP384r1MLKEM1024:*X25519MLKEM768:?SecP256r1MLKEM768:" AXIAM_CLASSICAL_GROUPS;
+#undef AXIAM_CLASSICAL_GROUPS
 
 // ---- CONTRACT.md §6.3 (contract 1.73): TLS 1.3 minimum. ----
 //
@@ -651,7 +659,8 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     // answered over X25519 or a NIST curve.
 #if LIBCURL_VERSION_NUM >= 0x074900  // 7.73.0: CURLOPT_SSL_EC_CURVES
     if (offers_post_quantum_kex()) {
-        curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES, kPostQuantumGroups);
+        curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES,
+                         impl_->cfg.prefer_strongest_kex ? kStrongestGroups : kPostQuantumGroups);
     }
 #endif
 
@@ -855,7 +864,7 @@ HttpResponse CurlTransport::perform_isolated(const HttpRequest& req) {
 
 bool CurlTransport::offers_post_quantum_kex() {
     static const bool offered = [] {
-#if LIBCURL_VERSION_NUM >= 0x074900 && OPENSSL_VERSION_NUMBER >= 0x30500000L
+#if LIBCURL_VERSION_NUM >= 0x074900
         // The RUNTIME libraries, not the headers: libcurl must have CURLOPT_SSL_EC_CURVES
         // and run on OpenSSL, and that OpenSSL must be the one linked here, 3.5 or later
         // (the first release with ML-KEM in its default provider).
@@ -878,8 +887,8 @@ bool CurlTransport::offers_post_quantum_kex() {
         ERR_clear_error();
         return ok;
 #else
-        // Built against headers older than libcurl 7.73.0 or OpenSSL 3.5: the option or
-        // the group is not available to this build, whatever is loaded at run time.
+        // Built against headers older than libcurl 7.73.0: this build has no way to name
+        // the groups, whatever is loaded at run time.
         return false;
 #endif
     }();
