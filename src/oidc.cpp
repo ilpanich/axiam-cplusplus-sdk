@@ -1758,6 +1758,17 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
         throw AuthError("logout token is not yet valid");
     }
 
+    // Rule 5: each identifier that is PRESENT is a non-empty string, whatever the
+    // other one is. Judged on the raw payload: opt_string() reads "" and a number
+    // as absent.
+    for (const char* name : {"sid", "sub"}) {
+        const auto member = j.find(name);
+        if (member != j.end() &&
+            (!member->is_string() || member->get_ref<const std::string&>().empty())) {
+            throw AuthError(std::string("logout token ") + name + " is not a non-empty string");
+        }
+    }
+
     VerifiedLogoutToken out;
     out.sid = opt_string(j, "sid");
     out.subject = opt_string(j, "sub");

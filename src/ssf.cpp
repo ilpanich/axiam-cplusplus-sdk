@@ -327,8 +327,10 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
         refuse(SetFailureReason::kInvalidRequest,
                "a SET needs a jti, a numeric iat, an object sub_id and exactly one event");
     }
-    if (claims->contains("nbf") && !detail::numeric_date((*claims)["nbf"], detail::Round::kUp)) {
-        refuse(SetFailureReason::kInvalidRequest, "nbf is not a usable time");
+    std::optional<std::int64_t> not_before;
+    if (claims->contains("nbf")) {
+        not_before = detail::numeric_date((*claims)["nbf"], detail::Round::kUp);
+        if (!not_before) refuse(SetFailureReason::kInvalidRequest, "nbf is not a usable time");
     }
     // The age range (H-116).
     const std::int64_t issued = *detail::numeric_date(*iat, detail::Round::kUp);
@@ -339,6 +341,9 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     if (!(issued >= at - window && issued <= at + kSetFutureSkew.count())) {
         refuse(SetFailureReason::kInvalidRequest,
                "iat is outside the range a SET is accepted in (is this clock synchronized?)");
+    }
+    if (not_before && *not_before > at + kSetFutureSkew.count()) {
+        refuse(SetFailureReason::kInvalidRequest, "the SET is not yet valid (nbf)");
     }
     const std::string id = jti->get<std::string>();
     if (expected_jti && *expected_jti != id) {

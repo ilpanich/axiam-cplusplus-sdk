@@ -2039,3 +2039,25 @@ AXIAM_TEST("1.75: a logout token's times are range checked") {
             client.verify_logout_token(key.make_jwt("EdDSA", logout_claims(bad))), axiam::AuthError);
     }
 }
+
+AXIAM_TEST("1.75 M2: a present sid or sub must be a non-empty string, beside a good one too") {
+    for (const char* bad : {R"({"sub":""})", R"({"sub":42})", R"({"sub":null})", R"({"sid":""})",
+                            R"({"sid":7})", R"({"sid":null})", R"({"sid":["s"]})"}) {
+        for (const bool other : {true, false}) {
+            Fixture f;
+            axtest::TestKey key;
+            f.replies->jwks_body = key.jwks_json();
+            auto client = make_client(f);
+            auto claims = nlohmann::json::parse(logout_claims());
+            claims["sid"] = "session-1";
+            claims["sub"] = "user-1";
+            if (!other) {
+                claims.erase("sid");
+                claims.erase("sub");
+            }
+            claims.update(nlohmann::json::parse(bad));
+            AXIAM_REQUIRE_THROWS_AS(client.verify_logout_token(key.make_jwt("EdDSA", claims.dump())),
+                                    axiam::AuthError);
+        }
+    }
+}

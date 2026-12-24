@@ -1050,3 +1050,15 @@ AXIAM_TEST("1.75 C: a custom store is given the window plus the margin, saturate
     AXIAM_CHECK(forever.check_and_record("a", std::chrono::seconds::max()));
     AXIAM_CHECK(!forever.check_and_record("a", std::chrono::seconds::max()));
 }
+
+AXIAM_TEST("1.75 L8: a SET with a future nbf is refused beyond 300 s") {
+    Rig rig;
+    auto client = rig.client();
+    ssf::SsfReceiver receiver(client, rig.config());
+    json body = claims("jti-nbf");
+    body["nbf"] = kNowIat + 3600;
+    AXIAM_CHECK(refusal(receiver, set_for(rig.key, body)) ==
+                std::optional<SetFailureReason>(SetFailureReason::kInvalidRequest));
+    body["nbf"] = kNowIat + 200;  // within the allowance, and the refusal burned no jti
+    AXIAM_CHECK(receiver.verify_set(set_for(rig.key, body)).jti == "jti-nbf");
+}
