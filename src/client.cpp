@@ -988,13 +988,18 @@ AccessDecision Client::check_access(const std::string& action, const std::string
     // actually returned.
     std::string key;
     const bool use_memo = p_->memo && p_->memo->enabled();
+    // The mark and the tenant of the key are read in one step: a switch after it keeps the
+    // decision out of the memo.
+    Impl::Mark sent_under;
+    std::optional<std::string> acting;
+    {
+        std::lock_guard<std::mutex> lock(p_->state_mtx);
+        sent_under = Impl::Mark{p_->current, p_->switches};
+        acting = p_->acting_tenant_id;
+    }
     if (use_memo) {
-        std::optional<std::string> acting;
-        {
-            std::lock_guard<std::mutex> lock(p_->state_mtx);
-            acting = p_->acting_tenant_id;
-        }
         key = detail::DecisionMemo::key(subject_id, resource_id, action, scope, acting);
+        if (detail::memo_key_hook()) detail::memo_key_hook()();
         if (auto cached = p_->memo->get(key)) return *cached;
     }
 
@@ -1003,7 +1008,6 @@ AccessDecision Client::check_access(const std::string& action, const std::string
     body["resource_id"] = resource_id;
     if (scope) body["scope"] = *scope;
     if (subject_id) body["subject_id"] = *subject_id;
-    const Impl::Mark sent_under = p_->mark();
     HttpResponse resp = p_->execute_retrying("check_access", "/api/v1/authz/check", body.dump());
     auto j = json::parse(resp.body, nullptr, false);
     if (j.is_discarded()) return AccessDecision{};

@@ -61,6 +61,11 @@ inline std::function<void()>& before_refresh_send_hook() {
     static std::function<void()> hook;
     return hook;
 }
+/// Runs in check_access once the key of its decision is settled.
+inline std::function<void()>& memo_key_hook() {
+    static std::function<void()> hook;
+    return hook;
+}
 inline std::function<void()>& session_detached_hook() {
     static std::function<void()> hook;
     return hook;

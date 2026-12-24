@@ -74,6 +74,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed
 
+- A tenant switch made while `check_access` was starting can no longer store the new tenant's
+  decision under the old tenant's memo key.
 - A `401` that arrives after another call has already refreshed replays the request without a second
   refresh (§9 rule 6(d)).
 - `plan` and `apply` no longer update, or bind a role to, a resource of the same name under

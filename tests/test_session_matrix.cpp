@@ -631,6 +631,33 @@ AXIAM_TEST("a 401 that arrives after the refresh replays without a second refres
     }
 }
 
+// ------------------------------------------ the key and the request of one tenant
+
+AXIAM_TEST("a tenant switch during a check does not store its decision for the old tenant") {
+    Server s;
+    Client c = builder_for(s).decision_memo_ttl(std::chrono::seconds(5)).build();
+    sign_in(s, c, a);
+    const std::string first = kUuid;
+    const std::string other = "22222222-2222-4222-8222-222222222222";
+    c.acting_tenant(first);
+    {
+        const Seam seam(detail::memo_key_hook(), [&c, &other] { c.acting_tenant(other); });
+        auto call = in_background([&c] { c.check_access("read", "r"); });
+        s.next(kCheck)->reply(with_body(R"({"allowed":false})"));
+        ended(call, "check");
+    }
+    c.acting_tenant(first);
+    bool allowed = false;
+    auto again = in_background([&] { allowed = c.check_access("read", "r").allowed; });
+    while (again.wait_for(0ms) != std::future_status::ready && s.count(kCheck) < 2) {
+        std::this_thread::yield();
+    }
+    AXIAM_CHECK(s.count(kCheck) == 2);
+    if (s.count(kCheck) == 2) s.next(kCheck)->reply(with_body(R"({"allowed":true})"));
+    AXIAM_CHECK(ended(again, "second check").empty());
+    AXIAM_CHECK(allowed);
+}
+
 // ----------------------------------------------------------------------- rows 6, 7
 
 AXIAM_TEST("matrix row 6: a logout answered after login(B) leaves B signed in") {
