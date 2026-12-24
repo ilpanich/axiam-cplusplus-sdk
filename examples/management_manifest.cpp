@@ -97,6 +97,7 @@ int main() {
         auto client =
             axiam::Client::builder()
                 .base_url(env_or("AXIAM_BASE_URL", "https://localhost:8443"))
+                .org_slug(env_or("AXIAM_ORG_SLUG", "acme"))  // §5.1: a password sign-in needs it
                 .tenant_id(env_or("AXIAM_TENANT_ID", "11111111-1111-1111-1111-111111111111"))
                 .build();
         client.login(env_or("AXIAM_USERNAME", "admin"), env_or("AXIAM_PASSWORD", "admin"));
