@@ -592,6 +592,45 @@ AXIAM_TEST("§9 rule 1: a management call answered 401 refreshes once and is sen
     AXIAM_CHECK(ended(call, "groups").empty());
 }
 
+// ---------------------------------------------------------- rule 6(d): a late 401
+
+AXIAM_TEST("a 401 that arrives after the refresh replays without a second refresh") {
+    for (const std::string kind : {"check", "batch", "management"}) {
+        Server s;
+        Client c = builder_for(s).build();
+        sign_in(s, c, a);
+        const char* path = kind == "check" ? kCheck : kind == "batch" ? kBatch : kGroups;
+        const std::string body = kind == "check"   ? R"({"allowed":true})"
+                                 : kind == "batch" ? R"({"results":[{"allowed":true}]})"
+                                                   : kEmptyPage;
+        const auto call = [&c, &kind] {
+            if (kind == "check") {
+                c.check_access("read", "r");
+            } else if (kind == "batch") {
+                c.batch_check({AccessCheck{"read", "r", std::nullopt, std::nullopt}});
+            } else {
+                c.groups().list();
+            }
+        };
+        auto first = in_background(call);
+        auto first_held = s.next(path);
+        auto second = in_background(call);
+        auto second_held = s.next(path);
+
+        first_held->reply(401);
+        s.next(kRefresh)->reply(rotated.refreshed());
+        s.next(path)->reply(with_body(body));
+        AXIAM_CHECK(ended(first, "first").empty());
+
+        second_held->reply(401);
+        auto replay = s.next(path);
+        AXIAM_CHECK(rotated.sent(*replay));
+        replay->reply(with_body(body));
+        AXIAM_CHECK(ended(second, "second").empty());
+        AXIAM_CHECK(s.count(kRefresh) == 1);
+    }
+}
+
 // ----------------------------------------------------------------------- rows 6, 7
 
 AXIAM_TEST("matrix row 6: a logout answered after login(B) leaves B signed in") {

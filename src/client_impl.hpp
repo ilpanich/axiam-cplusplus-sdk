@@ -84,6 +84,9 @@ struct Session {
     enum class Refresh { kNone, kDone, kRefused, kFailed };
     Refresh last_refresh = Refresh::kNone;  ///< Guarded by wire.
     bool refreshing = false;  ///< A refresh of it may be on the wire. Guarded by state_mtx.
+    /// Successful refreshes. A request reads it before it is sent: a 401 that arrives after
+    /// it has moved is answered by sending again, not by a second refresh (§9 rule 6(d)).
+    std::atomic<std::uint64_t> refreshes{0};
 };
 }  // namespace detail
 
@@ -616,6 +619,7 @@ struct Client::Impl {
             std::optional<long> status;
             std::optional<HttpResponse> resp;
             std::exception_ptr thrown;
+            const std::uint64_t sent_with = m.session->refreshes.load();
             try {
                 HttpRequest attempt_req = build_checked(m, "POST", path, body);
                 // An authorization check changes no server state and this loop is its §16
@@ -673,7 +677,7 @@ struct Client::Impl {
                     have_session = session && !device_session;
                 }
                 if (have_session) {
-                    do_single_flight_refresh(m.session);  // throws AuthError on failure
+                    refresh_unless_done(m.session, sent_with);
                     emit(RequestStartEvent{op, "POST", path, attempt + 1});
                     const auto retry_started = std::chrono::steady_clock::now();
                     HttpResponse retried =
@@ -695,6 +699,7 @@ struct Client::Impl {
     HttpResponse execute(const std::string& method, const std::string& path,
                          const std::string& body, bool allow_refresh) {
         const Mark m = mark();
+        const std::uint64_t sent_with = m.session->refreshes.load();
         HttpResponse resp = send_raw(build_checked(m, method, path, body), m.session.get());
         if (resp.status >= 200 && resp.status < 300) return resp;
 
@@ -707,7 +712,7 @@ struct Client::Impl {
                 have_session = session && !device_session;
             }
             if (have_session) {
-                do_single_flight_refresh(m.session);  // throws AuthError on failure (§9.3)
+                refresh_unless_done(m.session, sent_with);
                 // Retry exactly once, checked again after the wait (current CSRF).
                 HttpResponse retry =
                     send_raw(build_checked(m, method, path, body), m.session.get());
@@ -716,6 +721,12 @@ struct Client::Impl {
             }
         }
         raise_for_status(resp);
+    }
+
+    /// The refresh a 401 asks for, unless one has succeeded since the request it answers was
+    /// sent. Throws AuthError when the refresh fails (§9.3).
+    void refresh_unless_done(const std::shared_ptr<detail::Session>& s, std::uint64_t sent_with) {
+        if (s->refreshes.load() == sent_with) do_single_flight_refresh(s);
     }
 
     // §9: exactly one in-flight refresh; concurrent callers share its outcome.
@@ -779,6 +790,7 @@ struct Client::Impl {
             // §2 / §9.3: a failed refresh is an AuthError; the user must re-auth.
             throw AuthError("token refresh failed (" + std::to_string(resp.status) + ")");
         }
+        ++s.refreshes;
         TokenPair tp;
         auto j = json::parse(resp.body, nullptr, false);
         if (!j.is_discarded() && j.contains("expires_in")) {

@@ -170,6 +170,7 @@ nlohmann::json Transport::send(const std::string& operation,
         std::optional<HttpResponse> resp;
         std::exception_ptr thrown;
         std::optional<long> status;
+        const std::uint64_t sent_with = sent_under.session->refreshes.load();
         try {
             resp = impl_->send_raw(
                 impl_->build_checked(sent_under, http_method, path, payload),
@@ -225,7 +226,7 @@ nlohmann::json Transport::send(const std::string& operation,
                 have_session = impl_->session && !impl_->device_session;
             }
             if (have_session) {
-                impl_->do_single_flight_refresh(sent_under.session);
+                impl_->refresh_unless_done(sent_under.session, sent_with);
                 refreshed = true;
                 continue;
             }
