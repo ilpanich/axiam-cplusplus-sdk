@@ -1038,7 +1038,7 @@ DeviceAuth Client::authenticate_device() {
     DeviceAuth da;
     da.access_token = Sensitive<std::string>(j.value("access_token", ""));
     da.token_type = j.value("token_type", "");
-    da.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
+    da.expires_in = detail::wire_int_or(j, "expires_in", 0);
     {
         std::lock_guard<std::mutex> lock(p_->state_mtx);
         // Rule 6: adopted as this client's credential, exactly as login() adopts
@@ -1450,7 +1450,7 @@ RequestingPartyToken Client::uma_exchange_ticket(const UmaExchangeTicketParams& 
     RequestingPartyToken rpt;
     rpt.access_token = Sensitive<std::string>(j["access_token"].get<std::string>());
     rpt.token_type = j.value("token_type", std::string("Bearer"));
-    rpt.expires_in = j.value("expires_in", 0L);
+    rpt.expires_in = static_cast<long>(detail::wire_int_or(j, "expires_in", 0));
     // §20.2 rule 5: any refresh_token the server sent is ignored — there is no
     // member for it, and synthesising one would let an RPT outlive its ticket.
     return rpt;

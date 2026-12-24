@@ -29,6 +29,8 @@
 #include <thread>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "assert.hpp"
 #include "axiam/authenticator.hpp"
 #include "axiam/client.hpp"
@@ -2007,6 +2009,21 @@ AXIAM_TEST("§10.1 rules 10 and 11 stay off the logout-token and ID-token paths"
                                    any_audience);
     for (const std::string* t : {&logout, &id_token, &logout_p, &id_token_p}) {
         AXIAM_REQUIRE_FALSE(auth.try_authenticate(*t).has_value());
+    }
+}
+
+AXIAM_TEST("1.75: a logout token whose only subject is unusable names no session") {
+    for (const char* bad : {R"({"sub":""})", R"({"sub":42})", R"({"sid":""})"}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        auto client = make_client(f);
+        auto claims = nlohmann::json::parse(logout_claims());
+        claims.erase("sid");
+        claims.erase("sub");
+        claims.update(nlohmann::json::parse(bad));
+        AXIAM_REQUIRE_THROWS_AS(client.verify_logout_token(key.make_jwt("EdDSA", claims.dump())),
+                                axiam::AuthError);
     }
 }
 

@@ -1449,10 +1449,13 @@ def emit_from_json_member(f: dict[str, Any]) -> list[str]:
 
     if f.get("explicit_null"):
         # An explicit null is KEPT, distinct from an absent member.
+        value = (
+            "axiam::detail::require_int(*it)" if f["kind"] == "int" else f"it->get<{f['decl']}>()"
+        )
         return [
             f'    if (auto it = j.find("{w}"); it != j.end()) {{',
             f"        if (it->is_null()) value.{n}.emplace(std::nullopt);",
-            f"        else value.{n}.emplace(it->get<{f['decl']}>());",
+            f"        else value.{n}.emplace({value});",
             "    }",
         ]
 
@@ -1471,6 +1474,9 @@ def emit_from_json_member(f: dict[str, Any]) -> list[str]:
     elif kind == "enum":
         read = f'{snake(f["ref"])}_from_wire(j.at("{w}").get<std::string>())'
         opt_read = f'{snake(f["ref"])}_from_wire(it->get<std::string>())'
+    elif f["kind"] == "int":
+        read = f'axiam::detail::require_int(j.at("{w}"))'
+        opt_read = "axiam::detail::require_int(*it)"
     else:
         read = f'j.at("{w}").get<{f["decl"]}>()'
         opt_read = f'it->get<{f["decl"]}>()'
@@ -1517,6 +1523,7 @@ def emit_models_source() -> str:
     # §27.4 rule 2 uses for a client-side refusal.
     out.append('#include "axiam/errors.hpp"')
     out.append('#include "management_json.hpp"')
+    out.append('#include "numeric_date.hpp"')
     out.append("")
     out.append("namespace axiam::management {")
     out.append("")

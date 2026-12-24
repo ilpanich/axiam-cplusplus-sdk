@@ -26,6 +26,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "numeric_date.hpp"
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
 #include "axiam/jwks.hpp"
@@ -584,8 +585,8 @@ struct Client::Impl {
         }
         TokenPair tp;
         auto j = json::parse(resp.body, nullptr, false);
-        if (!j.is_discarded() && j.contains("expires_in") && j["expires_in"].is_number()) {
-            tp.expires_in = j["expires_in"].get<std::int64_t>();
+        if (!j.is_discarded() && j.contains("expires_in")) {
+            tp.expires_in = detail::wire_int(j["expires_in"]).value_or(tp.expires_in);
         }
         return tp;
     }

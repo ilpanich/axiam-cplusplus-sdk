@@ -71,8 +71,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   and is judged before any time is compared. **Breaking:** a fractional value, previously accepted,
   now refuses the token. A logout token's `nbf` is now honoured. Introspection reports an unusable
   value as absent.
-  An ID token whose `sub` is not a string is refused with `AuthError` instead of a JSON library
-  exception escaping.
+- An ID token needs a non-empty string `sub`; one without is refused with `OidcValidationError`
+  (`invalid_signature`, the catch-all of the closed reason vocabulary).
+- A server number no 64-bit integer holds is never converted (undefined behaviour): a model decode
+  refuses it, and `expires_in` or a page `total` reads as absent.
 - The UMA examples now run: the resource server signs in as a service account and authenticates the
   caller; the client passes a tenant UUID to the ticket grant.
 

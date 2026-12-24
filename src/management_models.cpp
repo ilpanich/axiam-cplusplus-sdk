@@ -8,6 +8,7 @@
 
 #include "axiam/errors.hpp"
 #include "management_json.hpp"
+#include "numeric_date.hpp"
 
 namespace axiam::management {
 
@@ -1953,7 +1954,7 @@ void to_json(nlohmann::json& j, const AcsEndpoint& value) {
 
 void from_json(const nlohmann::json& j, AcsEndpoint& value) {
     value.binding = saml_binding_from_wire(j.at("binding").get<std::string>());
-    value.index = j.at("index").get<std::int64_t>();
+    value.index = axiam::detail::require_int(j.at("index"));
     if (auto it = j.find("is_default"); it != j.end() && !it->is_null()) {
         value.is_default = it->get<bool>();
     }
@@ -2257,8 +2258,8 @@ void to_json(nlohmann::json& j, const CertificatePolicy& value) {
 }
 
 void from_json(const nlohmann::json& j, CertificatePolicy& value) {
-    value.default_cert_validity_days = j.at("default_cert_validity_days").get<std::int64_t>();
-    value.max_cert_validity_days = j.at("max_cert_validity_days").get<std::int64_t>();
+    value.default_cert_validity_days = axiam::detail::require_int(j.at("default_cert_validity_days"));
+    value.max_cert_validity_days = axiam::detail::require_int(j.at("max_cert_validity_days"));
     if (auto it = j.find("server_cert_allowed_names"); it != j.end() && !it->is_null()) {
         value.server_cert_allowed_names = it->get<std::vector<std::string>>();
     }
@@ -2306,13 +2307,13 @@ void from_json(const nlohmann::json& j, CimdPolicy& value) {
         value.enabled = it->get<bool>();
     }
     if (auto it = j.find("max_cache_secs"); it != j.end() && !it->is_null()) {
-        value.max_cache_secs = it->get<std::int64_t>();
+        value.max_cache_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("max_metadata_bytes"); it != j.end() && !it->is_null()) {
-        value.max_metadata_bytes = it->get<std::int64_t>();
+        value.max_metadata_bytes = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("min_cache_secs"); it != j.end() && !it->is_null()) {
-        value.min_cache_secs = it->get<std::int64_t>();
+        value.min_cache_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("restrict_same_domain"); it != j.end() && !it->is_null()) {
         value.restrict_same_domain = it->get<bool>();
@@ -2394,14 +2395,14 @@ void from_json(const nlohmann::json& j, CreateCaCertificateRequest& value) {
         value.intermediate_subject = it->get<std::string>();
     }
     if (auto it = j.find("intermediate_validity_days"); it != j.end() && !it->is_null()) {
-        value.intermediate_validity_days = it->get<std::int64_t>();
+        value.intermediate_validity_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("issue_from_root"); it != j.end() && !it->is_null()) {
         value.issue_from_root = it->get<bool>();
     }
     value.key_algorithm = key_algorithm_from_wire(j.at("key_algorithm").get<std::string>());
     value.subject = j.at("subject").get<std::string>();
-    value.validity_days = j.at("validity_days").get<std::int64_t>();
+    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
 }
 
 void to_json(nlohmann::json& j, const SubjectAltName& value) {
@@ -2459,7 +2460,7 @@ void from_json(const nlohmann::json& j, CreateCertificateRequest& value) {
     if (auto it = j.find("user_id"); it != j.end() && !it->is_null()) {
         value.user_id = it->get<std::string>();
     }
-    value.validity_days = j.at("validity_days").get<std::int64_t>();
+    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
 }
 
 void to_json(nlohmann::json& j, const NativeLoginTrustRequest& value) {
@@ -2483,7 +2484,7 @@ void from_json(const nlohmann::json& j, NativeLoginTrustRequest& value) {
         value.enabled = it->get<bool>();
     }
     if (auto it = j.find("max_token_age_secs"); it != j.end() && !it->is_null()) {
-        value.max_token_age_secs = it->get<std::int64_t>();
+        value.max_token_age_secs = axiam::detail::require_int(*it);
     }
 }
 
@@ -2518,10 +2519,10 @@ void from_json(const nlohmann::json& j, TokenExchangeTrustRequest& value) {
         value.enabled = it->get<bool>();
     }
     if (auto it = j.find("max_lifetime_secs"); it != j.end() && !it->is_null()) {
-        value.max_lifetime_secs = it->get<std::int64_t>();
+        value.max_lifetime_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("max_token_age_secs"); it != j.end() && !it->is_null()) {
-        value.max_token_age_secs = it->get<std::int64_t>();
+        value.max_token_age_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("scope_map"); it != j.end() && !it->is_null()) {
         value.scope_map = it->dump();
@@ -2706,7 +2707,7 @@ void from_json(const nlohmann::json& j, CreateIntermediateCaRequest& value) {
     value.key_algorithm = key_algorithm_from_wire(j.at("key_algorithm").get<std::string>());
     value.parent_ca_id = j.at("parent_ca_id").get<std::string>();
     value.subject = j.at("subject").get<std::string>();
-    value.validity_days = j.at("validity_days").get<std::int64_t>();
+    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
 }
 
 void to_json(nlohmann::json& j, const NetworkReplyProfileInput& value) {
@@ -2737,12 +2738,12 @@ void from_json(const nlohmann::json& j, NetworkReplyProfileInput& value) {
         value.filter_id = it->get<std::string>();
     }
     if (auto it = j.find("idle_timeout_secs"); it != j.end() && !it->is_null()) {
-        value.idle_timeout_secs = it->get<std::int64_t>();
+        value.idle_timeout_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("service_type"); it != j.end() && !it->is_null()) {
         value.service_type = radius_service_type_from_wire(it->get<std::string>());
     }
-    value.session_timeout_secs = j.at("session_timeout_secs").get<std::int64_t>();
+    value.session_timeout_secs = axiam::detail::require_int(j.at("session_timeout_secs"));
     if (auto it = j.find("termination_action"); it != j.end() && !it->is_null()) {
         value.termination_action = radius_termination_action_from_wire(it->get<std::string>());
     }
@@ -2758,7 +2759,7 @@ void to_json(nlohmann::json& j, const CreateNetworkReplyProfileRequest& value) {
 void from_json(const nlohmann::json& j, CreateNetworkReplyProfileRequest& value) {
     value.profile = j.at("profile").get<NetworkReplyProfileInput>();
     value.segment_id = j.at("segment_id").get<std::string>();
-    value.segment_version = j.at("segment_version").get<std::int64_t>();
+    value.segment_version = axiam::detail::require_int(j.at("segment_version"));
 }
 
 void to_json(nlohmann::json& j, const CreateNetworkSegmentRequest& value) {
@@ -2788,10 +2789,10 @@ void from_json(const nlohmann::json& j, CreateNetworkSegmentRequest& value) {
     value.kind = network_segment_kind_from_wire(j.at("kind").get<std::string>());
     value.name = j.at("name").get<std::string>();
     if (auto it = j.find("rank"); it != j.end() && !it->is_null()) {
-        value.rank = it->get<std::int64_t>();
+        value.rank = axiam::detail::require_int(*it);
     }
     value.site_key = j.at("site_key").get<std::string>();
-    value.vlan_id = j.at("vlan_id").get<std::int64_t>();
+    value.vlan_id = axiam::detail::require_int(j.at("vlan_id"));
 }
 
 void to_json(nlohmann::json& j, const CreateNotificationRuleRequest& value) {
@@ -2811,7 +2812,7 @@ void from_json(const nlohmann::json& j, CreateNotificationRuleRequest& value) {
     value.name = j.at("name").get<std::string>();
     value.recipient_emails = j.at("recipient_emails").get<std::vector<std::string>>();
     if (auto it = j.find("window_minutes"); it != j.end() && !it->is_null()) {
-        value.window_minutes = it->get<std::int64_t>();
+        value.window_minutes = axiam::detail::require_int(*it);
     }
 }
 
@@ -3024,10 +3025,10 @@ void from_json(const nlohmann::json& j, CreateReactorRequest& value) {
     value.mode = reactor_mode_from_wire(j.at("mode").get<std::string>());
     value.name = j.at("name").get<std::string>();
     if (auto it = j.find("priority"); it != j.end() && !it->is_null()) {
-        value.priority = it->get<std::int64_t>();
+        value.priority = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("timeout_ms"); it != j.end() && !it->is_null()) {
-        value.timeout_ms = it->get<std::int64_t>();
+        value.timeout_ms = axiam::detail::require_int(*it);
     }
 }
 
@@ -3041,7 +3042,7 @@ void to_json(nlohmann::json& j, const CreateRegistrationTokenRequest& value) {
 
 void from_json(const nlohmann::json& j, CreateRegistrationTokenRequest& value) {
     if (auto it = j.find("expires_in_hours"); it != j.end() && !it->is_null()) {
-        value.expires_in_hours = it->get<std::int64_t>();
+        value.expires_in_hours = axiam::detail::require_int(*it);
     }
     value.name = j.at("name").get<std::string>();
 }
@@ -3136,7 +3137,7 @@ void to_json(nlohmann::json& j, const CreateScimTokenRequest& value) {
 
 void from_json(const nlohmann::json& j, CreateScimTokenRequest& value) {
     if (auto it = j.find("expires_in_days"); it != j.end() && !it->is_null()) {
-        value.expires_in_days = it->get<std::int64_t>();
+        value.expires_in_days = axiam::detail::require_int(*it);
     }
     value.name = j.at("name").get<std::string>();
     value.user_id = j.at("user_id").get<std::string>();
@@ -3269,8 +3270,8 @@ void to_json(nlohmann::json& j, const RetryPolicy& value) {
 
 void from_json(const nlohmann::json& j, RetryPolicy& value) {
     value.backoff_multiplier = j.at("backoff_multiplier").get<double>();
-    value.initial_delay_secs = j.at("initial_delay_secs").get<std::int64_t>();
-    value.max_retries = j.at("max_retries").get<std::int64_t>();
+    value.initial_delay_secs = axiam::detail::require_int(j.at("initial_delay_secs"));
+    value.max_retries = axiam::detail::require_int(j.at("max_retries"));
 }
 
 void to_json(nlohmann::json& j, const CreateWebhookRequest& value) {
@@ -3359,12 +3360,12 @@ void from_json(const nlohmann::json& j, DirectoryConfig& value) {
     }
     value.group_mappings = j.at("group_mappings").get<std::vector<GroupMapping>>();
     value.group_member_attribute = j.at("group_member_attribute").get<std::string>();
-    value.group_nesting_depth = j.at("group_nesting_depth").get<std::int64_t>();
+    value.group_nesting_depth = axiam::detail::require_int(j.at("group_nesting_depth"));
     value.id = j.at("id").get<std::string>();
     value.jit_provisioning = j.at("jit_provisioning").get<bool>();
     value.kind = directory_kind_from_wire(j.at("kind").get<std::string>());
     value.start_tls = j.at("start_tls").get<bool>();
-    value.sync_interval_secs = j.at("sync_interval_secs").get<std::int64_t>();
+    value.sync_interval_secs = axiam::detail::require_int(j.at("sync_interval_secs"));
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.trust_anchors_pem = j.at("trust_anchors_pem").get<std::vector<std::string>>();
     value.updated_at = j.at("updated_at").get<std::string>();
@@ -3383,11 +3384,11 @@ void to_json(nlohmann::json& j, const DirectoryLinkResult& value) {
 }
 
 void from_json(const nlohmann::json& j, DirectoryLinkResult& value) {
-    value.certificates_revoked = j.at("certificates_revoked").get<std::int64_t>();
+    value.certificates_revoked = axiam::detail::require_int(j.at("certificates_revoked"));
     value.directory_external_id = j.at("directory_external_id").get<std::string>();
     value.user_id = j.at("user_id").get<std::string>();
     value.was_already_linked = j.at("was_already_linked").get<bool>();
-    value.webauthn_credentials_deleted = j.at("webauthn_credentials_deleted").get<std::int64_t>();
+    value.webauthn_credentials_deleted = axiam::detail::require_int(j.at("webauthn_credentials_deleted"));
 }
 
 void to_json(nlohmann::json& j, const DirectorySyncStatus& value) {
@@ -3524,7 +3525,7 @@ void to_json(nlohmann::json& j, const EmailVerificationPolicy& value) {
 }
 
 void from_json(const nlohmann::json& j, EmailVerificationPolicy& value) {
-    value.email_verification_grace_period_hours = j.at("email_verification_grace_period_hours").get<std::int64_t>();
+    value.email_verification_grace_period_hours = axiam::detail::require_int(j.at("email_verification_grace_period_hours"));
     value.email_verification_required = j.at("email_verification_required").get<bool>();
 }
 
@@ -3558,7 +3559,7 @@ void to_json(nlohmann::json& j, const NativeLoginTrustResponse& value) {
 void from_json(const nlohmann::json& j, NativeLoginTrustResponse& value) {
     value.client_ids = j.at("client_ids").get<std::vector<std::string>>();
     value.enabled = j.at("enabled").get<bool>();
-    value.max_token_age_secs = j.at("max_token_age_secs").get<std::int64_t>();
+    value.max_token_age_secs = axiam::detail::require_int(j.at("max_token_age_secs"));
 }
 
 void to_json(nlohmann::json& j, const TokenExchangeTrustResponse& value) {
@@ -3577,9 +3578,9 @@ void from_json(const nlohmann::json& j, TokenExchangeTrustResponse& value) {
     value.accepted_audiences = j.at("accepted_audiences").get<std::vector<std::string>>();
     value.enabled = j.at("enabled").get<bool>();
     if (auto it = j.find("max_lifetime_secs"); it != j.end() && !it->is_null()) {
-        value.max_lifetime_secs = it->get<std::int64_t>();
+        value.max_lifetime_secs = axiam::detail::require_int(*it);
     }
-    value.max_token_age_secs = j.at("max_token_age_secs").get<std::int64_t>();
+    value.max_token_age_secs = axiam::detail::require_int(j.at("max_token_age_secs"));
     value.scope_map = j.at("scope_map").dump();
     value.subject_mapping = j.at("subject_mapping").get<std::string>();
 }
@@ -3992,7 +3993,7 @@ void from_json(const nlohmann::json& j, IssueSamlIdpCredential& value) {
     value.issuer_ca_id = j.at("issuer_ca_id").get<std::string>();
     value.slot = saml_idp_slot_from_wire(j.at("slot").get<std::string>());
     if (auto it = j.find("validity_days"); it != j.end() && !it->is_null()) {
-        value.validity_days = it->get<std::int64_t>();
+        value.validity_days = axiam::detail::require_int(*it);
     }
 }
 
@@ -4015,9 +4016,9 @@ void to_json(nlohmann::json& j, const LockoutPolicy& value) {
 
 void from_json(const nlohmann::json& j, LockoutPolicy& value) {
     value.lockout_backoff_multiplier = j.at("lockout_backoff_multiplier").get<double>();
-    value.lockout_duration_secs = j.at("lockout_duration_secs").get<std::int64_t>();
-    value.max_failed_login_attempts = j.at("max_failed_login_attempts").get<std::int64_t>();
-    value.max_lockout_duration_secs = j.at("max_lockout_duration_secs").get<std::int64_t>();
+    value.lockout_duration_secs = axiam::detail::require_int(j.at("lockout_duration_secs"));
+    value.max_failed_login_attempts = axiam::detail::require_int(j.at("max_failed_login_attempts"));
+    value.max_lockout_duration_secs = axiam::detail::require_int(j.at("max_lockout_duration_secs"));
 }
 
 void to_json(nlohmann::json& j, const MdsRefreshOutcome& value) {
@@ -4049,7 +4050,7 @@ void to_json(nlohmann::json& j, const MdsStatusResponse& value) {
 }
 
 void from_json(const nlohmann::json& j, MdsStatusResponse& value) {
-    value.entry_count = j.at("entry_count").get<std::int64_t>();
+    value.entry_count = axiam::detail::require_int(j.at("entry_count"));
     if (auto it = j.find("last_refreshed_at"); it != j.end() && !it->is_null()) {
         value.last_refreshed_at = it->get<std::string>();
     }
@@ -4057,7 +4058,7 @@ void from_json(const nlohmann::json& j, MdsStatusResponse& value) {
         value.next_update = it->get<std::string>();
     }
     if (auto it = j.find("no"); it != j.end() && !it->is_null()) {
-        value.no = it->get<std::int64_t>();
+        value.no = axiam::detail::require_int(*it);
     }
     value.stale = j.at("stale").get<bool>();
 }
@@ -4090,7 +4091,7 @@ void to_json(nlohmann::json& j, const MfaPolicy& value) {
 }
 
 void from_json(const nlohmann::json& j, MfaPolicy& value) {
-    value.mfa_challenge_lifetime_secs = j.at("mfa_challenge_lifetime_secs").get<std::int64_t>();
+    value.mfa_challenge_lifetime_secs = axiam::detail::require_int(j.at("mfa_challenge_lifetime_secs"));
     value.mfa_enforced = j.at("mfa_enforced").get<bool>();
 }
 
@@ -4130,7 +4131,7 @@ void from_json(const nlohmann::json& j, MtlsTrustAnchorResponse& value) {
     value.mtls_trust_anchor = j.at("mtls_trust_anchor").get<bool>();
     value.restart_required = j.at("restart_required").get<bool>();
     if (auto it = j.find("trusted_anchors"); it != j.end() && !it->is_null()) {
-        value.trusted_anchors = it->get<std::int64_t>();
+        value.trusted_anchors = axiam::detail::require_int(*it);
     }
 }
 
@@ -4148,7 +4149,7 @@ void to_json(nlohmann::json& j, const NetworkPolicyResponse& value) {
 }
 
 void from_json(const nlohmann::json& j, NetworkPolicyResponse& value) {
-    value.session_timeout_max_secs = j.at("session_timeout_max_secs").get<std::int64_t>();
+    value.session_timeout_max_secs = axiam::detail::require_int(j.at("session_timeout_max_secs"));
     value.tenant_id = j.at("tenant_id").get<std::string>();
     if (auto it = j.find("updated_at"); it != j.end() && !it->is_null()) {
         value.updated_at = it->get<std::string>();
@@ -4156,7 +4157,7 @@ void from_json(const nlohmann::json& j, NetworkPolicyResponse& value) {
     if (auto it = j.find("updated_by"); it != j.end() && !it->is_null()) {
         value.updated_by = it->get<std::string>();
     }
-    value.version = j.at("version").get<std::int64_t>();
+    value.version = axiam::detail::require_int(j.at("version"));
 }
 
 void to_json(nlohmann::json& j, const NetworkReplyProfile& value) {
@@ -4191,19 +4192,19 @@ void from_json(const nlohmann::json& j, NetworkReplyProfile& value) {
         value.filter_id = it->get<std::string>();
     }
     if (auto it = j.find("idle_timeout_secs"); it != j.end() && !it->is_null()) {
-        value.idle_timeout_secs = it->get<std::int64_t>();
+        value.idle_timeout_secs = axiam::detail::require_int(*it);
     }
     value.segment_id = j.at("segment_id").get<std::string>();
     if (auto it = j.find("service_type"); it != j.end() && !it->is_null()) {
         value.service_type = radius_service_type_from_wire(it->get<std::string>());
     }
     value.session_timeout_clamped = j.at("session_timeout_clamped").get<bool>();
-    value.session_timeout_secs = j.at("session_timeout_secs").get<std::int64_t>();
+    value.session_timeout_secs = axiam::detail::require_int(j.at("session_timeout_secs"));
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.termination_action = radius_termination_action_from_wire(j.at("termination_action").get<std::string>());
     value.updated_at = j.at("updated_at").get<std::string>();
     value.updated_by = j.at("updated_by").get<std::string>();
-    value.version = j.at("version").get<std::int64_t>();
+    value.version = axiam::detail::require_int(j.at("version"));
     if (auto it = j.find("termination_action"); it != j.end() && it->is_string()) {
         value.termination_action_wire = it->get<std::string>();
     }
@@ -4243,14 +4244,14 @@ void from_json(const nlohmann::json& j, NetworkSegmentResponse& value) {
     value.name = j.at("name").get<std::string>();
     value.path = j.at("path").get<std::string>();
     if (auto it = j.find("rank"); it != j.end() && !it->is_null()) {
-        value.rank = it->get<std::int64_t>();
+        value.rank = axiam::detail::require_int(*it);
     }
     value.site_key = j.at("site_key").get<std::string>();
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.updated_at = j.at("updated_at").get<std::string>();
     value.updated_by = j.at("updated_by").get<std::string>();
-    value.version = j.at("version").get<std::int64_t>();
-    value.vlan_id = j.at("vlan_id").get<std::int64_t>();
+    value.version = axiam::detail::require_int(j.at("version"));
+    value.vlan_id = axiam::detail::require_int(j.at("vlan_id"));
 }
 
 void to_json(nlohmann::json& j, const NotificationPolicy& value) {
@@ -4286,7 +4287,7 @@ void from_json(const nlohmann::json& j, NotificationRuleResponse& value) {
     value.recipient_emails = j.at("recipient_emails").get<std::vector<std::string>>();
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.updated_at = j.at("updated_at").get<std::string>();
-    value.window_minutes = j.at("window_minutes").get<std::int64_t>();
+    value.window_minutes = axiam::detail::require_int(j.at("window_minutes"));
 }
 
 void to_json(nlohmann::json& j, const OAuth2ClientCreatedResponse& value) {
@@ -4557,10 +4558,10 @@ void from_json(const nlohmann::json& j, OidcPolicy& value) {
         value.dcr_allowed_scopes = it->get<std::vector<std::string>>();
     }
     if (auto it = j.find("dcr_max_clients"); it != j.end() && !it->is_null()) {
-        value.dcr_max_clients = it->get<std::int64_t>();
+        value.dcr_max_clients = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("dcr_unused_client_ttl_days"); it != j.end() && !it->is_null()) {
-        value.dcr_unused_client_ttl_days = it->get<std::int64_t>();
+        value.dcr_unused_client_ttl_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("default_locale"); it != j.end() && !it->is_null()) {
         value.default_locale = it->get<std::string>();
@@ -4647,8 +4648,8 @@ void to_json(nlohmann::json& j, const PasswordPolicy& value) {
 
 void from_json(const nlohmann::json& j, PasswordPolicy& value) {
     value.hibp_check_enabled = j.at("hibp_check_enabled").get<bool>();
-    value.min_length = j.at("min_length").get<std::int64_t>();
-    value.password_history_count = j.at("password_history_count").get<std::int64_t>();
+    value.min_length = axiam::detail::require_int(j.at("min_length"));
+    value.password_history_count = axiam::detail::require_int(j.at("password_history_count"));
     value.require_digits = j.at("require_digits").get<bool>();
     value.require_lowercase = j.at("require_lowercase").get<bool>();
     value.require_symbols = j.at("require_symbols").get<bool>();
@@ -4744,7 +4745,7 @@ void to_json(nlohmann::json& j, const PrivacyPolicy& value) {
 }
 
 void from_json(const nlohmann::json& j, PrivacyPolicy& value) {
-    value.deletion_grace_period_days = j.at("deletion_grace_period_days").get<std::int64_t>();
+    value.deletion_grace_period_days = axiam::detail::require_int(j.at("deletion_grace_period_days"));
 }
 
 void to_json(nlohmann::json& j, const ReactorEventDescriptor& value) {
@@ -4799,11 +4800,11 @@ void from_json(const nlohmann::json& j, ReactorResponse& value) {
     }
     value.mode = reactor_mode_from_wire(j.at("mode").get<std::string>());
     value.name = j.at("name").get<std::string>();
-    value.priority = j.at("priority").get<std::int64_t>();
-    value.recent_timeout_count = j.at("recent_timeout_count").get<std::int64_t>();
-    value.recent_veto_count = j.at("recent_veto_count").get<std::int64_t>();
+    value.priority = axiam::detail::require_int(j.at("priority"));
+    value.recent_timeout_count = axiam::detail::require_int(j.at("recent_timeout_count"));
+    value.recent_veto_count = axiam::detail::require_int(j.at("recent_veto_count"));
     value.tenant_id = j.at("tenant_id").get<std::string>();
-    value.timeout_ms = j.at("timeout_ms").get<std::int64_t>();
+    value.timeout_ms = axiam::detail::require_int(j.at("timeout_ms"));
     value.updated_at = j.at("updated_at").get<std::string>();
 }
 
@@ -4825,8 +4826,8 @@ void to_json(nlohmann::json& j, const ReplaceNetworkPolicyRequest& value) {
 }
 
 void from_json(const nlohmann::json& j, ReplaceNetworkPolicyRequest& value) {
-    value.session_timeout_max_secs = j.at("session_timeout_max_secs").get<std::int64_t>();
-    value.version = j.at("version").get<std::int64_t>();
+    value.session_timeout_max_secs = axiam::detail::require_int(j.at("session_timeout_max_secs"));
+    value.version = axiam::detail::require_int(j.at("version"));
 }
 
 void to_json(nlohmann::json& j, const ReplaceNetworkReplyProfileRequest& value) {
@@ -4838,8 +4839,8 @@ void to_json(nlohmann::json& j, const ReplaceNetworkReplyProfileRequest& value) 
 
 void from_json(const nlohmann::json& j, ReplaceNetworkReplyProfileRequest& value) {
     value.profile = j.at("profile").get<NetworkReplyProfileInput>();
-    value.segment_version = j.at("segment_version").get<std::int64_t>();
-    value.version = j.at("version").get<std::int64_t>();
+    value.segment_version = axiam::detail::require_int(j.at("segment_version"));
+    value.version = axiam::detail::require_int(j.at("version"));
 }
 
 void to_json(nlohmann::json& j, const ReplaceNetworkSegmentRequest& value) {
@@ -4857,10 +4858,10 @@ void from_json(const nlohmann::json& j, ReplaceNetworkSegmentRequest& value) {
     value.enabled = j.at("enabled").get<bool>();
     value.filter_ids = j.at("filter_ids").get<std::vector<std::string>>();
     if (auto it = j.find("rank"); it != j.end() && !it->is_null()) {
-        value.rank = it->get<std::int64_t>();
+        value.rank = axiam::detail::require_int(*it);
     }
-    value.version = j.at("version").get<std::int64_t>();
-    value.vlan_id = j.at("vlan_id").get<std::int64_t>();
+    value.version = axiam::detail::require_int(j.at("version"));
+    value.vlan_id = axiam::detail::require_int(j.at("vlan_id"));
 }
 
 void to_json(nlohmann::json& j, const ResolvedPermissionGrant& value) {
@@ -5063,7 +5064,7 @@ void from_json(const nlohmann::json& j, UserResponse& value) {
     value.created_at = j.at("created_at").get<std::string>();
     value.email = j.at("email").get<std::string>();
     value.email_verified = j.at("email_verified").get<bool>();
-    value.failed_login_attempts = j.at("failed_login_attempts").get<std::int64_t>();
+    value.failed_login_attempts = axiam::detail::require_int(j.at("failed_login_attempts"));
     value.id = j.at("id").get<std::string>();
     value.is_locked = j.at("is_locked").get<bool>();
     if (auto it = j.find("locked_until"); it != j.end() && !it->is_null()) {
@@ -5422,8 +5423,8 @@ void to_json(nlohmann::json& j, const ScimTargetDeliveryState& value) {
 }
 
 void from_json(const nlohmann::json& j, ScimTargetDeliveryState& value) {
-    value.consecutive_failures = j.at("consecutive_failures").get<std::int64_t>();
-    value.dead_lettered_total = j.at("dead_lettered_total").get<std::int64_t>();
+    value.consecutive_failures = axiam::detail::require_int(j.at("consecutive_failures"));
+    value.dead_lettered_total = axiam::detail::require_int(j.at("dead_lettered_total"));
     if (auto it = j.find("last_failure_at"); it != j.end() && !it->is_null()) {
         value.last_failure_at = it->get<std::string>();
     }
@@ -5612,8 +5613,8 @@ void to_json(nlohmann::json& j, const TokenPolicy& value) {
 }
 
 void from_json(const nlohmann::json& j, TokenPolicy& value) {
-    value.access_token_lifetime_secs = j.at("access_token_lifetime_secs").get<std::int64_t>();
-    value.refresh_token_lifetime_secs = j.at("refresh_token_lifetime_secs").get<std::int64_t>();
+    value.access_token_lifetime_secs = axiam::detail::require_int(j.at("access_token_lifetime_secs"));
+    value.refresh_token_lifetime_secs = axiam::detail::require_int(j.at("refresh_token_lifetime_secs"));
 }
 
 void to_json(nlohmann::json& j, const WebauthnPolicy& value) {
@@ -5732,8 +5733,8 @@ void from_json(const nlohmann::json& j, SessionResponse& value) {
     if (auto it = j.find("refresh_replay_at"); it != j.end() && !it->is_null()) {
         value.refresh_replay_at = it->get<std::string>();
     }
-    value.refresh_replay_grace_accepted = j.at("refresh_replay_grace_accepted").get<std::int64_t>();
-    value.refresh_replay_refused = j.at("refresh_replay_refused").get<std::int64_t>();
+    value.refresh_replay_grace_accepted = axiam::detail::require_int(j.at("refresh_replay_grace_accepted"));
+    value.refresh_replay_refused = axiam::detail::require_int(j.at("refresh_replay_refused"));
     value.refresh_replay_verdict = j.at("refresh_replay_verdict").get<std::string>();
     if (auto it = j.find("user_agent"); it != j.end() && !it->is_null()) {
         value.user_agent = it->get<std::string>();
@@ -5801,7 +5802,7 @@ void from_json(const nlohmann::json& j, SetDirectoryConfig& value) {
         value.group_member_attribute = it->get<std::string>();
     }
     if (auto it = j.find("group_nesting_depth"); it != j.end() && !it->is_null()) {
-        value.group_nesting_depth = it->get<std::int64_t>();
+        value.group_nesting_depth = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("jit_provisioning"); it != j.end() && !it->is_null()) {
         value.jit_provisioning = it->get<bool>();
@@ -5809,7 +5810,7 @@ void from_json(const nlohmann::json& j, SetDirectoryConfig& value) {
     value.kind = directory_kind_from_wire(j.at("kind").get<std::string>());
     value.start_tls = j.at("start_tls").get<bool>();
     if (auto it = j.find("sync_interval_secs"); it != j.end() && !it->is_null()) {
-        value.sync_interval_secs = it->get<std::int64_t>();
+        value.sync_interval_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("trust_anchors_pem"); it != j.end() && !it->is_null()) {
         value.trust_anchors_pem = it->get<std::vector<std::string>>();
@@ -5930,7 +5931,7 @@ void to_json(nlohmann::json& j, const SetOrgSettings& value) {
 }
 
 void from_json(const nlohmann::json& j, SetOrgSettings& value) {
-    value.access_token_lifetime_secs = j.at("access_token_lifetime_secs").get<std::int64_t>();
+    value.access_token_lifetime_secs = axiam::detail::require_int(j.at("access_token_lifetime_secs"));
     value.admin_notifications_enabled = j.at("admin_notifications_enabled").get<bool>();
     if (auto it = j.find("cimd"); it != j.end() && !it->is_null()) {
         value.cimd = it->get<CimdPolicy>();
@@ -5942,35 +5943,35 @@ void from_json(const nlohmann::json& j, SetOrgSettings& value) {
         value.dcr_allowed_scopes = it->get<std::vector<std::string>>();
     }
     if (auto it = j.find("dcr_max_clients"); it != j.end() && !it->is_null()) {
-        value.dcr_max_clients = it->get<std::int64_t>();
+        value.dcr_max_clients = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("dcr_unused_client_ttl_days"); it != j.end() && !it->is_null()) {
-        value.dcr_unused_client_ttl_days = it->get<std::int64_t>();
+        value.dcr_unused_client_ttl_days = axiam::detail::require_int(*it);
     }
-    value.default_cert_validity_days = j.at("default_cert_validity_days").get<std::int64_t>();
+    value.default_cert_validity_days = axiam::detail::require_int(j.at("default_cert_validity_days"));
     if (auto it = j.find("default_locale"); it != j.end() && !it->is_null()) {
         value.default_locale = it->get<std::string>();
     }
     if (auto it = j.find("deletion_grace_period_days"); it != j.end() && !it->is_null()) {
-        value.deletion_grace_period_days = it->get<std::int64_t>();
+        value.deletion_grace_period_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("dynamic_registration"); it != j.end() && !it->is_null()) {
         value.dynamic_registration = it->get<std::string>();
     }
-    value.email_verification_grace_period_hours = j.at("email_verification_grace_period_hours").get<std::int64_t>();
+    value.email_verification_grace_period_hours = axiam::detail::require_int(j.at("email_verification_grace_period_hours"));
     value.email_verification_required = j.at("email_verification_required").get<bool>();
     if (auto it = j.find("external_client_allowed_resources"); it != j.end() && !it->is_null()) {
         value.external_client_allowed_resources = it->get<std::vector<std::string>>();
     }
     value.hibp_check_enabled = j.at("hibp_check_enabled").get<bool>();
     value.lockout_backoff_multiplier = j.at("lockout_backoff_multiplier").get<double>();
-    value.lockout_duration_secs = j.at("lockout_duration_secs").get<std::int64_t>();
-    value.max_cert_validity_days = j.at("max_cert_validity_days").get<std::int64_t>();
-    value.max_failed_login_attempts = j.at("max_failed_login_attempts").get<std::int64_t>();
-    value.max_lockout_duration_secs = j.at("max_lockout_duration_secs").get<std::int64_t>();
-    value.mfa_challenge_lifetime_secs = j.at("mfa_challenge_lifetime_secs").get<std::int64_t>();
+    value.lockout_duration_secs = axiam::detail::require_int(j.at("lockout_duration_secs"));
+    value.max_cert_validity_days = axiam::detail::require_int(j.at("max_cert_validity_days"));
+    value.max_failed_login_attempts = axiam::detail::require_int(j.at("max_failed_login_attempts"));
+    value.max_lockout_duration_secs = axiam::detail::require_int(j.at("max_lockout_duration_secs"));
+    value.mfa_challenge_lifetime_secs = axiam::detail::require_int(j.at("mfa_challenge_lifetime_secs"));
     value.mfa_enforced = j.at("mfa_enforced").get<bool>();
-    value.min_length = j.at("min_length").get<std::int64_t>();
+    value.min_length = axiam::detail::require_int(j.at("min_length"));
     if (auto it = j.find("opaque_ksf"); it != j.end() && !it->is_null()) {
         value.opaque_ksf = it->get<std::string>();
     }
@@ -5980,11 +5981,11 @@ void from_json(const nlohmann::json& j, SetOrgSettings& value) {
     if (auto it = j.find("opaque_suite"); it != j.end() && !it->is_null()) {
         value.opaque_suite = it->get<std::string>();
     }
-    value.password_history_count = j.at("password_history_count").get<std::int64_t>();
+    value.password_history_count = axiam::detail::require_int(j.at("password_history_count"));
     if (auto it = j.find("refresh_reuse_response"); it != j.end() && !it->is_null()) {
         value.refresh_reuse_response = refresh_reuse_response_from_wire(it->get<std::string>());
     }
-    value.refresh_token_lifetime_secs = j.at("refresh_token_lifetime_secs").get<std::int64_t>();
+    value.refresh_token_lifetime_secs = axiam::detail::require_int(j.at("refresh_token_lifetime_secs"));
     value.require_digits = j.at("require_digits").get<bool>();
     value.require_lowercase = j.at("require_lowercase").get<bool>();
     value.require_symbols = j.at("require_symbols").get<bool>();
@@ -6046,7 +6047,7 @@ void from_json(const nlohmann::json& j, SignCertificateCsrRequest& value) {
     if (auto it = j.find("user_id"); it != j.end() && !it->is_null()) {
         value.user_id = it->get<std::string>();
     }
-    value.validity_days = j.at("validity_days").get<std::int64_t>();
+    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
 }
 
 void to_json(nlohmann::json& j, const SignIntermediateCsrRequest& value) {
@@ -6059,7 +6060,7 @@ void to_json(nlohmann::json& j, const SignIntermediateCsrRequest& value) {
 void from_json(const nlohmann::json& j, SignIntermediateCsrRequest& value) {
     value.csr_pem = j.at("csr_pem").get<std::string>();
     value.parent_ca_id = j.at("parent_ca_id").get<std::string>();
-    value.validity_days = j.at("validity_days").get<std::int64_t>();
+    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
 }
 
 void to_json(nlohmann::json& j, const SignedAuditBatch& value) {
@@ -6091,7 +6092,7 @@ void to_json(nlohmann::json& j, const SmtpConfig& value) {
 
 void from_json(const nlohmann::json& j, SmtpConfig& value) {
     value.host = j.at("host").get<std::string>();
-    value.port = j.at("port").get<std::int64_t>();
+    value.port = axiam::detail::require_int(j.at("port"));
     value.starttls = j.at("starttls").get<bool>();
     value.username = j.at("username").get<std::string>();
 }
@@ -6381,7 +6382,7 @@ void to_json(nlohmann::json& j, const TenantSettingsOverride& value) {
 
 void from_json(const nlohmann::json& j, TenantSettingsOverride& value) {
     if (auto it = j.find("access_token_lifetime_secs"); it != j.end() && !it->is_null()) {
-        value.access_token_lifetime_secs = it->get<std::int64_t>();
+        value.access_token_lifetime_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("admin_notifications_enabled"); it != j.end() && !it->is_null()) {
         value.admin_notifications_enabled = it->get<bool>();
@@ -6396,25 +6397,25 @@ void from_json(const nlohmann::json& j, TenantSettingsOverride& value) {
         value.dcr_allowed_scopes = it->get<std::vector<std::string>>();
     }
     if (auto it = j.find("dcr_max_clients"); it != j.end() && !it->is_null()) {
-        value.dcr_max_clients = it->get<std::int64_t>();
+        value.dcr_max_clients = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("dcr_unused_client_ttl_days"); it != j.end() && !it->is_null()) {
-        value.dcr_unused_client_ttl_days = it->get<std::int64_t>();
+        value.dcr_unused_client_ttl_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("default_cert_validity_days"); it != j.end() && !it->is_null()) {
-        value.default_cert_validity_days = it->get<std::int64_t>();
+        value.default_cert_validity_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("default_locale"); it != j.end() && !it->is_null()) {
         value.default_locale = it->get<std::string>();
     }
     if (auto it = j.find("deletion_grace_period_days"); it != j.end() && !it->is_null()) {
-        value.deletion_grace_period_days = it->get<std::int64_t>();
+        value.deletion_grace_period_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("dynamic_registration"); it != j.end() && !it->is_null()) {
         value.dynamic_registration = it->get<std::string>();
     }
     if (auto it = j.find("email_verification_grace_period_hours"); it != j.end() && !it->is_null()) {
-        value.email_verification_grace_period_hours = it->get<std::int64_t>();
+        value.email_verification_grace_period_hours = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("email_verification_required"); it != j.end() && !it->is_null()) {
         value.email_verification_required = it->get<bool>();
@@ -6429,25 +6430,25 @@ void from_json(const nlohmann::json& j, TenantSettingsOverride& value) {
         value.lockout_backoff_multiplier = it->get<double>();
     }
     if (auto it = j.find("lockout_duration_secs"); it != j.end() && !it->is_null()) {
-        value.lockout_duration_secs = it->get<std::int64_t>();
+        value.lockout_duration_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("max_cert_validity_days"); it != j.end() && !it->is_null()) {
-        value.max_cert_validity_days = it->get<std::int64_t>();
+        value.max_cert_validity_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("max_failed_login_attempts"); it != j.end() && !it->is_null()) {
-        value.max_failed_login_attempts = it->get<std::int64_t>();
+        value.max_failed_login_attempts = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("max_lockout_duration_secs"); it != j.end() && !it->is_null()) {
-        value.max_lockout_duration_secs = it->get<std::int64_t>();
+        value.max_lockout_duration_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("mfa_challenge_lifetime_secs"); it != j.end() && !it->is_null()) {
-        value.mfa_challenge_lifetime_secs = it->get<std::int64_t>();
+        value.mfa_challenge_lifetime_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("mfa_enforced"); it != j.end() && !it->is_null()) {
         value.mfa_enforced = it->get<bool>();
     }
     if (auto it = j.find("min_length"); it != j.end() && !it->is_null()) {
-        value.min_length = it->get<std::int64_t>();
+        value.min_length = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("opaque_ksf"); it != j.end() && !it->is_null()) {
         value.opaque_ksf = it->get<std::string>();
@@ -6459,13 +6460,13 @@ void from_json(const nlohmann::json& j, TenantSettingsOverride& value) {
         value.opaque_suite = it->get<std::string>();
     }
     if (auto it = j.find("password_history_count"); it != j.end() && !it->is_null()) {
-        value.password_history_count = it->get<std::int64_t>();
+        value.password_history_count = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("refresh_reuse_response"); it != j.end() && !it->is_null()) {
         value.refresh_reuse_response = refresh_reuse_response_from_wire(it->get<std::string>());
     }
     if (auto it = j.find("refresh_token_lifetime_secs"); it != j.end() && !it->is_null()) {
-        value.refresh_token_lifetime_secs = it->get<std::int64_t>();
+        value.refresh_token_lifetime_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("require_digits"); it != j.end() && !it->is_null()) {
         value.require_digits = it->get<bool>();
@@ -6609,7 +6610,7 @@ void from_json(const nlohmann::json& j, UpdateDirectoryConfig& value) {
         value.group_member_attribute = it->get<std::string>();
     }
     if (auto it = j.find("group_nesting_depth"); it != j.end() && !it->is_null()) {
-        value.group_nesting_depth = it->get<std::int64_t>();
+        value.group_nesting_depth = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("jit_provisioning"); it != j.end() && !it->is_null()) {
         value.jit_provisioning = it->get<bool>();
@@ -6621,7 +6622,7 @@ void from_json(const nlohmann::json& j, UpdateDirectoryConfig& value) {
         value.start_tls = it->get<bool>();
     }
     if (auto it = j.find("sync_interval_secs"); it != j.end() && !it->is_null()) {
-        value.sync_interval_secs = it->get<std::int64_t>();
+        value.sync_interval_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("trust_anchors_pem"); it != j.end() && !it->is_null()) {
         value.trust_anchors_pem = it->get<std::vector<std::string>>();
@@ -6868,7 +6869,7 @@ void from_json(const nlohmann::json& j, UpdateNotificationRuleRequest& value) {
         value.recipient_emails = it->get<std::vector<std::string>>();
     }
     if (auto it = j.find("window_minutes"); it != j.end() && !it->is_null()) {
-        value.window_minutes = it->get<std::int64_t>();
+        value.window_minutes = axiam::detail::require_int(*it);
     }
 }
 
@@ -7128,10 +7129,10 @@ void from_json(const nlohmann::json& j, UpdateReactorRequest& value) {
         value.name = it->get<std::string>();
     }
     if (auto it = j.find("priority"); it != j.end() && !it->is_null()) {
-        value.priority = it->get<std::int64_t>();
+        value.priority = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("timeout_ms"); it != j.end() && !it->is_null()) {
-        value.timeout_ms = it->get<std::int64_t>();
+        value.timeout_ms = axiam::detail::require_int(*it);
     }
 }
 

@@ -80,6 +80,15 @@ AXIAM_TEST("§6.1 rule 7 (I4): a client built with a certificate can authenticat
     AXIAM_CHECK(axiam::detail::reveal(da.access_token) == "device-token-xyz");
 }
 
+AXIAM_TEST("1.75: an expires_in no int64 holds reads as absent") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest&, FakeState&) {
+        return json_response(200, R"({"access_token":"t","token_type":"Bearer","expires_in":1e300})");
+    };
+    auto client = device_client(st);
+    AXIAM_CHECK(client.authenticate_device().expires_in == 0);
+}
+
 // ---------------------------------------------------------------------------
 // Rule 6: adopted as this client's credential — subsequent calls carry it
 // ---------------------------------------------------------------------------

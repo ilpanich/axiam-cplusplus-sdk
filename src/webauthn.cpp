@@ -11,6 +11,7 @@
 // never signed. The only thing this file checks about that string is that it IS
 // a JSON object — the SDK will not POST a body it already knows the server
 // cannot verify.
+#include "numeric_date.hpp"
 #include "axiam/webauthn.hpp"
 
 #include <algorithm>
@@ -258,7 +259,7 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
     out.access_token = Sensitive<std::string>(j.value("access_token", std::string{}));
     out.refresh_token = Sensitive<std::string>(j.value("refresh_token", std::string{}));
     out.session_id = j.value("session_id", std::string{});
-    out.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
+    out.expires_in = detail::wire_int_or(j, "expires_in", 0);
 
     // §24.3: the cookie triple arrived on this response and the transport stored
     // it; this is the in-memory half.

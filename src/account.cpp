@@ -4,6 +4,7 @@
 // log in is the entire audience for a password reset, and a user whose email is
 // unverified may have no session at all — an SDK that required one would make
 // both unreachable.
+#include "numeric_date.hpp"
 #include "axiam/account.hpp"
 
 #include <cstdio>
@@ -79,7 +80,7 @@ void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& res
                              std::optional<std::string> org_id) {
     if (!j.is_discarded() && j.is_object()) {
         result.session_id = j.value("session_id", std::string{});
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
+        result.expires_in = detail::wire_int_or(j, "expires_in", 0);
         // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
         // principal it establishes carries the same flag and the same scope, and
         // §5.2.2's "absent means EQUAL" fallback lives in parse_user() alone.

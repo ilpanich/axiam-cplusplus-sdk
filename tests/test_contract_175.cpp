@@ -9,6 +9,7 @@
 #include "assert.hpp"
 #include "axiam/authenticator.hpp"
 #include "fake_transport.hpp"
+#include "management_json.hpp"
 #include "test_key.hpp"
 
 using namespace axiam;
@@ -293,4 +294,14 @@ AXIAM_TEST("1.75 B: an unknown key type leaves the set usable and ML-DSA-65 cost
         key.make_jwt_with_header("{\"alg\":\"ML-DSA-65\",\"kid\":\"pq\"}", "{}"));
     AXIAM_CHECK_FALSE(pq.ok);
     AXIAM_CHECK(st->count_path("/oauth2/jwks") == fetches);
+}
+
+// Converting a double no int64 holds is undefined behaviour, so such a server number is
+// refused where it is required and read as absent where it is not.
+AXIAM_TEST("1.75: a server number no int64 holds is never converted") {
+    for (const char* bad : {"1e300", "-1e300", "18446744073709551615"}) {
+        const auto body = nlohmann::json::parse(
+            std::string("{\"binding\":\"HttpPost\",\"url\":\"u\",\"index\":") + bad + "}");
+        AXIAM_REQUIRE_THROWS_AS(body.get<management::AcsEndpoint>(), nlohmann::json::exception);
+    }
 }

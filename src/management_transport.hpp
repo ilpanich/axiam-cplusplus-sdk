@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "numeric_date.hpp"
 #include "axiam/client.hpp"
 #include "axiam/management.hpp"
 #include "client_impl.hpp"
@@ -98,13 +99,8 @@ public:
         if (items.is_array()) {
             for (const auto& item : items) page.items.push_back(decode<T>(item, operation));
         }
-        if (j.contains("total") && j.at("total").is_number()) {
-            page.total = j.at("total").get<std::int64_t>();
-        } else if (j.contains("total_count") && j.at("total_count").is_number()) {
-            page.total = j.at("total_count").get<std::int64_t>();
-        } else {
-            page.total = static_cast<std::int64_t>(page.items.size());
-        }
+        const auto size = static_cast<std::int64_t>(page.items.size());
+        page.total = detail::wire_int_or(j, j.contains("total") ? "total" : "total_count", size);
         return page;
     }
 

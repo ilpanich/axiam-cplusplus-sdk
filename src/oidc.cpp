@@ -354,10 +354,8 @@ std::vector<std::string> string_array(const json& j, const char* key) {
 
 /// A number no int64 holds reads as absent: converting it would be undefined.
 std::optional<std::int64_t> opt_int(const json& j, const char* key) {
-    if (!j.contains(key) || !j[key].is_number()) return std::nullopt;
-    const double value = j[key].get<double>();
-    if (!(value >= -9223372036854775808.0 && value < 9223372036854775807.0)) return std::nullopt;
-    return j[key].get<std::int64_t>();
+    if (!j.contains(key)) return std::nullopt;
+    return detail::wire_int(j[key]);
 }
 
 /// A signed token's NumericDate (`exp`, `iat`, `nbf`), range checked.
@@ -893,12 +891,16 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
         }
     }
 
-    if (j.contains("sub") && !j["sub"].is_string()) {
-        throw AuthError("id_token sub is not a string");
+    // OIDC Core requires `sub`. The reason vocabulary is closed (§12.3 rule 3), so this
+    // reports its catch-all.
+    const auto subject = opt_string(j, "sub");
+    if (!subject) {
+        throw OidcValidationError("id_token has no non-empty string sub",
+                                  OidcValidationReason::kInvalidSignature);
     }
 
     IdTokenClaims claims;
-    claims.subject = j.value("sub", "");
+    claims.subject = *subject;
     claims.issuer = *iss;
     claims.audience = aud;
     claims.expires_at = *exp;

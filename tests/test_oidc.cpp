@@ -1013,6 +1013,26 @@ AXIAM_TEST("1.75: an ID token's times are range checked, and its sub is a string
     }
 }
 
+AXIAM_TEST("1.75: an ID token needs a non-empty string sub") {
+    std::string absent = good_claims();
+    absent.erase(absent.find(",\"sub\":\"user-1\""), std::string(",\"sub\":\"user-1\"").size());
+    for (const std::string& claims : {absent, good_claims(",\"sub\":\"\""), good_claims(",\"sub\":null"),
+                                      good_claims(",\"sub\":42")}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", claims))}};
+        auto client = make_client(f);
+        std::string reason;
+        try {
+            client.oidc_exchange(exchange_params());
+        } catch (const axiam::OidcValidationError& e) {
+            reason = e.reason();
+        }
+        AXIAM_CHECK(reason == axiam::OidcValidationReason::kInvalidSignature);
+    }
+}
+
 AXIAM_TEST("1.75: introspection drops a time no clock can hold") {
     Fixture f;
     f.replies->introspect_body = R"({"active":true,"exp":1e300,"iat":-1e300})";
