@@ -62,9 +62,9 @@ struct PageRequest {
 
     /// The page after this one -- same size and same term, advanced by exactly `limit`.
     ///
-    /// By the requested limit, not by how many items came back: §27.4 rule 4 stops auto-paging
-    /// on an EMPTY page, not a short one, and advancing by a short count would re-request rows
-    /// the caller has already seen.
+    /// This sees only the request, so it is right only for limits up to 200: AXIAM returns at
+    /// most 200 rows a page, and a larger limit would skip the rest. Walk with
+    /// `Page::next_request()`, which advances by the rows received.
     PageRequest next() const;
 
     /// A COPY of this request filtered by `term`, leaving this one as it was.
@@ -101,12 +101,19 @@ struct Page {
     auto begin() const noexcept { return items.begin(); }
     auto end() const noexcept { return items.end(); }
 
-    /// The request that would fetch the page after this one.
+    /// The request that would fetch the page after this one: this page's offset plus the
+    /// number of rows received, since the server may return fewer than `limit` (AXIAM caps a
+    /// page at 200). Stop walking on an empty page, or once `request.offset + size()` has
+    /// reached `total` -- some lists ignore the offset and never answer an empty page.
     ///
     /// Carries this page's `search` term forward with it (§27.4 rule 4) -- that is
     /// `PageRequest::next()`'s job, so a walk written against `next_request()` filters every
     /// request of the walk rather than only its first.
-    PageRequest next_request() const { return request.next(); }
+    PageRequest next_request() const {
+        PageRequest next = request;
+        next.offset = request.offset + static_cast<std::int64_t>(items.size());
+        return next;
+    }
 };
 
 /// `404 Not Found` on the management surface -- §27.4 rule 7.

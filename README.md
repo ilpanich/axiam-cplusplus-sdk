@@ -2171,7 +2171,8 @@ for (auto req = page; ; ) {              // the whole walk stays filtered
     const auto batch = client.users().list(req);
     if (batch.empty()) break;
     // ...
-    req = batch.next_request();          // next() carries the term
+    req = batch.next_request();          // offset + rows received; carries the term
+    if (req.offset >= batch.total) break;  // some lists ignore the offset
 }
 ```
 

@@ -4,6 +4,8 @@
 // These assert the RULES -- the behaviours §27.4 specifies that hold across the whole
 // surface and that no per-operation test would catch.
 
+#include <algorithm>
+#include <set>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -732,6 +734,75 @@ AXIAM_TEST("an unknown enum value decodes without becoming a known one") {
     AXIAM_CHECK(user_status_from_wire("Ascended") == UserStatus::Unknown);
     AXIAM_CHECK(UserStatus::Unknown != UserStatus::Active);
     AXIAM_CHECK(to_wire(UserStatus::Unknown).empty());
+}
+
+}  // namespace
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// §27.4 rule 4: the server may return fewer rows than asked for
+// ---------------------------------------------------------------------------
+
+/// A server holding `total` resources that returns at most 200 of them per request.
+std::shared_ptr<axtest::FakeState> capped(int total) {
+    auto st = std::make_shared<axtest::FakeState>();
+    st->router = [total](const HttpRequest& req, axtest::FakeState&) -> HttpResponse {
+        if (req.method != "GET") {
+            HttpResponse signed_in;
+            signed_in.status = 200;
+            signed_in.body = "{}";
+            return signed_in;
+        }
+        const auto number = [&req](const std::string& name) {
+            const auto at = req.url.find(name + "=");
+            return at == std::string::npos ? 0 : std::stoi(req.url.substr(at + name.size() + 1));
+        };
+        const int offset = number("offset");
+        const int limit = std::min(number("limit"), 200);
+        auto items = nlohmann::json::array();
+        for (int i = offset; i < total && i < offset + limit; ++i) {
+            items.push_back(nlohmann::json{{"id", kUuid},
+                                           {"name", "r" + std::to_string(i)},
+                                           {"resource_type", "folder"},
+                                           {"metadata", nlohmann::json::object()},
+                                           {"tenant_id", kUuid},
+                                           {"created_at", "2026-08-26T00:00:00Z"},
+                                           {"updated_at", "2026-08-26T00:00:00Z"}});
+        }
+        HttpResponse r;
+        r.status = 200;
+        r.body = nlohmann::json{{"items", items}, {"total", total}}.dump();
+        return r;
+    };
+    return st;
+}
+
+AXIAM_TEST("§27.4 rule 4: a walk with a limit over the server's cap reads every row once") {
+    for (const bool searched : {false, true}) {
+        auto st = capped(450);
+        auto client = Client::builder()
+                          .base_url("https://iam.example.com")
+                          .tenant_id(kUuid)
+                          .org_id(kUuid)
+                          .transport(axtest::make_fake(st))
+                          .build();
+        client.login("a", "b");
+        PageRequest request{0, 500};
+        if (searched) request.search = "r";
+        std::multiset<std::string> names;
+        for (int calls = 0; calls < 10; ++calls) {
+            const auto page = client.management().resources().list(request);
+            if (page.empty()) break;
+            for (const auto& row : page) names.insert(row.name);
+            request = page.next_request();
+        }
+        AXIAM_CHECK(names.size() == 450);
+        AXIAM_CHECK(std::set<std::string>(names.begin(), names.end()).size() == 450);
+        if (searched) {
+            AXIAM_CHECK(st->requests.back().url.find("search=r") != std::string::npos);
+        }
+    }
 }
 
 }  // namespace

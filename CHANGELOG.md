@@ -56,7 +56,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `accept_permission_tokens = true` beside `expected_audience = "axiam:user"`; its identities then
   carry `AxiamUser::permissions`, which `require_access` enforces, and `require_role` /
   `require_scope` refuse.
-
 ### Added
 
 - Manifests can bind one role to a subject on several scopes (contract 1.75 draft, §27.6.1; RS-1):
@@ -70,6 +69,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed
 
+- `Page::next_request()` continues at the page's offset plus the rows received. It stepped by the
+  requested limit, so a walk with a limit over 200 (the server's cap) skipped rows.
+  `PageRequest::next()` is unchanged and is right only for limits up to 200.
 - The group list no longer drops OpenSSL's other default classical groups (X448, P-521, ffdhe).
 - `post_quantum_kex_available()` is decided at run time alone: a binary built against OpenSSL
   headers older than 3.5 no longer answers `false` when it runs on 3.5.
