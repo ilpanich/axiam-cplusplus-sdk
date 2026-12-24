@@ -16,11 +16,13 @@
 //  3. Freshness is two-sided. A future timestamp is not "extra fresh"; it is the
 //     shape of a captured message held for later.
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <json.hpp>
@@ -577,6 +579,47 @@ AXIAM_TEST("reactor: the runtime verifies, dispatches and publishes a signed rep
     AXIAM_REQUIRE(reply["decision"] == "allow");
     AXIAM_REQUIRE(reply["key_version"] == 2);
     AXIAM_REQUIRE(reply["hmac_signature"].is_string());
+}
+
+AXIAM_TEST("reactor: a new second while the handler runs does not spend its budget") {
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    message["timeout_ms"] = 500;
+    axiam::ReactorDelivery d;
+    d.body = sign_event(message);
+    d.reply_to = "axiam.reactor.replies";
+    ScriptedTransport transport({d});
+
+    // The delivery is received at the end of one wall-clock second and answered in the next.
+    bool handled = false;
+    auto config = pinned_config("n");
+    config.clock = [&handled] { return verified_at() + (handled ? 1 : 0); };
+    axiam::reactor_serve(config, transport,
+                         [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                             std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                             handled = true;
+                             return axiam::ReactorDecision::allow();
+                         });
+    AXIAM_REQUIRE(transport.published.size() == 1);
+}
+
+AXIAM_TEST("reactor: a handler that exceeds its budget is not answered") {
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    message["timeout_ms"] = 20;
+    axiam::ReactorDelivery d;
+    d.body = sign_event(message);
+    d.reply_to = "axiam.reactor.replies";
+    ScriptedTransport transport({d});
+
+    // The wall clock does not move: the budget is time spent, not seconds read.
+    bool handled = false;
+    axiam::reactor_serve(pinned_config("n"), transport,
+                         [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                             std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                             handled = true;
+                             return axiam::ReactorDecision::allow();
+                         });
+    AXIAM_REQUIRE(handled);
+    AXIAM_REQUIRE(transport.published.empty());
 }
 
 AXIAM_TEST("reactor: a handler that throws produces NO reply") {

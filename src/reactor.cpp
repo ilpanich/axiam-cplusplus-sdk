@@ -15,6 +15,7 @@
 // says it is.
 #include "axiam/reactor.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -467,6 +468,9 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
         const auto delivery = transport.next_delivery();
         if (!delivery) return;
 
+        // The dispatch budget is a duration, so it is measured on a monotonic clock;
+        // `clock` counts whole seconds and serves freshness and timestamps.
+        const auto received = std::chrono::steady_clock::now();
         const std::int64_t received_at = clock();
         const ReactorVerification verified = reactor_verify_event(
             config.signing_key, delivery->body, config.tenant_id, received_at, &seen_nonces);
@@ -493,8 +497,9 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
         // failure_policy, and a reply arriving after that is at best ignored and
         // at worst applied to a decision nobody is waiting on.
         if (verified.event.timeout_ms > 0) {
-            const std::int64_t elapsed_ms = (clock() - received_at) * 1000;
-            if (elapsed_ms > verified.event.timeout_ms) continue;
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - received);
+            if (elapsed.count() > verified.event.timeout_ms) continue;
         }
 
         std::string reply;

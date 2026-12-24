@@ -83,6 +83,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed
 
+- The reactor no longer drops a valid reply because a new wall-clock second started while the
+  handler ran, and it no longer answers a handler that overran its `timeout_ms` within one second.
+  The budget is measured on a monotonic clock from receipt.
 - A tenant switch made while `check_access` was starting can no longer store the new tenant's
   decision under the old tenant's memo key.
 - A `401` that arrives after another call has already refreshed replays the request without a second
