@@ -30,7 +30,9 @@
 // Run:    ./build/examples/axiam_example_uma_client
 
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <string>
 
@@ -52,10 +54,17 @@ std::string without_trailing_slash(std::string value) {
 }  // namespace
 
 int main() {
-    auto client = axiam::Client::builder()
-                      .base_url(env_or("AXIAM_BASE_URL", "https://localhost:8443"))
-                      .tenant_slug(env_or("AXIAM_TENANT_SLUG", "acme"))
-                      .build();
+    // The tenant UUID, not a slug: the ticket grant sends it as `?tenant_id=`.
+    auto builder = axiam::Client::builder();
+    builder.base_url(env_or("AXIAM_BASE_URL", "https://localhost:8443"))
+        .tenant_id(env_or("AXIAM_TENANT_ID", "11111111-1111-1111-1111-111111111111"));
+    const std::string ca_file = env_or("AXIAM_CA_FILE", "");
+    if (!ca_file.empty()) {
+        std::ifstream in(ca_file, std::ios::binary);
+        builder.with_custom_ca(
+            {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+    }
+    auto client = builder.build();
 
     // ---- 1. The refusal ----
     const std::string header = env_or("AXIAM_WWW_AUTHENTICATE", "");

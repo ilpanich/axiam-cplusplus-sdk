@@ -1,9 +1,15 @@
 #include "axiam/authenticator.hpp"
 
+#include <algorithm>
 #include <exception>
+#include <limits>
+#include <set>
 
 #include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
+
+#include "numeric_date.hpp"
+#include "uri_text.hpp"
 
 namespace axiam {
 
@@ -17,35 +23,79 @@ std::int64_t system_now_seconds() {
                                          .count());
 }
 
-/// Read an integral NumericDate claim. Distinguishes "absent" from "present but
-/// not usable as an integer" so the caller can fail closed on either.
+/// Read a NumericDate claim. Distinguishes "absent" from "present but not a time"
+/// so the caller can fail closed on either.
 enum class ClaimRead { kOk, kAbsent, kMalformed };
 
 ClaimRead read_numeric_claim(const json& payload, const char* name, std::int64_t& out) {
     if (!payload.contains(name)) return ClaimRead::kAbsent;
-    const json& v = payload.at(name);
-    if (v.is_number_integer() || v.is_number_unsigned()) {
-        out = v.get<std::int64_t>();
-        return ClaimRead::kOk;
-    }
-    // A float NumericDate is legal per RFC 7519; truncate toward the safe side.
-    if (v.is_number_float()) {
-        out = static_cast<std::int64_t>(v.get<double>());
-        return ClaimRead::kOk;
-    }
-    return ClaimRead::kMalformed;
+    const auto value = detail::numeric_date(payload.at(name));
+    if (!value) return ClaimRead::kMalformed;
+    out = *value;
+    return ClaimRead::kOk;
 }
 
-bool audience_contains(const json& payload, const std::string& expected) {
-    if (!payload.contains("aud")) return false;
-    const json& aud = payload.at("aud");
-    if (aud.is_string()) return aud.get<std::string>() == expected;
-    if (aud.is_array()) {
-        for (const auto& entry : aud) {
-            if (entry.is_string() && entry.get<std::string>() == expected) return true;
-        }
+bool audience_contains(const json& payload, const std::vector<std::string>& expected) {
+    const auto aud = payload.find("aud");
+    if (aud == payload.end()) return false;
+    const auto wanted = [&expected](const json& entry) {
+        return entry.is_string() && std::find(expected.begin(), expected.end(),
+                                              entry.get<std::string>()) != expected.end();
+    };
+    if (aud->is_array()) return std::any_of(aud->begin(), aud->end(), wanted);
+    return wanted(*aud);
+}
+
+bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n\f\v") == std::string::npos; }
+
+/// CONTRACT.md §10.1 "Rule 6 at start-up": the audiences the options name, or an
+/// empty list when they name none. Throws when they contradict each other.
+std::vector<std::string> configured_audiences(const AuthenticatorOptions& options) {
+    const auto& list = options.expected_audiences;
+    if (std::any_of(list.begin(), list.end(), blank)) {
+        throw std::invalid_argument(
+            "TokenAuthenticator: expected_audiences holds a blank member (an unset "
+            "configuration value?)");
     }
-    return false;
+    const auto& single = options.expected_audience;
+    if (!single || blank(*single)) return list;
+    if (!list.empty() &&
+        std::set<std::string>(list.begin(), list.end()) != std::set<std::string>{*single}) {
+        throw std::invalid_argument(
+            "TokenAuthenticator: expected_audience and expected_audiences name different "
+            "sets; set one of them");
+    }
+    return {*single};
+}
+
+/// CONTRACT.md §10.1 rule 14 item 3: the RPT's permission list, or nullopt when
+/// the claim is not well-formed.
+std::optional<std::vector<UmaRptPermission>> read_permissions(const json& claim) {
+    if (!claim.is_array()) return std::nullopt;
+    std::vector<UmaRptPermission> out;
+    for (const auto& entry : claim) {
+        if (!entry.is_object()) return std::nullopt;
+        const auto id = entry.find("resource_id");
+        const auto scopes = entry.find("resource_scopes");
+        const auto exp = entry.find("exp");
+        if (id == entry.end() || !id->is_string() ||
+            !detail::looks_like_uuid(id->get<std::string>()) || scopes == entry.end() ||
+            !scopes->is_array() || exp == entry.end() || !exp->is_number_integer()) {
+            return std::nullopt;
+        }
+        const auto until = detail::numeric_date(*exp);
+        if (!until) return std::nullopt;
+        UmaRptPermission permission;
+        permission.resource_id = id->get<std::string>();
+        for (const auto& scope : *scopes) {
+            if (!scope.is_string()) return std::nullopt;
+            permission.resource_scopes.push_back(scope.get<std::string>());
+        }
+        permission.exp = static_cast<long>(
+            std::min<std::int64_t>(*until, std::numeric_limits<long>::max()));
+        out.push_back(std::move(permission));
+    }
+    return out;
 }
 
 std::string trim(const std::string& s) {
@@ -96,14 +146,33 @@ TokenAuthenticator::TokenAuthenticator(JwksVerifier& jwks, std::string expected_
             "TokenAuthenticator: clock_skew exceeds the maximum permitted leeway "
             "(kMaxClockSkew, 60s) — a larger window would keep expired tokens valid");
     }
-    // CONTRACT.md §28.5 rule 2: mcp_challenges() itself refuses a
-    // resource_metadata_url set without expected_audience, naming both
-    // options — so this is where an impossible §28 configuration surfaces,
-    // at construction, before any request exists.
+    // §10.1 "Rule 6 at start-up" (contract 1.75) and §28.5 rule 2: an impossible
+    // audience configuration surfaces here, before any request exists.
+    audiences_ = configured_audiences(options_);
+    const bool any_audience = options_.accept_any_tenant_audience;
+    if (any_audience && !audiences_.empty()) {
+        throw std::invalid_argument(
+            "TokenAuthenticator: accept_any_tenant_audience cannot be combined with "
+            "expected_audience / expected_audiences");
+    }
+    if (any_audience && options_.resource_metadata_url.has_value()) {
+        throw std::invalid_argument(
+            "TokenAuthenticator: resource_metadata_url requires expected_audience and cannot "
+            "be combined with accept_any_tenant_audience (CONTRACT.md §28.5 rule 2)");
+    }
+    // mcp_challenges() itself refuses a resource_metadata_url set without an
+    // expected_audience, naming both options.
     if (options_.resource_metadata_url.has_value()) {
-        mcp_challenges_ =
-            axiam::mcp_challenges(*options_.resource_metadata_url,
-                                  options_.expected_audience.value_or(std::string()));
+        mcp_challenges_ = axiam::mcp_challenges(
+            *options_.resource_metadata_url,
+            audiences_.empty() ? std::string() : audiences_.front());
+    }
+    if (audiences_.empty() && !any_audience) {
+        throw std::invalid_argument(
+            "TokenAuthenticator: no expected audience. Set expected_audience (\"axiam:user\" "
+            "for a resource server that serves people, \"axiam:m2m\" for one that serves "
+            "machines), or set accept_any_tenant_audience to admit any audience of the tenant "
+            "(CONTRACT.md §10.1)");
     }
 }
 
@@ -181,6 +250,13 @@ AxiamUser TokenAuthenticator::authenticate_checked(
         throw AuthError("authentication_failed: token is a purpose token, not an access token");
     }
 
+    // §10.1 rule 14: a `permissions` member marks a UMA permission token, whatever
+    // its value. Refused unless the application is a UMA resource server.
+    const auto permissions = payload.find("permissions");
+    if (permissions != payload.end() && !options_.accept_permission_tokens) {
+        throw AuthError("authentication_failed: token is a UMA permission token, not a sign-in");
+    }
+
     const std::int64_t now = options_.now ? options_.now() : system_now_seconds();
     const std::int64_t skew = static_cast<std::int64_t>(options_.clock_skew.count());
 
@@ -230,8 +306,7 @@ AxiamUser TokenAuthenticator::authenticate_checked(
             throw AuthError("authentication_failed: token iss claim does not match the expected issuer");
         }
     }
-    if (options_.expected_audience.has_value() &&
-        !audience_contains(payload, *options_.expected_audience)) {
+    if (!audiences_.empty() && !audience_contains(payload, audiences_)) {
         throw AuthError("authentication_failed: token aud claim does not include the expected audience");
     }
 
@@ -273,6 +348,13 @@ AxiamUser TokenAuthenticator::authenticate_checked(
 
     AxiamUser user;
     user.tenant_id = token_tenant;
+    if (permissions != payload.end()) {
+        user.permissions = read_permissions(*permissions);
+        if (!user.permissions) {
+            throw AuthError("authentication_failed: token permissions claim is not well-formed");
+        }
+        user.permissions_leeway = options_.clock_skew;
+    }
     // `sub` is who every later decision is made for: a token naming nobody
     // authenticates nobody, and require_access would have no subject to send.
     if (!payload.contains("sub") || !payload.at("sub").is_string() ||

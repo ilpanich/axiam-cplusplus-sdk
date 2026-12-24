@@ -1,0 +1,225 @@
+// Contract 1.75 (draft), groups A to D: the guard states its audience and refuses a UMA
+// permission token (§10.1 rules 6 and 14, §11.2 rule 12), the JWK decides the algorithm
+// (§12.4 rule 1), signed time claims are range checked, and the small guards of §8 / §13.3.
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "assert.hpp"
+#include "axiam/authenticator.hpp"
+#include "fake_transport.hpp"
+#include "test_key.hpp"
+
+using namespace axiam;
+using axtest::FakeState;
+using axtest::jwks_transport;
+using axtest::TestKey;
+
+namespace {
+
+constexpr std::int64_t kNow = 1785700000;
+const char* kTenant = "11111111-1111-1111-1111-111111111111";
+
+struct Rig {
+    TestKey key;
+    std::shared_ptr<FakeState> st = std::make_shared<FakeState>();
+    JwksVerifier jwks{jwks_transport(st, key.jwks_json()), "https://api.example.test"};
+
+    std::string token(const std::string& extra = "") const {
+        return key.make_jwt("EdDSA", std::string("{\"sub\":\"user-1\",\"tenant_id\":\"") + kTenant +
+                                         "\",\"aud\":\"axiam:user\",\"exp\":" +
+                                         std::to_string(kNow + 900) + extra + "}");
+    }
+};
+
+AuthenticatorOptions fixed_clock() {
+    AuthenticatorOptions opts;
+    opts.now = [] { return kNow; };
+    return opts;
+}
+
+AuthenticatorOptions audience(const std::string& aud = "axiam:user") {
+    AuthenticatorOptions opts = fixed_clock();
+    opts.expected_audience = aud;
+    return opts;
+}
+
+}  // namespace
+
+// ---- A: §10.1 "Rule 6 at start-up" and rule 14 ------------------------------------------
+
+AXIAM_TEST("1.75 A: a guard with no audience and no opt-out refuses to start") {
+    Rig r;
+    AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(r.jwks, kTenant, fixed_clock()), std::invalid_argument);
+    AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(r.jwks, kTenant, audience("")), std::invalid_argument);
+}
+
+AXIAM_TEST("1.75 A: a permission token is not a sign-in") {
+    Rig r;
+    TokenAuthenticator auth(r.jwks, kTenant, audience());
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(",\"permissions\":[]")), AuthError);
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(",\"permissions\":null")), AuthError);
+}
+
+namespace {
+
+const std::string kDoc = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+/// What the constructor said, or "" when it accepted the options.
+std::string refusal(Rig& r, const AuthenticatorOptions& opts) {
+    try {
+        TokenAuthenticator auth(r.jwks, kTenant, opts);
+    } catch (const std::invalid_argument& e) {
+        return e.what();
+    }
+    return "";
+}
+
+bool names(const std::string& message, const std::string& a, const std::string& b) {
+    return message.find(a) != std::string::npos && message.find(b) != std::string::npos;
+}
+
+std::string rpt_claim(const std::string& exp = std::to_string(4000000000LL),
+                      const std::string& id = kDoc) {
+    return ",\"permissions\":[{\"resource_id\":\"" + id +
+           "\",\"resource_scopes\":[\"read\"],\"exp\":" + exp + "}]";
+}
+
+std::vector<std::string> bad_claims() {
+    return {",\"permissions\":null",
+            ",\"permissions\":\"all\"",
+            ",\"permissions\":{}",
+            ",\"permissions\":[7]",
+            ",\"permissions\":[{\"resource_id\":\"doc\",\"resource_scopes\":[],\"exp\":1}]",
+            ",\"permissions\":[{\"resource_id\":\"" + kDoc + "\",\"resource_scopes\":[1],\"exp\":1}]",
+            ",\"permissions\":[{\"resource_id\":\"" + kDoc + "\",\"resource_scopes\":[]}]",
+            rpt_claim("1.5"), rpt_claim("1e300"), rpt_claim("-1")};
+}
+
+}  // namespace
+
+AXIAM_TEST("1.75 A: the start-up refusal names both options, and every blank form is unset") {
+    Rig r;
+    AXIAM_CHECK(names(refusal(r, fixed_clock()), "expected_audience", "accept_any_tenant_audience"));
+    AXIAM_CHECK(names(refusal(r, fixed_clock()), "axiam:user", "axiam:m2m"));
+    AXIAM_CHECK_FALSE(refusal(r, audience(" \t")).empty());
+    for (const auto& list : {std::vector<std::string>{}, std::vector<std::string>{""},
+                             std::vector<std::string>{"axiam:user", " "}}) {
+        AuthenticatorOptions opts = fixed_clock();
+        opts.expected_audiences = list;
+        AXIAM_CHECK_FALSE(refusal(r, opts).empty());
+    }
+    AuthenticatorOptions both = audience();
+    both.accept_any_tenant_audience = true;
+    AXIAM_CHECK(names(refusal(r, both), "expected_audience", "accept_any_tenant_audience"));
+    AuthenticatorOptions mcp = fixed_clock();
+    mcp.accept_any_tenant_audience = true;
+    mcp.resource_metadata_url = "https://api.example.test/.well-known/oauth-protected-resource";
+    AXIAM_CHECK(names(refusal(r, mcp), "resource_metadata_url", "accept_any_tenant_audience"));
+    AuthenticatorOptions differ = audience();
+    differ.expected_audiences = {"axiam:m2m"};
+    AXIAM_CHECK(names(refusal(r, differ), "expected_audience", "expected_audiences"));
+    AuthenticatorOptions same = audience();
+    same.expected_audiences = {"axiam:user", "axiam:user"};
+    AXIAM_CHECK(refusal(r, same).empty());
+    Client client = Client::builder()
+                        .base_url("https://api.example.test")
+                        .tenant_id(kTenant)
+                        .build();  // a client with no guard asks for nothing
+    AXIAM_REQUIRE_THROWS_AS(make_authenticator(client, kTenant), std::invalid_argument);
+}
+
+AXIAM_TEST("1.75 A: several audiences admit either and refuse a third") {
+    Rig r;
+    AuthenticatorOptions opts = fixed_clock();
+    opts.expected_audiences = {"https://a.example", "axiam:user"};
+    TokenAuthenticator auth(r.jwks, kTenant, opts);
+    AXIAM_REQUIRE_NOTHROW(auth.authenticate(r.token()));
+    AXIAM_REQUIRE_NOTHROW(auth.authenticate(r.token(",\"aud\":[\"x\",\"https://a.example\"]")));
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(",\"aud\":\"axiam:m2m\"")), AuthError);
+}
+
+AXIAM_TEST("1.75 A: the opt-out skips the audience rule and nothing else") {
+    Rig r;
+    AuthenticatorOptions opts = fixed_clock();
+    opts.accept_any_tenant_audience = true;
+    TokenAuthenticator auth(r.jwks, kTenant, opts);
+    AXIAM_REQUIRE_NOTHROW(auth.authenticate(r.token(",\"aud\":\"https://elsewhere.example\"")));
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(",\"tenant_id\":\"other\"")), AuthError);
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(",\"exp\":1")), AuthError);
+    for (const auto& claim : bad_claims()) {
+        AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(claim)), AuthError);
+    }
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(rpt_claim())), AuthError);
+}
+
+AXIAM_TEST("1.75 A: the opt-in admits a well-formed permission token and says what it is") {
+    Rig r;
+    AuthenticatorOptions opts = audience();
+    opts.accept_permission_tokens = true;
+    TokenAuthenticator auth(r.jwks, kTenant, opts);
+
+    const AxiamUser rpt = auth.authenticate(r.token(rpt_claim()));
+    AXIAM_REQUIRE(rpt.is_permission_token());
+    AXIAM_CHECK(rpt.permissions->size() == 1 && rpt.permissions->front().resource_id == kDoc);
+    const AxiamUser empty = auth.authenticate(r.token(",\"permissions\":[]"));
+    AXIAM_CHECK(empty.is_permission_token() && empty.permissions->empty());
+    AXIAM_CHECK_FALSE(auth.authenticate(r.token()).is_permission_token());
+    for (const auto& claim : bad_claims()) {
+        AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(claim)), AuthError);
+    }
+    AXIAM_REQUIRE_THROWS_AS(auth.authenticate(r.token(rpt_claim() + ",\"aud\":\"axiam:m2m\"")),
+                            AuthError);
+    // The opt-in relaxes rule 14 alone: it is no audience.
+    AuthenticatorOptions no_audience = fixed_clock();
+    no_audience.accept_permission_tokens = true;
+    AXIAM_CHECK_FALSE(refusal(r, no_audience).empty());
+}
+
+AXIAM_TEST("1.75 A: the §11 helpers on a permission token") {
+    auto st = std::make_shared<FakeState>();
+    bool allow = true;
+    int checks = 0;
+    st->router = [&allow, &checks](const HttpRequest& req, FakeState&) {
+        if (req.url.find("/api/v1/authz/check") != std::string::npos) ++checks;
+        HttpResponse resp;
+        resp.status = 200;
+        resp.body = allow ? R"({"allowed":true})" : R"({"allowed":false})";
+        return resp;
+    };
+    Client client = Client::builder()
+                        .base_url("https://api.example.test")
+                        .tenant_id(kTenant)
+                        .transport(axtest::make_fake(st))
+                        .build();
+
+    AxiamUser user{"user-1", kTenant, {"admin"}};
+    user.scope = "read";
+    user.permissions = std::vector<UmaRptPermission>{
+        {kDoc, {"read"}, 4000000000L}, {"99999999-0000-0000-0000-000000000000", {"read"}, 1}};
+    const std::optional<AxiamUser> rpt = user;
+
+    AXIAM_REQUIRE_NOTHROW(require_auth(rpt));
+    AXIAM_REQUIRE_THROWS_AS(require_role(rpt, {"admin"}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_scope(rpt, {"read"}), AuthzError);
+
+    AXIAM_REQUIRE_NOTHROW(require_access(client, rpt, "read", kDoc));
+    AXIAM_REQUIRE_NOTHROW(require_access(client, rpt, "read", "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"));
+    AXIAM_CHECK(checks == 2);
+    allow = false;  // the server's answer is final
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "read", kDoc), AuthzError);
+    AXIAM_CHECK(checks == 3);
+
+    allow = true;
+    const std::optional<McpChallenges> no_challenges;
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "write", kDoc), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "read", "other"), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(
+        require_access(client, rpt, "read", "99999999-0000-0000-0000-000000000000"), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "write", kDoc, no_challenges), AuthzError);
+    user.permissions = std::vector<UmaRptPermission>{};
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, std::optional<AxiamUser>(user), "read", kDoc),
+                            AuthzError);
+    AXIAM_CHECK(checks == 3);
+}

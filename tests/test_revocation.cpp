@@ -38,6 +38,7 @@ const char* kBase = "https://api.example.test";
 AuthenticatorOptions fixed_clock(std::int64_t now = kNow) {
     AuthenticatorOptions opts;
     opts.now = [now] { return now; };
+    opts.accept_any_tenant_audience = true;  // these tokens carry no `aud`
     return opts;
 }
 

@@ -2001,7 +2001,10 @@ AXIAM_TEST("§10.1 rules 10 and 11 stay off the logout-token and ID-token paths"
     AXIAM_REQUIRE(verifier.verify_with_reason(id_token_p).ok);
 
     // ...while the access-token guard refuses all of them.
-    axiam::TokenAuthenticator auth(verifier, "11111111-1111-1111-1111-111111111111");
+    axiam::AuthenticatorOptions any_audience;
+    any_audience.accept_any_tenant_audience = true;  // refused for typ/purpose, not for `aud`
+    axiam::TokenAuthenticator auth(verifier, "11111111-1111-1111-1111-111111111111",
+                                   any_audience);
     for (const std::string* t : {&logout, &id_token, &logout_p, &id_token_p}) {
         AXIAM_REQUIRE_FALSE(auth.try_authenticate(*t).has_value());
     }

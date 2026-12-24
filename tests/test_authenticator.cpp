@@ -31,6 +31,8 @@ const char* kOtherTenant = "22222222-2222-2222-2222-222222222222";
 AuthenticatorOptions fixed_clock(std::int64_t now = kNow) {
     AuthenticatorOptions opts;
     opts.now = [now] { return now; };
+    // These tokens carry no `aud`; the audience rule has its own tests.
+    opts.accept_any_tenant_audience = true;
     return opts;
 }
 
@@ -175,6 +177,7 @@ AXIAM_TEST("authenticator enforces optional issuer and audience pinning") {
     AuthenticatorOptions opts = fixed_clock();
     opts.expected_issuer = "https://api.example.test";
     opts.expected_audience = "axiam:user";
+    opts.accept_any_tenant_audience = false;
     TokenAuthenticator auth(v, kTenant, opts);
 
     const std::string exp = std::to_string(kNow + 900);
@@ -227,7 +230,9 @@ AXIAM_TEST("authenticator falls back to the system clock when no now() is inject
     TestKey key;
     auto st = std::make_shared<FakeState>();
     JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
-    TokenAuthenticator auth(v, kTenant);  // default AuthenticatorOptions: real clock
+    AuthenticatorOptions real_clock;
+    real_clock.accept_any_tenant_audience = true;
+    TokenAuthenticator auth(v, kTenant, real_clock);  // no now(): real clock
 
     const std::int64_t real_now = static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::seconds>(
@@ -249,6 +254,7 @@ AXIAM_TEST("authenticator refuses an empty tenant expectation and a negative ske
     AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(v, ""), std::invalid_argument);
 
     AuthenticatorOptions bad;
+    bad.accept_any_tenant_audience = true;
     bad.clock_skew = std::chrono::seconds(-1);
     AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(v, kTenant, bad), std::invalid_argument);
 }
@@ -356,6 +362,7 @@ AXIAM_TEST("configured issuer/audience fail closed when the claim is absent or m
 
     AuthenticatorOptions aud_only = fixed_clock();
     aud_only.expected_audience = "axiam:user";
+    aud_only.accept_any_tenant_audience = false;
     TokenAuthenticator by_aud(v, kTenant, aud_only);
     // `aud` present but neither a string nor an array of strings.
     AXIAM_CHECK_FALSE(

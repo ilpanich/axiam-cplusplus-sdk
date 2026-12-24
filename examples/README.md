@@ -11,7 +11,7 @@ build them offline and run them against a real server when you have one.
 | [`opaque_login.cpp`](opaque_login.cpp) | The §23 OPAQUE (RFC 9807) exchange: which failures may fall back to `login()` and which must not, and the registration record the server cannot build for itself |
 | [`rest_authz.cpp`](rest_authz.cpp) | `check_access` / `can` / `batch_check` (CONTRACT.md §1) |
 | [`telemetry_hook.cpp`](telemetry_hook.cpp) | Metrics without a metrics dependency: §19 hooks, the §16 retry signal, the §19.2 rule 6 clamp warning, and §18 `close()` |
-| [`uma_resource_server.cpp`](uma_resource_server.cpp) | UMA 2.0 (§20), emit half: register a resource, guard it, answer a denial with `WWW-Authenticate: UMA` |
+| [`uma_resource_server.cpp`](uma_resource_server.cpp) | UMA 2.0 (§20), emit half: sign in as a service account, authenticate the caller with an audience and `accept_permission_tokens` (§10.1 rule 14), and answer a denial with `WWW-Authenticate: UMA` |
 | [`uma_client.cpp`](uma_client.cpp) | The other half: parse the challenge, make the **trust decision** §20.3 keeps in the caller's hands, then exchange the ticket for an RPT |
 | [`webauthn_passkeys.cpp`](webauthn_passkeys.cpp) | Passkeys (§24): the six wire operations and §24.6a's JSON bridge — and why there is no ceremony helper here, since a C++ program has no authenticator and §24.6b rule 2 forbids emulating one |
 | [`account_lifecycle.cpp`](account_lifecycle.cpp) | The calls a user makes about their own account (§25): voluntary and forced TOTP enrolment, email verification, and a password reset that discloses nothing about whether the address exists |
@@ -32,7 +32,7 @@ The binaries land in `build/examples/`.
 
 ## Run
 
-Configuration is read from the environment (defaults in parentheses):
+Configuration is read from the environment (defaults in parentheses).
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -45,7 +45,11 @@ Configuration is read from the environment (defaults in parentheses):
 | `AXIAM_USERNAME`    | `alice` | Account name (opaque_login) |
 | `AXIAM_NEW_PASSWORD` | unset | Set it to make `opaque_login` also build a registration record |
 | `AXIAM_OPAQUE_LIBRARY` | unset | Full path to `libaxiam_opaque_ffi` when it is not already on the loader path (opaque_login) |
-| `AXIAM_TENANT_ID`   | all-zero UUID | Tenant UUID — a **body** field for §25, a query parameter for §26 (account_lifecycle, par_login) |
+| `AXIAM_TENANT_ID`   | a placeholder UUID | Tenant UUID — a **body** field for §25, a query parameter for §26, and what the UMA pair and token_exchange need |
+| `AXIAM_CLIENT_CERT_FILE` / `AXIAM_CLIENT_KEY_FILE` | unset | The service account's device certificate (uma_resource_server). Its role needs `authz:check_as` |
+| `AXIAM_CA_FILE` | unset | Extra CA for a private server certificate (UMA pair) |
+| `AXIAM_PAT` | a placeholder | Protection API token (uma_resource_server) |
+| `AXIAM_CALLER_TOKEN` | unset | The inbound caller's access token or RPT (uma_resource_server) |
 | `AXIAM_RESET_TOKEN` | unset | Set it to carry `account_lifecycle` past the reset request into `reset/context` |
 | `AXIAM_OIDC_CLIENT_ID` / `AXIAM_OIDC_CLIENT_SECRET` | `example-rp` / `example-secret` | Relying-party identity (oidc_login, device_login, par_login) |
 | `AXIAM_REDIRECT_URI` | `https://app.example.com/callback` | Replayed byte-identically at exchange time (par_login) |

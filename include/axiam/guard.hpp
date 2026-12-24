@@ -12,6 +12,7 @@
 // the client's check_access surface; they never re-implement token verification.
 #pragma once
 
+#include <chrono>
 #include <exception>
 #include <functional>
 #include <initializer_list>
@@ -53,6 +54,44 @@ struct AxiamUser {
     /// The token's `scope` claim verbatim, or `std::nullopt` when it carried none
     /// or one that is not a string.
     std::optional<std::string> scope;
+
+    /// CONTRACT.md §10.1 rule 14 (contract 1.75): engaged exactly when the token
+    /// is a UMA permission token (an RPT), which only an authenticator with
+    /// AuthenticatorOptions::accept_permission_tokens admits. Possibly empty: an
+    /// RPT that authorizes nothing. An entry whose own `exp` has passed counts as
+    /// absent. A handler that calls no helper must read this itself.
+    std::optional<std::vector<UmaRptPermission>> permissions;
+    /// The leeway applied to each entry's `exp`; the authenticator's clock_skew.
+    std::chrono::seconds permissions_leeway{0};
+
+    /// Whether this identity was built from a UMA permission token.
+    bool is_permission_token() const noexcept { return permissions.has_value(); }
+
+    /// §11.2 rule 12: whether an unexpired permission entry names `resource_id`
+    /// (compared as a UUID, so letter case does not matter) and lists `action`
+    /// exactly. False for an identity that is not an RPT.
+    bool is_permitted(const std::string& action, const std::string& resource_id) const {
+        if (!permissions) return false;
+        const auto lower = [](std::string s) {
+            for (char& c : s) {
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            }
+            return s;
+        };
+        const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+        const std::string wanted = lower(resource_id);
+        for (const auto& entry : *permissions) {
+            if (now > entry.exp + permissions_leeway.count() || lower(entry.resource_id) != wanted) {
+                continue;
+            }
+            for (const auto& listed : entry.resource_scopes) {
+                if (listed == action) return true;
+            }
+        }
+        return false;
+    }
 
     /// Exact, case-sensitive membership in `roles`. Never consults `scope`.
     bool has_role(const std::string& role) const {
@@ -116,6 +155,9 @@ inline const AxiamUser& require_auth(const std::optional<AxiamUser>& user) {
 inline void require_role(const std::optional<AxiamUser>& user,
                          std::initializer_list<std::string> any_of) {
     const AxiamUser& u = require_auth(user);
+    if (u.is_permission_token()) {
+        throw AuthzError("authorization_denied: a permission token holds no roles");
+    }
     for (const auto& role : any_of) {
         if (u.has_role(role)) return;
     }
@@ -132,6 +174,9 @@ inline void require_role(const std::optional<AxiamUser>& user,
 inline void require_scope(const std::optional<AxiamUser>& user,
                           std::initializer_list<std::string> any_of) {
     const AxiamUser& u = require_auth(user);
+    if (u.is_permission_token()) {
+        throw AuthzError("authorization_denied: a permission token holds no scopes");
+    }
     for (const auto& wanted : any_of) {
         if (u.has_scope(wanted)) return;
     }
@@ -144,6 +189,8 @@ inline void require_scope(const std::optional<AxiamUser>& user,
 /// - unauthenticated            → AuthError (401)
 /// - denied / server 403        → AuthzError (403)
 /// - transport/network failure  → AuthzError (fail-closed 503 authz_unavailable)
+/// - a UMA permission token not covering (action, resource_id) → AuthzError (403)
+///   with no check request; when it covers them, the check above still decides
 ///
 /// Argument order follows §1: action before resource.
 inline void require_access(Client& client, const std::optional<AxiamUser>& user,
@@ -153,6 +200,9 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
     if (resource_id.empty()) {
         // §11.3: unresolvable resource id is a programming error (400).
         throw std::invalid_argument("invalid_request: unresolved resource id");
+    }
+    if (u.is_permission_token() && !u.is_permitted(action, resource_id)) {
+        throw AuthzError("authorization_denied");
     }
     AccessDecision decision;
     try {
@@ -190,6 +240,10 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
 /// into a 503 would hand the outage a second consequence, and letting it turn
 /// into an allow would be a security bug.
 struct UmaChallenger {
+    // A server that emits this challenge sends its callers to fetch an RPT, so its
+    // authenticator has to set AuthenticatorOptions::accept_permission_tokens
+    // (and expected_audience = "axiam:user"); without it every RPT is a 401.
+
     /// The protection realm to name in the header.
     std::string realm;
     /// The authorization server to send the caller to — normally this
@@ -261,6 +315,9 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
     const AxiamUser& u = require_auth(user);
     if (resource_id.empty()) {
         throw std::invalid_argument("invalid_request: unresolved resource id");
+    }
+    if (u.is_permission_token() && !u.is_permitted(action, resource_id)) {
+        throw AuthzError("authorization_denied");  // no decision asked: no §28 challenge
     }
     AccessDecision decision;
     try {

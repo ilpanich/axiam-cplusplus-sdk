@@ -6,7 +6,28 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Breaking: a `TokenAuthenticator` without an audience no longer starts.** The constructor (and
+  `make_authenticator`) throws `std::invalid_argument`. Set
+  `AuthenticatorOptions::expected_audience = "axiam:user"` (`"axiam:m2m"` for a server that serves
+  machines), or several in `expected_audiences`; or set `accept_any_tenant_audience = true`, which
+  admits an access token minted for any audience of the tenant.
+- **Breaking: UMA permission tokens (RPTs) are now refused with `401`.** A UMA resource server sets
+  `accept_permission_tokens = true` beside `expected_audience = "axiam:user"`; its identities then
+  carry `AxiamUser::permissions`, which `require_access` enforces, and `require_role` /
+  `require_scope` refuse.
+
 ### Security
+
+- A guard now states its audience and refuses a UMA permission token (contract 1.75 draft,
+  §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,
+  accept_any_tenant_audience, accept_permission_tokens}`, `AxiamUser::{permissions,
+  permissions_leeway, is_permission_token(), is_permitted()}`.
+- Access-token `exp` and `nbf` are range checked (0 to year 9999) before they are converted; an
+  out-of-range value is refused.
+- The UMA examples now run: the resource server signs in as a service account and authenticates the
+  caller; the client passes a tenant UUID to the ticket grant.
 
 - `TokenAuthenticator` refuses a token whose `sub` is missing or empty, instead of returning an
   identity with an empty `user_id`.

@@ -64,6 +64,8 @@ add_executable(axiam_cpp_tests
   # a TLS 1.3 one reached.
   test_contract_173.cpp
   test_contract_174.cpp
+  # Contract 1.75 (draft).
+  test_contract_175.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.
   test_acting_tenant.cpp

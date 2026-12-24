@@ -331,7 +331,10 @@ server serves — and fails closed on anything missing or malformed.
 ```cpp
 #include <axiam/authenticator.hpp>
 
-axiam::TokenAuthenticator auth(client.jwks(), "11111111-2222-3333-4444-555555555555");
+// State the audience this server serves: "axiam:user" for people, "axiam:m2m" for machines.
+axiam::AuthenticatorOptions options;
+options.expected_audience = "axiam:user";
+axiam::TokenAuthenticator auth(client.jwks(), "11111111-2222-3333-4444-555555555555", options);
 
 // Wire it into the framework-agnostic guard: you supply the credential
 // extraction, the authenticator supplies the verification.
@@ -381,12 +384,33 @@ under rule 10 or 12 reports `token typ is not at+jwt` or `token has no kid`, not
 change:** access tokens minted by a pre-1.67 server carry `typ: JWT` and are refused
 until the holder refreshes — see `CHANGELOG.md`.
 
-Optional `iss` / `aud` pinning and the clock skew live on
-`axiam::AuthenticatorOptions`; `AuthenticatorOptions::now` is the injection seam
-for tests. `try_authenticate()` is the non-throwing twin. The issuer and
-audience checks are **conditional** — leave them unset (the default) and the
-claims are not checked; set one and it becomes required, so a token missing that
-claim is refused. The skew is a named, bounded constant: it defaults to
+**The audience is required (contract 1.75 draft).** The constructor, and so
+`make_authenticator`, throws `std::invalid_argument` when the options name no
+audience. `expected_audience` takes one value and `expected_audiences` several
+(the token's `aud` must contain at least one). A blank value or a list with a blank
+member counts as unset. `accept_any_tenant_audience = true` opts out by name: the
+guard then admits an access token minted for **any** audience of this tenant,
+another resource server's and a machine's included; every other rule still applies.
+It cannot be combined with an audience or with `resource_metadata_url`. No default
+is filled in. A client with no authenticator is not affected.
+
+**UMA permission tokens are refused (contract 1.75 draft, rule 14).** A token with a
+`permissions` member (whatever its value) is an RPT and is answered `401`. A service
+that is itself a UMA resource server sets `accept_permission_tokens = true` (together
+with `expected_audience = "axiam:user"`); it then admits well-formed ones, and the
+identity carries `AxiamUser::permissions` (`is_permission_token()`). Reaching your
+handler proves only that such a token is genuine: read the list, or use the §11
+helpers. `require_auth` accepts it, `require_access` needs an unexpired entry for the
+resource and action (403 with no check call otherwise, the server's answer when one
+covers it), and `require_role` / `require_scope` are always 403.
+
+A guard you write yourself over `AxiamGuard` has no audience of its own: these two
+rules bind the `TokenAuthenticator` it wraps, and one that does not use it is outside
+them.
+
+The issuer check is **conditional**: unset, the claim is not checked. The clock skew
+lives on `axiam::AuthenticatorOptions`; `AuthenticatorOptions::now` is the injection
+seam for tests; `try_authenticate()` is the non-throwing twin. The skew is a named, bounded constant: it defaults to
 `axiam::kDefaultClockSkew` (30 s) and may not exceed `axiam::kMaxClockSkew`
 (60 s), because an unbounded leeway would keep expired tokens usable.
 
@@ -431,6 +455,7 @@ axiam::RevocationFeed feed(axiam::CurlTransport::make_transport({}),
                            "https://iam.example.com");
 
 axiam::AuthenticatorOptions options;
+options.expected_audience = "axiam:user";
 options.revocation_feed = &feed;          // non-owning; must outlive the authenticator
 axiam::TokenAuthenticator auth(client.jwks(), tenant_id, options);
 ```
@@ -1228,6 +1253,10 @@ a description echoing the ticket must not reach a log line — and
 `error_description()` surfaces that text separately for a caller who opts in.
 
 ### Emitting the challenge from the §11 guard
+
+A server that sends this challenge sends its callers to fetch an RPT, so its
+`TokenAuthenticator` must set `accept_permission_tokens = true` and
+`expected_audience = "axiam:user"`; otherwise every RPT is a `401`.
 
 The `require_access` overload that takes a `UmaChallenger` mints and formats the challenge for
 you, so you do not hand-roll it on every denial:
