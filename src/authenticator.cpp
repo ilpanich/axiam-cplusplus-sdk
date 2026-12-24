@@ -29,7 +29,8 @@ enum class ClaimRead { kOk, kAbsent, kMalformed };
 
 ClaimRead read_numeric_claim(const json& payload, const char* name, std::int64_t& out) {
     if (!payload.contains(name)) return ClaimRead::kAbsent;
-    const auto value = detail::numeric_date(payload.at(name));
+    const auto value = detail::numeric_date(
+        payload.at(name), std::string_view(name) == "exp" ? detail::Round::kDown : detail::Round::kUp);
     if (!value) return ClaimRead::kMalformed;
     out = *value;
     return ClaimRead::kOk;
@@ -83,7 +84,7 @@ std::optional<std::vector<UmaRptPermission>> read_permissions(const json& claim)
             !scopes->is_array() || exp == entry.end()) {
             return std::nullopt;
         }
-        const auto until = detail::numeric_date(*exp);
+        const auto until = detail::numeric_date(*exp, detail::Round::kDown);
         if (!until) return std::nullopt;
         UmaRptPermission permission;
         permission.resource_id = id->get<std::string>();

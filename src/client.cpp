@@ -1261,7 +1261,7 @@ UmaConfiguration Client::uma_discover() {
     cfg.permission_endpoint = j["permission_endpoint"].get<std::string>();
     cfg.resource_registration_endpoint = j["resource_registration_endpoint"].get<std::string>();
     if (const auto lifetime = j.find("permission_ticket_lifetime"); lifetime != j.end()) {
-        if (const auto seconds = detail::numeric_date(*lifetime)) {
+        if (const auto seconds = detail::numeric_date(*lifetime, detail::Round::kDown)) {
             cfg.permission_ticket_lifetime = static_cast<long>(*seconds);
         }
     }

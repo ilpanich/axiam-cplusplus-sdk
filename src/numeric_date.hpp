@@ -44,17 +44,19 @@ inline std::int64_t require_int(const nlohmann::json& value) {
     return value.get<std::int64_t>();
 }
 
-/// `value` in seconds, or nullopt when it is not an integer-valued number (5.0 and 1e10
-/// are) in [0, kMaxNumericDate]. Both are tested on the double: converting an
+/// Which way a fraction of a second goes, so that a token never lives longer than it says:
+/// an end (`exp`) down, a start (`nbf`, `iat`) up.
+enum class Round { kDown, kUp };
+
+/// `value` in whole seconds, or nullopt when it is not a number in [0, kMaxNumericDate].
+/// Fractions are times too (RFC 7519). The range is tested on the double: converting an
 /// out-of-range one to an integer is undefined behaviour.
-inline std::optional<std::int64_t> numeric_date(const nlohmann::json& value) {
+inline std::optional<std::int64_t> numeric_date(const nlohmann::json& value, Round round) {
     if (!value.is_number()) return std::nullopt;
     const double seconds = value.get<double>();
-    if (!(seconds >= 0 && seconds <= static_cast<double>(kMaxNumericDate)) ||
-        seconds != std::floor(seconds)) {
-        return std::nullopt;
-    }
-    return static_cast<std::int64_t>(seconds);
+    if (!(seconds >= 0 && seconds <= static_cast<double>(kMaxNumericDate))) return std::nullopt;
+    return static_cast<std::int64_t>(round == Round::kUp ? std::ceil(seconds)
+                                                         : std::floor(seconds));
 }
 
 }  // namespace axiam::detail

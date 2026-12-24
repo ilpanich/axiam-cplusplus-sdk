@@ -213,18 +213,16 @@ AXIAM_TEST("authenticator enforces optional issuer and audience pinning") {
                           .has_value());
 }
 
-AXIAM_TEST("authenticator accepts an integer-valued NumericDate written as a float, and no fraction") {
+AXIAM_TEST("authenticator accepts a floating-point NumericDate (RFC 7519)") {
     TestKey key;
     auto st = std::make_shared<FakeState>();
     JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
     TokenAuthenticator auth(v, kTenant, fixed_clock());
 
-    // Contract 1.75: a time claim is a whole number of seconds, 5.0 included.
-    AXIAM_CHECK(auth.try_authenticate(key.make_jwt("EdDSA", claims("\"exp\":1785700900.0")))
+    // RFC 7519 permits a non-integer NumericDate; it must still be honoured.
+    AXIAM_CHECK(auth.try_authenticate(key.make_jwt("EdDSA", claims("\"exp\":1785700900.5")))
                     .has_value());
-    AXIAM_CHECK_FALSE(auth.try_authenticate(key.make_jwt("EdDSA", claims("\"exp\":1785600000.0")))
-                          .has_value());
-    AXIAM_CHECK_FALSE(auth.try_authenticate(key.make_jwt("EdDSA", claims("\"exp\":1785700900.5")))
+    AXIAM_CHECK_FALSE(auth.try_authenticate(key.make_jwt("EdDSA", claims("\"exp\":1785600000.5")))
                           .has_value());
 }
 

@@ -321,17 +321,17 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     const auto sub_id = claims->find("sub_id");
     const auto events = claims->find("events");
     if (jti == claims->end() || !jti->is_string() || jti->get<std::string>().empty() ||
-        iat == claims->end() || !detail::numeric_date(*iat) || sub_id == claims->end() ||
+        iat == claims->end() || !detail::numeric_date(*iat, detail::Round::kUp) || sub_id == claims->end() ||
         !sub_id->is_object() || events == claims->end() || !events->is_object() ||
         events->size() != 1) {
         refuse(SetFailureReason::kInvalidRequest,
-               "a SET needs a jti, a whole-second iat, an object sub_id and exactly one event");
+               "a SET needs a jti, a numeric iat, an object sub_id and exactly one event");
     }
-    if (claims->contains("nbf") && !detail::numeric_date((*claims)["nbf"])) {
+    if (claims->contains("nbf") && !detail::numeric_date((*claims)["nbf"], detail::Round::kUp)) {
         refuse(SetFailureReason::kInvalidRequest, "nbf is not a usable time");
     }
     // The age range (H-116).
-    const std::int64_t issued = *detail::numeric_date(*iat);
+    const std::int64_t issued = *detail::numeric_date(*iat, detail::Round::kUp);
     const std::int64_t at = unix_seconds(wall_now());
     // Saturated: a window longer than all of history leaves every iat young enough.
     const std::int64_t window =

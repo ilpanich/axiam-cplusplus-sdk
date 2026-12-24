@@ -62,15 +62,15 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   rule 1).
 - A captured SET is no longer accepted again after the replay window (contract 1.75 draft, §32.7
   steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
-  whole number of seconds from 0 to year 9999 (`5.0` counts). New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
+  number from 0 to year 9999, fractions included. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
 - A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
   verifies anything, on the access, ID, logout and SET paths (contract 1.75 draft, §12.4 rule 1;
   CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.
 - Every time claim of an access, ID, logout token and SET (`exp`, `nbf`, `iat`, and `exp` in a
-  permission entry) must be a whole number of seconds from 0 to year 9999 (`5.0` and `1e10` count),
-  and is judged before any time is compared. **Breaking:** a fractional value, previously accepted,
-  now refuses the token. A logout token's `nbf` is now honoured. Introspection reports an unusable
-  value as absent.
+  permission entry) must be a number from 0 to year 9999, and is judged before any time is
+  compared. Fractions are accepted (RFC 7519) and rounded so that a token never lives longer:
+  `exp` down, `nbf` and `iat` up. A logout token's `nbf` is now honoured. Introspection reports an
+  unusable value as absent.
 - An ID token needs a non-empty string `sub`; one without is refused with `OidcValidationError`
   (`invalid_signature`, the catch-all of the closed reason vocabulary).
 - A server number no 64-bit integer holds is never converted (undefined behaviour): a model decode

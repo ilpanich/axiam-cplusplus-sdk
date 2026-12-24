@@ -997,7 +997,7 @@ AXIAM_TEST("1.75: an ID token's times are range checked, and its sub is a string
     for (const char* bad : {",\"exp\":1e300", ",\"exp\":18446744073709551615", ",\"exp\":-1",
                             ",\"iat\":1e300", ",\"iat\":-1e300", ",\"nbf\":1e300",
                             ",\"nbf\":9223372036854775807", ",\"nbf\":-1e300", ",\"sub\":42",
-                            ",\"exp\":4000000000.5", ",\"iat\":1.5", ",\"nbf\":\"1\""}) {
+                            ",\"nbf\":\"1\""}) {
         Fixture f;
         axtest::TestKey key;
         f.replies->jwks_body = key.jwks_json();
@@ -1031,6 +1031,17 @@ AXIAM_TEST("1.75: an ID token needs a non-empty string sub") {
         }
         AXIAM_CHECK(reason == axiam::OidcValidationReason::kInvalidSignature);
     }
+}
+
+AXIAM_TEST("1.75: an ID token's fractional times are accepted") {
+    Fixture f;
+    axtest::TestKey key;
+    f.replies->jwks_body = key.jwks_json();
+    const std::string claims = good_claims(",\"exp\":" + std::to_string(now() + 900) +
+                                           ".5,\"iat\":" + std::to_string(now() - 5) + ".5,\"nbf\":1.5");
+    f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", claims))}};
+    auto client = make_client(f);
+    AXIAM_REQUIRE_NOTHROW(client.oidc_exchange(exchange_params()));
 }
 
 AXIAM_TEST("1.75: introspection drops a time no clock can hold") {

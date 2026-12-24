@@ -276,7 +276,7 @@ public:
     ///  6. `iss` equal to the configured issuer [invalid_issuer];
     ///  7. `aud` equal to, or an array containing, the audience [invalid_audience];
     ///  8. no `exp`, no `sub`; a non-empty `jti`, an object `sub_id`; `events` with
-    ///     exactly one member; a whole-second `iat` no older than the replay window and
+    ///     exactly one member; a numeric `iat` no older than the replay window and
     ///     no more than kSetFutureSkew ahead [invalid_request]. The receiver
     ///     needs a synchronized clock;
     ///  9. a `jti` not seen within the replay window [replayed] — recorded only

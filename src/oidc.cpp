@@ -361,7 +361,8 @@ std::optional<std::int64_t> opt_int(const json& j, const char* key) {
 /// A signed token's NumericDate (`exp`, `iat`, `nbf`), range checked.
 std::optional<std::int64_t> opt_time(const json& j, const char* key) {
     if (!j.contains(key)) return std::nullopt;
-    return detail::numeric_date(j[key]);
+    return detail::numeric_date(
+        j[key], std::string_view(key) == "exp" ? detail::Round::kDown : detail::Round::kUp);
 }
 
 /// base64url without padding (RFC 4648 §5).
