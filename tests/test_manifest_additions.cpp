@@ -432,6 +432,165 @@ AXIAM_TEST("§27.6.1 item 2: a failed rebind assign restores the previous bindin
     AXIAM_CHECK(report.failed_binding->find(kResourceId) != std::string::npos);
 }
 
+AXIAM_TEST("S2-R6: a 404 on unassign counts as removed and the change goes on") {
+    auto st = std::make_shared<FakeState>();
+    int assign_calls = 0;
+    std::vector<std::string> assign_resource_ids;
+    st->router = [&](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(json::array({resource_json(kResourceId, "docs", "{}"),
+                                          resource_json(kResourceIdTwo, "eng", "{}")})));
+        }
+        if (req.method == "GET" && req.url.find("/roles") != std::string::npos &&
+            req.url.find("/groups") == std::string::npos) {
+            return ok(page_of(json::array({role_json(kRoleId, "editor")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups") != std::string::npos &&
+            req.url.find("/roles") == std::string::npos) {
+            return ok(page_of(json::array({group_json(kGroupId, "g")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups/") != std::string::npos &&
+            req.url.find("/roles") != std::string::npos) {
+            return status_only(
+                200, json::array({role_assignment_json(role_json(kRoleId, "editor"), kResourceId,
+                                                       std::nullopt, std::nullopt)}));
+        }
+        if (req.method == "DELETE" && req.url.find("/roles/") != std::string::npos) {
+            return status_only(404, json{{"error", "not_found"}});
+        }
+        if (req.method == "POST" && req.url.find("/roles/") != std::string::npos &&
+            req.url.find("/groups") != std::string::npos) {
+            ++assign_calls;
+            const auto body = json::parse(req.body);
+            assign_resource_ids.push_back(body.value("resource_id", std::string("<none>")));
+            return ok_empty();
+        }
+        return ok_empty();
+    };
+    auto client = login_client(st);
+    client.login("a", "b");
+
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = "g";
+    group.name = "g";
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
+
+    Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
+               role_entity("r", "editor"), group}};
+
+    const auto report = client.management().manifest().apply(m);
+    AXIAM_CHECK(report.complete());
+    AXIAM_CHECK(assign_calls == 1);
+}
+
+AXIAM_TEST("S2-R6: a failed assign after a 404 restores nothing") {
+    auto st = std::make_shared<FakeState>();
+    int assign_calls = 0;
+    std::vector<std::string> assign_resource_ids;
+    st->router = [&](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(json::array({resource_json(kResourceId, "docs", "{}"),
+                                          resource_json(kResourceIdTwo, "eng", "{}")})));
+        }
+        if (req.method == "GET" && req.url.find("/roles") != std::string::npos &&
+            req.url.find("/groups") == std::string::npos) {
+            return ok(page_of(json::array({role_json(kRoleId, "editor")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups") != std::string::npos &&
+            req.url.find("/roles") == std::string::npos) {
+            return ok(page_of(json::array({group_json(kGroupId, "g")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups/") != std::string::npos &&
+            req.url.find("/roles") != std::string::npos) {
+            return status_only(
+                200, json::array({role_assignment_json(role_json(kRoleId, "editor"), kResourceId,
+                                                       std::nullopt, std::nullopt)}));
+        }
+        if (req.method == "DELETE" && req.url.find("/roles/") != std::string::npos) {
+            return status_only(404, json{{"error", "not_found"}});
+        }
+        if (req.method == "POST" && req.url.find("/roles/") != std::string::npos &&
+            req.url.find("/groups") != std::string::npos) {
+            ++assign_calls;
+            const auto body = json::parse(req.body);
+            assign_resource_ids.push_back(body.value("resource_id", std::string("<none>")));
+            if (assign_calls == 1) return status_only(500, json{{"message", "server error"}});
+            return ok_empty();
+        }
+        return ok_empty();
+    };
+    auto client = login_client(st);
+    client.login("a", "b");
+
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = "g";
+    group.name = "g";
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
+
+    Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
+               role_entity("r", "editor"), group}};
+
+    const auto report = client.management().manifest().apply(m);
+    AXIAM_CHECK(!report.complete());
+    AXIAM_CHECK(assign_calls == 1);  // this run removed nothing, so it puts nothing back
+    AXIAM_CHECK(!report.restore_attempted);
+}
+
+// A Remove (the second half of a move) that answers 404 is done too; the same call made by
+// the application still reports it.
+AXIAM_TEST("S2-R6: a 404 on a manifest Remove is done, on a direct unassign it is reported") {
+    auto st = std::make_shared<FakeState>();
+    int deletes = 0;
+    st->router = [&](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
+        if (req.method == "DELETE") {
+            ++deletes;
+            return status_only(404, json{{"error", "not_found"}});
+        }
+        if (req.method == "GET" && req.url.find("/groups/") != std::string::npos &&
+            req.url.find("/roles") != std::string::npos) {
+            return status_only(
+                200, json::array({role_assignment_json(role_json(kRoleId, "editor"), kResourceId,
+                                                       std::nullopt, std::nullopt),
+                                  role_assignment_json(role_json(kRoleId, "editor"), kResourceIdTwo,
+                                                       std::nullopt, std::nullopt)}));
+        }
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(json::array({resource_json(kResourceId, "docs", "{}"),
+                                          resource_json(kResourceIdTwo, "eng", "{}")})));
+        }
+        if (req.method == "GET" && req.url.find("/roles") != std::string::npos) {
+            return ok(page_of(json::array({role_json(kRoleId, "editor")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups") != std::string::npos) {
+            return ok(page_of(json::array({group_json(kGroupId, "g")})));
+        }
+        return ok_empty();
+    };
+    auto client = login_client(st);
+    client.login("a", "b");
+
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = "g";
+    group.name = "g";
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), std::nullopt}};
+    Manifest m{{resource_entity("docs", "docs", std::nullopt), role_entity("r", "editor"), group}};
+
+    const auto report = client.management().manifest().apply(m);
+    AXIAM_CHECK(report.complete());
+    AXIAM_CHECK(deletes == 1);
+
+    AXIAM_REQUIRE_THROWS_AS(
+        client.management().roles().unassign_from_group(kRoleId, kGroupId,
+                                                        std::string(kResourceIdTwo)),
+        NotFoundError);
+}
+
 // The other half of "report both outcomes": the restore ALSO fails. The ORIGINAL
 // failure is still what `failed`/`failure` report (§27.7 -- apply() does not swap in
 // the restore's own error as if it were the reason apply stopped), but

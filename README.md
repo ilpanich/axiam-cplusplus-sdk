@@ -2415,6 +2415,11 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   a refused `Remove` stops the run and says which assignment remains. An `Update` whose assign
   fails restores the previous assignment and reports both outcomes
   (`ApplyReport::restore_attempted`, `restore_succeeded`, `restore_error`, `failed_binding`).
+  A `404` on an unassign means the assignment is already gone (a 1.75 server answers it for a
+  scope the subject does not hold the role on): `apply` counts it as removed and goes on, and
+  restores nothing it did not remove. The response does not tell an unknown role or subject apart
+  from that, and none of them leaves anything to remove. Other errors are reported as before, and a
+  direct `unassign_from_*` call still throws `NotFoundError`.
   Only a change of `inherit` alone, on the same scope, unassigns before it assigns. **If the
   process ends between the two calls, the subject holds neither binding until the next `apply`.**
   If the role has a `deny` grant, losing it for that time widens the subject's access.

@@ -947,20 +947,35 @@ void perform_binding(const ManagementApi& api, PlannedChange& change, const Reso
             api.roles().assign_to_service_account(role_id, request);
         }
     };
-    const auto unassign = [&] {
-        if (group) {
-            api.roles().unassign_from_group(role_id, subject_id, binding.resource_id);
-        } else {
-            api.roles().unassign_from_service_account(role_id, subject_id, binding.resource_id);
+    // Returns whether THIS call removed the assignment. A 404 says the subject no longer
+    // holds what the plan wanted gone (contract 1.75, S2-R6), so it counts as done. The
+    // body carries only "not_found" and a message for a human, so an unknown role or
+    // subject is not told apart from an assignment already removed; either way there is
+    // nothing left to remove.
+    const auto unassign = [&]() -> bool {
+        try {
+            if (group) {
+                api.roles().unassign_from_group(role_id, subject_id, binding.resource_id);
+            } else {
+                api.roles().unassign_from_service_account(role_id, subject_id,
+                                                          binding.resource_id);
+            }
+        } catch (const NotFoundError&) {
+            return false;
         }
+        return true;
     };
 
     if (change.action == ChangeAction::Create) {
         assign(binding.inherit);
         return;
     }
-    unassign();
+    const bool removed = unassign();
     if (change.action == ChangeAction::Remove) return;
+    if (!removed) {
+        assign(binding.inherit);  // this run removed nothing, so there is nothing to restore
+        return;
+    }
     try {
         assign(binding.inherit);
     } catch (const AxiamError& original) {
