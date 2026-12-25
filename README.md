@@ -566,6 +566,17 @@ behaviour on the code.
 
 ### Webhook signature verification (§13)
 
+AXIAM signs every delivery:
+`X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>`, where
+`v1 = HMAC-SHA256(secret, "<t>.<raw_body>")` and
+`v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")`.
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the server
+signs with the new and the previous secret until the grace window ends.
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+switch on `require_v2`: without it, somebody who captured a delivery can strip the new signature and
+replay the body for up to five minutes under another delivery id.
+
 ```cpp
 #include <axiam/webhook.hpp>
 
@@ -575,6 +586,7 @@ behaviour on the code.
 axiam::webhook::Options opts;
 opts.event_type  = request.header("X-Axiam-Event");
 opts.delivery_id = request.header("X-Axiam-Delivery");
+opts.require_v2  = true;  // server 1.75 or later
 // opts.tolerance defaults to 300s, applied in BOTH directions.
 
 auto result = axiam::webhook::verify(
@@ -586,12 +598,24 @@ auto result = axiam::webhook::verify(
 if (!result) {
     return respond(400, result.error_message());   // typed, never leaks the MAC
 }
-// result.event.delivery_id is the at-least-once dedup key: a retry replays a
-// valid signature inside the freshness window, so keep a short-lived seen-set
-// if your handler is not idempotent.
-handle(result.event);
+
+// Deduplicate on (this webhook, delivery_id), from a v2 result only.
+std::string key;
+if (result.event.signature_version == axiam::webhook::SignatureVersion::kV2) {
+    key = "orders-webhook:" + result.event.delivery_id;
+    if (seen.contains(key)) return respond(200, "");
+}
+if (!handle(result.event)) return respond(500, "try again");
+if (!key.empty()) seen.add(key, std::chrono::hours(24));  // only after the work succeeded
+return respond(200, "");
 ```
 
+**Deduplication.** The SDK ships no store. The key is the webhook plus `delivery_id`, only from a
+result verified with `v2`; keep it at least as long as the webhook retries and never less than
+24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With a
+`v1` result there is no safe key. Give each webhook its own secret.
+
+After `v1`, `delivery_id` is empty and `event_type` is the body's `event` member.
 `verify_or_throw(...)` is the exception-based twin (`axiam::webhook::VerifyException`).
 
 ---

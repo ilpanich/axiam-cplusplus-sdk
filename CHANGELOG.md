@@ -6,6 +6,21 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- `webhook::verify` checks the `v2` signature, which covers the delivery id and the event type, when
+  `Options::delivery_id` and `event_type` are both set. With a `v2` present, a wrong `v2` is refused
+  whatever `v1` says.
+- New: `Options::require_v2` (off by default), `Event::signature_version`, enum `SignatureVersion`.
+  Members were added at the end of `Options` and `Event` (covered by ABI 8). A header with only `v2`
+  is accepted.
+- **Behaviour changes:** unsigned header values are no longer returned: after `v1` (every server
+  older than 1.75) `delivery_id` is empty and `event_type` is the body's `event` member. A stale
+  delivery is now reported as stale before its signature is checked.
+- Deduplicate on webhook plus `delivery_id` from a `v2` result only, keep it at least 24 hours, mark
+  it done after the work succeeded.
+- Upgrade order: the server, then the SDK, pass the two headers, then switch `require_v2` on.
+
 ### Upgrade notes
 
 - **Breaking: `apply` now removes role assignments.** For each role a group's or service account's

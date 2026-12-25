@@ -126,6 +126,8 @@ add_executable(axiam_cpp_tests
   test_jwks_stale.cpp
   test_authenticator.cpp
   test_webhook.cpp
+  # CONTRACT.md §13 (contract 1.75): the shared v2 signature vectors.
+  test_webhook_v2.cpp
   test_uma.cpp
   test_uma_challenge.cpp
   test_oidc.cpp
@@ -178,6 +180,9 @@ target_compile_definitions(axiam_cpp_tests
 
 target_compile_definitions(axiam_cpp_tests PRIVATE
   AXIAM_REACTOR_VECTORS="${CMAKE_SOURCE_DIR}/examples/reactor/reactor_v2_reference_vectors.json")
+
+target_compile_definitions(axiam_cpp_tests PRIVATE
+  AXIAM_WEBHOOK_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/testdata/webhook-signature-vectors.json")
 
 target_include_directories(axiam_cpp_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}

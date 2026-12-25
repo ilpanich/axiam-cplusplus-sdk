@@ -62,8 +62,11 @@ AXIAM_TEST("webhook: valid signature and fresh timestamp is accepted") {
     AXIAM_CHECK(static_cast<bool>(r));
     AXIAM_CHECK(r.error == wh::VerifyError::kNone);
     AXIAM_CHECK(r.event.timestamp == kNow);
+    // A v1 result: the event type is the body's, and the unsigned delivery
+    // header is not returned (contract 1.75).
     AXIAM_CHECK(r.event.event_type == "user.created");
-    AXIAM_CHECK(r.event.delivery_id == "01JQDELIVERY");
+    AXIAM_CHECK(r.event.delivery_id.empty());
+    AXIAM_CHECK(r.event.signature_version == wh::SignatureVersion::kV1);
     AXIAM_CHECK(r.event.body == kBody);
 }
 
