@@ -604,22 +604,27 @@ if (!result) {
 std::string key;
 if (result.event.signature_version == axiam::webhook::SignatureVersion::kV2) {
     key = "orders-webhook:" + result.event.delivery_id;
-    if (!store.claim(key, std::chrono::seconds(60))) return respond(200, "");
+    if (!store.claim(key, std::chrono::seconds(30))) {
+        // Done: 200, without doing the work again. Still in progress: 503.
+        return respond(store.is_done(key) ? 200 : 503, "");
+    }
 }
 if (!handle(result.event)) {
     if (!key.empty()) store.release(key);  // let the retry run
     return respond(500, "try again");
 }
-if (!key.empty()) store.extend(key, std::chrono::hours(24));  // only after the work succeeded
+if (!key.empty()) store.done(key, std::chrono::hours(24));  // only after the work succeeded
 return respond(200, "");
 ```
 
 **Deduplication.** The SDK ships no store. The key is the webhook plus `delivery_id`, only from a
-result verified with `v2`; keep it at least as long as the webhook retries and never less than
-24 hours. Claim it atomically with a short lease (set-if-absent), do the work, then extend it to at
-least 24 hours; release it if the work failed (a separate "seen?" check lets two concurrent deliveries
-both run). Never key on the signature, `t` or the body. With a
-`v1` result there is no safe key. Give each webhook its own secret.
+result verified with `v2`. A key that is **done** is answered `2xx` without doing the work again. One
+that is **in progress** is answered `503`, so that the sender tries again. A **new** one is claimed
+atomically with a short lease (set-if-absent), then the work is done, then the key is marked done and
+kept at least as long as the webhook retries and never less than 24 hours; release it on failure. The
+server retries at most `retry_policy.max_retries` times (5 by default, possibly 0), so the lease must
+be shorter than the retry time that remains. Never key on the signature, `t` or the body. With a `v1`
+result there is no safe key. Give each webhook its own secret.
 
 After `v1`, `delivery_id` is empty and `event_type` is the body's `event` member. **It may be empty**:
 AXIAM's user events have no `event` member. Do not read `X-Axiam-Event` instead, which `v1` does not
@@ -744,7 +749,10 @@ retried by this call.
 refresh, so a late answer of an earlier session changes nothing in the current one. `logout()` and
 `close()` drop the session at once, whatever the server answers. `logout()` then waits for a refresh
 already on the wire, refreshes once itself if the access token is gone or refused, and throws unless
-the server answered `204` or refused that refresh with `401`; until the next sign-in an
+the logout is answered `204`; a refused refresh of its own is an error too, because it does not prove
+that the session is over, and a refresh already on the wire that fails still lets the logout be sent
+once. **After a failed `logout()` do not tell the person that they are signed out**: say that the
+sign-out could not be confirmed. Until the next sign-in an
 authenticated call throws `AuthError` without a request. A request, retry, poll or manifest
 operation that a sign-in, logout or `close()` overtook throws `AuthError`: nothing is repeated under
 another account, and a sign-in that a logout overtook signs nobody in. A `device_login` or

@@ -174,6 +174,9 @@ private:
             } else if (path == "/api/v1/auth/refresh") {
                 reply.cookies = session("a-rotated");
                 reply.body = R"({"expires_in":900})";
+            } else if (path == "/api/v1/auth/logout") {
+                reply.status = 204;
+                reply.body.clear();
             } else if (path == "/api/v1/auth/federation/providers") {
                 reply.body = R"({"providers":[]})";
             } else if (path == "/api/v1/authz/check") {

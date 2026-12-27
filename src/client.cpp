@@ -854,14 +854,16 @@ void Client::logout() {
     // logout sends, and its single-use token is not presented a second time.
     const std::lock_guard<std::mutex> wire(old->wire);
     using Refresh = detail::Session::Refresh;
-    const bool refused = in_flight && old->last_refresh == Refresh::kRefused;
-    const bool failed = in_flight && old->last_refresh == Refresh::kFailed;
+    // A refused refresh in flight is a failed one like any other: it does not prove that the
+    // session is over.
+    const bool failed = in_flight && (old->last_refresh == Refresh::kRefused ||
+                                      old->last_refresh == Refresh::kFailed);
 
     const auto send_logout = [&] {
         return p_->send_in(old, "POST", "/api/v1/auth/logout", "{}");
     };
-    // One refresh with the detached credentials, for this logout only. True when the
-    // server refuses it: the session is over there already.
+    // One refresh with the detached credentials, for this logout only. Throws when it is
+    // refused (401 too).
     const auto refresh_once = [&] {
         HttpRequest req;
         {
@@ -870,9 +872,7 @@ void Client::logout() {
         }
         p_->refresh_count.fetch_add(1);
         const HttpResponse resp = p_->send_raw(req, old.get());
-        if (resp.status == 401) return true;
         if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
-        return false;
     };
 
     bool refreshed = false;
@@ -882,18 +882,22 @@ void Client::logout() {
     };
     // Only the bundled jar can say that the access cookie has expired; with a transport of
     // the application's own the 401 below says it.
-    if (refreshable && !refused && !failed && !holds("axiam_access") && holds("axiam_refresh")) {
-        if (refresh_once()) return;
+    if (refreshable && !failed && !holds("axiam_access") && holds("axiam_refresh")) {
+        refresh_once();
         refreshed = true;
     }
     HttpResponse resp = send_logout();
-    if (resp.status == 401 && refreshable && refused) return;
     if (resp.status == 401 && refreshable && !refreshed && !failed &&
         (!old->jar || holds("axiam_refresh"))) {
-        if (refresh_once()) return;
+        refresh_once();
         resp = send_logout();
     }
-    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
+    // Only a 204 is success (§9 rule 9).
+    if (resp.status >= 200 && resp.status < 300 && resp.status != 204) {
+        throw NetworkError("logout failed: answered " + std::to_string(resp.status) +
+                           " instead of 204");
+    }
+    if (resp.status != 204) Client::Impl::raise_for_status(resp);
 }
 
 Client& Client::acting_tenant(const std::string& tenant_id) {

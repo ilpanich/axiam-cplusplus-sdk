@@ -233,6 +233,9 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
                 200, R"({"session_id":"s","expires_in":900,"user":{"id":"u","username":"a",)"
                      R"("email":"a@x.io","tenant_id":"t","tenant_slug":"acme"}})");
         }
+        if (req.url.find("/auth/logout") != std::string::npos) {
+            return axtest::json_response(204, "");
+        }
         return axtest::json_response(200, R"({"allowed":true,"results":[]})");
     };
     Client c = Client::builder()

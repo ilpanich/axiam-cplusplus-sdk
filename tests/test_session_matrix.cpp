@@ -1211,7 +1211,7 @@ AXIAM_TEST("matrix row 17: an expired access cookie: refresh once, then log out 
             refresh->reply(refresh_status);
         }
         const auto result = ended(leaving, "logout");
-        AXIAM_CHECK(result.empty() == (refresh_status != 500));
+        AXIAM_CHECK(result.empty() == (refresh_status == 200));
         AXIAM_CHECK(s.count(kRefresh) == 1);
         AXIAM_CHECK(s.count(kLogout) == (refresh_status == 200 ? 1U : 0U));
         signed_out(s, c);
@@ -1237,7 +1237,9 @@ AXIAM_TEST("matrix row 17: a logout answered 401 is refreshed once and sent once
 }
 
 AXIAM_TEST("matrix row 17: logout while a refresh is in flight does not present its token again") {
-    for (const int status : {401, 500}) {
+    // A failed refresh, a 401 too, still lets the logout go out, once, with the token held.
+    for (const auto& [status, answer] :
+         {std::pair{401, 204}, std::pair{401, 401}, std::pair{500, 204}, std::pair{500, 401}}) {
         Server s;
         Client c = builder_for(s).build();
         sign_in(s, c, a);
@@ -1251,11 +1253,23 @@ AXIAM_TEST("matrix row 17: logout while a refresh is in flight does not present 
             AXIAM_REQUIRE(detached.get_future().wait_for(kBound) == std::future_status::ready);
         }
         held->reply(status);
-        s.next(kLogout)->reply(401);
-        AXIAM_CHECK(ended(leaving, "logout").empty() == (status == 401));
+        s.next(kLogout)->reply(answer);
+        AXIAM_CHECK(ended(leaving, "logout").empty() == (answer == 204));
         AXIAM_CHECK(ended(refreshing, "refresh") == "auth");
         AXIAM_CHECK(s.count(kRefresh) == 1);
         AXIAM_CHECK(s.count(kLogout) == 1);
+    }
+}
+
+AXIAM_TEST("matrix row 17: only a 204 of the logout is success") {
+    for (const int status : {200, 202}) {
+        Server s;
+        Client c = builder_for(s).build();
+        sign_in(s, c, a);
+        auto leaving = in_background([&c] { c.logout(); });
+        s.next(kLogout)->reply(status);
+        AXIAM_CHECK_FALSE(ended(leaving, "logout").empty());
+        signed_out(s, c);
     }
 }
 

@@ -492,7 +492,7 @@ AXIAM_TEST("§17.1 rule 9: the memo is cleared on a credential change") {
     auto st = std::make_shared<axtest::FakeState>();
     ClientOpts opts;
     opts.memo_ttl = 5000ms;
-    auto c = make_client(st, Script{{200}}, opts);
+    auto c = make_client(st, Script{{200, 204, 200}}, opts);  // the logout: 204
     c.check_access("read", "r-1");
     c.check_access("read", "r-1");
     AXIAM_REQUIRE(st->count() == 1);

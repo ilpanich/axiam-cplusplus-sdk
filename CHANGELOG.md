@@ -6,6 +6,21 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
+
+- **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before: it
+  returned), and for any answer of the logout other than `204`. The client is cleared either way.
+  After an exception, do not tell the person that they are signed out.
+- A refresh already on the wire that is answered `401` no longer ends the call: the logout is sent
+  once with the access token held, and success is its `204`.
+
+### Changed: the webhook signature header is read as the contract says (CONTRACT §13.3, contract 1.75)
+
+- An element without `=` is a key with an empty value, and an empty `v1` or `v2` is a signature that
+  matches nothing; neither refuses the header any more. Only spaces and tabs are removed around keys
+  and values. The 40 shared vectors are vendored.
+- The README deduplication example answers `503` for a delivery still in progress, not `200`.
+
 ### Fixed: the §27 generator matches the pagination fix
 
 - `scripts/gen_management.py` still wrote the old `Page::next_request()`, so the drift check failed
