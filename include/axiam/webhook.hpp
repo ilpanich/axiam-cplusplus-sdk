@@ -13,7 +13,7 @@
 // v1 covers neither. A version occurs twice while a rotated secret is in its
 // grace window.
 //
-// Pass both headers in Options. When your AXIAM server is 1.75 or later, set
+// Pass both headers in Options. When your server is AXIAM 1.8.0 or later, set
 // `require_v2`: without it, somebody who captured a delivery can strip the new
 // signature and replay the body for up to five minutes under another delivery
 // id.

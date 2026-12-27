@@ -1604,11 +1604,11 @@ AXIAM_TEST("§27.9: a refused Create removes nothing, and a refused Remove says 
     for (const auto kind : kSubjects) {
         Tenant refused_create(kind);
         refused_create.held = {Tenant::row(kResourceId)};
-        refused_create.assign_status = 409;  // a server older than contract 1.75
+        refused_create.assign_status = 409;  // a server older than AXIAM 1.8.0
         const auto first = applied(refused_create, refused_create.manifest({kOnB}));
         AXIAM_CHECK(!first.complete());
         AXIAM_CHECK(refused_create.writes == Lines{"assign b"});
-        AXIAM_CHECK(first.failure.find("1.75") != std::string::npos);
+        AXIAM_CHECK(first.failure.find("AXIAM 1.8.0 or later") != std::string::npos);
 
         Tenant refused_remove(kind);
         refused_remove.held = {Tenant::row(kResourceId), Tenant::row(kResourceIdTwo)};

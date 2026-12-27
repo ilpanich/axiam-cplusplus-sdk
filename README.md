@@ -573,7 +573,7 @@ AXIAM signs every delivery:
 `v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the server
 signs with the new and the previous secret until the grace window ends.
 
-Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server is AXIAM 1.8.0 or later,
 switch on `require_v2`: without it, somebody who captured a delivery can strip the new signature and
 replay the body for up to five minutes under another delivery id.
 
@@ -586,7 +586,7 @@ replay the body for up to five minutes under another delivery id.
 axiam::webhook::Options opts;
 opts.event_type  = request.header("X-Axiam-Event");
 opts.delivery_id = request.header("X-Axiam-Delivery");
-opts.require_v2  = true;  // server 1.75 or later
+opts.require_v2  = true;  // AXIAM 1.8.0 or later
 // opts.tolerance defaults to 300s, applied in BOTH directions.
 
 auto result = axiam::webhook::verify(
@@ -2423,7 +2423,7 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   a refused `Remove` stops the run and says which assignment remains. An `Update` whose assign
   fails restores the previous assignment and reports both outcomes
   (`ApplyReport::restore_attempted`, `restore_succeeded`, `restore_error`, `failed_binding`).
-  A `404` on an unassign means the assignment is already gone (a 1.75 server answers it for a
+  A `404` on an unassign means the assignment is already gone (AXIAM 1.8.0 or later answers it for a
   scope the subject does not hold the role on): `apply` counts it as removed and goes on, and
   restores nothing it did not remove. The response does not tell an unknown role or subject apart
   from that, and none of them leaves anything to remove. Other errors are reported as before, and a
@@ -2438,7 +2438,7 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   the organization. `plan` also refuses a binding on a resource name two resources share, and
   and two entries of one kind (permission, role, group or service account) with one name are
   refused by `validate`, naming both keys.
-  **Needs an AXIAM server that implements contract 1.75** to move a role or add a second
+  **Needs AXIAM 1.8.0 or later** to move a role or add a second
   scope: an older one answers the `Create` with `409` and `apply` stops there, leaving the
   old assignment in place.
 - **`service_accounts`** — reconciled by `name`, which the server does not

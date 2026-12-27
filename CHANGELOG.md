@@ -13,7 +13,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
-- A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
+- AXIAM 1.8.0 or later answers `404` when a role is unassigned on a scope the subject does not hold it on.
   `manifest().apply` counts that as removed, for a `Remove` and for the first half of an `Update`,
   and goes on; other errors are reported as before. Only AXIAM's own `404` (a JSON object whose
   `error` is `not_found`) counts: a proxy's page or an empty body fails the step. If the assign then
@@ -29,8 +29,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - New: `Options::require_v2` (off by default), `Event::signature_version`, enum `SignatureVersion`.
   Members were added at the end of `Options` and `Event` (covered by ABI 8). A header with only `v2`
   is accepted.
-- **Behaviour changes:** unsigned header values are no longer returned: after `v1` (every server
-  older than 1.75) `delivery_id` is empty and `event_type` is the body's `event` member, which
+- **Behaviour changes:** unsigned header values are no longer returned: after `v1` (every server older
+  than AXIAM 1.8.0) `delivery_id` is empty and `event_type` is the body's `event` member, which
   **may be empty** (AXIAM's user events have no such member; do not read `X-Axiam-Event` instead,
   upgrade the server first). A stale
   delivery is now reported as stale before its signature is checked.
@@ -44,7 +44,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `roles[]` names, the list is complete: an assignment of that role on a scope the manifest does not
   list (tenant-wide or a resource), a hand-made one included, is unassigned. Run `plan` first and
   read its `remove` lines; list every scope you want to keep. **Moving a role, or giving it a second
-  scope, needs an AXIAM server that implements contract 1.75**; an older one answers `409` and
+  scope, needs AXIAM 1.8.0 or later**; an older one answers `409` and
   `apply` stops with the old assignment in place. This SDK release must not be published before that
   server release.
 - **Source: `ChangeAction` gained `Remove`** (check exhaustive `switch`es), and a plan now holds one
