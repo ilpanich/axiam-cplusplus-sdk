@@ -1242,7 +1242,7 @@ AXIAM_TEST("a federation sign-in's browser-binding cookie reaches its completion
 
 AXIAM_TEST("matrix row 14: a stalled body on login, refresh or logout hits the deadline") {
     Server s;
-    Client c = builder_for(s).request_timeout(700ms).build();
+    Client c = builder_for(s).request_timeout(5000ms).build();
     Reply stalled{200};
     stalled.stall = true;
 

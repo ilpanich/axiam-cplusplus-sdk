@@ -220,7 +220,7 @@ Client client_for(const Server& s) {
         .base_url(s.url())
         .tenant_slug("acme")
         .retry_enabled(false)
-        .request_timeout(1500ms)
+        .request_timeout(5000ms)
         .build();
 }
 

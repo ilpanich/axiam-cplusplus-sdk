@@ -228,7 +228,7 @@ void handle_one(int listen_fd, const std::string& server_crt, const std::string&
                               std::strlen(kBody), kBody);
         // The lesson: mark complete BEFORE the response leaves.
         if (out_ok) *out_ok = true;
-        if (n > 0) SSL_write(ssl, resp, n);
+        if (n > 0 && n < static_cast<int>(sizeof(resp))) SSL_write(ssl, resp, n);
     }
 
     SSL_shutdown(ssl);
