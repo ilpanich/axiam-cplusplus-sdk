@@ -3107,3 +3107,16 @@ printed (`Sensitive`, or held only as an OpenSSL key).
   documents both adapters above; the guard interface is already
   framework-agnostic, but neither framework is vendored here, so there is no
   `examples/*.cpp` that actually links and runs one yet.
+
+## Server behaviour to know (AXIAM 1.8.0 or later)
+
+- **`prompt` and `max_age=0`.** For a client registered to honour them, an authorization request
+  can end in `login_required`. Do not retry it automatically, and never send `axiam_login_hop` or
+  `axiam_consent_hop`.
+- **OPAQUE and the password sign-in.** If you fall back from a failed OPAQUE exchange to a password
+  sign-in, one mistyped password counts as **two** failed attempts.
+- **Apple sign-in settings.** Setting or clearing `apple_team_id` / `apple_key_id` on a federation
+  configuration needs `client_secret` in the same request, else `400`.
+- **Lock reports.** While a report is open, a `users.update` that sets `status` to `Active` or
+  `PendingVerification` answers `409`, as `users.unlock` does. After an unlock do not assume that
+  the account is `Active`: read `account_status` of the answer.
