@@ -6,11 +6,19 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Fixed: the §27 generator matches the pagination fix
+
+- `scripts/gen_management.py` still wrote the old `Page::next_request()`, so the drift check failed
+  and a regeneration would have undone the walk-by-rows-received fix. The generator now writes it.
+
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
 - A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
   `manifest().apply` counts that as removed, for a `Remove` and for the first half of an `Update`,
-  and goes on; other errors are reported as before. A direct `roles().unassign_from_*` call still
+  and goes on; other errors are reported as before. Only AXIAM's own `404` (a JSON object whose
+  `error` is `not_found`) counts: a proxy's page or an empty body fails the step. If the assign then
+  fails, the message says that the previous assignment was already gone and the subject holds no such
+  binding. A direct `roles().unassign_from_*` call still
   throws `NotFoundError`.
 
 ### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
@@ -22,10 +30,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   Members were added at the end of `Options` and `Event` (covered by ABI 8). A header with only `v2`
   is accepted.
 - **Behaviour changes:** unsigned header values are no longer returned: after `v1` (every server
-  older than 1.75) `delivery_id` is empty and `event_type` is the body's `event` member. A stale
+  older than 1.75) `delivery_id` is empty and `event_type` is the body's `event` member, which
+  **may be empty** (AXIAM's user events have no such member; do not read `X-Axiam-Event` instead,
+  upgrade the server first). A stale
   delivery is now reported as stale before its signature is checked.
-- Deduplicate on webhook plus `delivery_id` from a `v2` result only, keep it at least 24 hours, mark
-  it done after the work succeeded.
+- Deduplicate on webhook plus `delivery_id` from a `v2` result only: claim it atomically with a
+  short lease, extend to at least 24 hours after the work succeeded, release it on failure.
 - Upgrade order: the server, then the SDK, pass the two headers, then switch `require_v2` on.
 
 ### Upgrade notes

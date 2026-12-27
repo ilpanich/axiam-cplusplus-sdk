@@ -1916,9 +1916,9 @@ def emit_api_header() -> str:
     out.extend(doc(
         "The page after this one -- same size and same term, advanced by exactly "
         "`limit`.\n\n"
-        "By the requested limit, not by how many items came back: §27.4 rule 4 stops "
-        "auto-paging on an EMPTY page, not a short one, and advancing by a short count "
-        "would re-request rows the caller has already seen.", "    "))
+        "This sees only the request, so it is right only for limits up to 200: AXIAM "
+        "returns at most 200 rows a page, and a larger limit would skip the rest. Walk "
+        "with `Page::next_request()`, which advances by the rows received.", "    "))
     out.append("    PageRequest next() const;")
     out.append("")
     out.extend(doc(
@@ -1957,11 +1957,19 @@ def emit_api_header() -> str:
     out.append("    auto end() const noexcept { return items.end(); }")
     out.append("")
     out.extend(doc(
-        "The request that would fetch the page after this one.\n\n"
+        "The request that would fetch the page after this one: this page's offset plus "
+        "the number of rows received, since the server may return fewer than `limit` "
+        "(AXIAM caps a page at 200). Stop walking on an empty page, or once "
+        "`request.offset + size()` has reached `total` -- some lists ignore the offset "
+        "and never answer an empty page.\n\n"
         "Carries this page's `search` term forward with it (§27.4 rule 4) -- that is "
         "`PageRequest::next()`'s job, so a walk written against `next_request()` filters "
         "every request of the walk rather than only its first.", "    "))
-    out.append("    PageRequest next_request() const { return request.next(); }")
+    out.append("    PageRequest next_request() const {")
+    out.append("        PageRequest next = request;")
+    out.append("        next.offset = request.offset + static_cast<std::int64_t>(items.size());")
+    out.append("        return next;")
+    out.append("    }")
     out.append("};")
     out.append("")
 

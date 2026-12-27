@@ -259,7 +259,13 @@ void Transport::raise_management_status(const std::string& operation, const Http
     // cannot drift from the rest of the SDK on 401, 403 or 5xx.
     const std::string where = operation + ": ";
     switch (resp.status) {
-        case 404: throw NotFoundError(where + "not found (HTTP 404)");
+        case 404: {
+            const auto j = nlohmann::json::parse(resp.body, nullptr, false);
+            if (j.is_object() && j.contains("error") && j["error"] == "not_found") {
+                throw AxiamNotFoundError(where + "not found (HTTP 404)");
+            }
+            throw NotFoundError(where + "not found (HTTP 404)");
+        }
         case 409: {
             // §36.4 (contract 1.62): a `409` body may name WHICH conflict in `reason_code`,
             // beside `error` and a `message` for a human. Surfaced verbatim and never

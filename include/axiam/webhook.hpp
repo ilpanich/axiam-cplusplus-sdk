@@ -25,9 +25,10 @@
 //
 // Dedup is the receiver's job; the SDK ships no store. The key is the webhook
 // plus Event::delivery_id, only from a result verified with v2; keep it at least
-// as long as the webhook retries and never less than 24 hours; mark it done
-// after the work succeeded. Never key on the signature, `t` or the body. With a
-// v1 result there is no safe key.
+// as long as the webhook retries and never less than 24 hours. Claim it
+// atomically with a short lease (set-if-absent), do the work, then extend it;
+// release it on failure. Never key on the signature, `t` or the body. With a v1
+// result there is no safe key.
 #pragma once
 
 #include <chrono>
@@ -72,7 +73,7 @@ struct Event {
     /// The `t=` value covered by the MAC.
     std::int64_t timestamp = 0;
     /// After v2 the signed X-Axiam-Event; after v1 the string member "event" of
-    /// the body, or empty.
+    /// the body, or empty (AXIAM's user events have no such member).
     std::string event_type;
     /// After v2 the signed X-Axiam-Delivery, the at-least-once dedup key; empty
     /// after v1.

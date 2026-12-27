@@ -22,6 +22,13 @@
 
 namespace axiam::management {
 
+/// A `404` whose body is AXIAM's own: a JSON object whose `error` is `not_found`. A private
+/// subtype, so the public class and its layout stay as they are.
+class AxiamNotFoundError final : public NotFoundError {
+public:
+    explicit AxiamNotFoundError(const std::string& message) : NotFoundError(message) {}
+};
+
 /// One `{name}` -> value substitution for a path template.
 struct PathValue {
     std::string name;

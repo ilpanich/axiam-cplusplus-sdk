@@ -485,6 +485,65 @@ AXIAM_TEST("S2-R6: a 404 on unassign counts as removed and the change goes on") 
     AXIAM_CHECK(assign_calls == 1);
 }
 
+AXIAM_TEST("S2-R6: a 404 that is not AXIAM's does not count as removed") {
+  for (const std::string& foreign :
+       {std::string(), std::string("<html>not found</html>"), std::string("{}"),
+        std::string("{\"error\":\"no_route\"}"), std::string("\"not_found\"")}) {
+    auto st = std::make_shared<FakeState>();
+    int assign_calls = 0;
+    std::vector<std::string> assign_resource_ids;
+    st->router = [&](const HttpRequest& req, FakeState&) -> HttpResponse {
+        if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
+        if (req.method == "GET" && req.url.find("/resources") != std::string::npos) {
+            return ok(page_of(json::array({resource_json(kResourceId, "docs", "{}"),
+                                          resource_json(kResourceIdTwo, "eng", "{}")})));
+        }
+        if (req.method == "GET" && req.url.find("/roles") != std::string::npos &&
+            req.url.find("/groups") == std::string::npos) {
+            return ok(page_of(json::array({role_json(kRoleId, "editor")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups") != std::string::npos &&
+            req.url.find("/roles") == std::string::npos) {
+            return ok(page_of(json::array({group_json(kGroupId, "g")})));
+        }
+        if (req.method == "GET" && req.url.find("/groups/") != std::string::npos &&
+            req.url.find("/roles") != std::string::npos) {
+            return status_only(
+                200, json::array({role_assignment_json(role_json(kRoleId, "editor"), kResourceId,
+                                                       std::nullopt, std::nullopt)}));
+        }
+        if (req.method == "DELETE" && req.url.find("/roles/") != std::string::npos) {
+            HttpResponse resp = status_only(404, json::object());
+            resp.body = foreign;
+            return resp;
+        }
+        if (req.method == "POST" && req.url.find("/roles/") != std::string::npos &&
+            req.url.find("/groups") != std::string::npos) {
+            ++assign_calls;
+            const auto body = json::parse(req.body);
+            assign_resource_ids.push_back(body.value("resource_id", std::string("<none>")));
+            return ok_empty();
+        }
+        return ok_empty();
+    };
+    auto client = login_client(st);
+    client.login("a", "b");
+
+    ManifestEntity group;
+    group.kind = ManifestKind::Group;
+    group.key = "g";
+    group.name = "g";
+    group.roles = {ManifestRoleBinding{"r", std::string("docs"), false}};
+
+    Manifest m{{resource_entity("docs", "docs", std::nullopt), resource_entity("eng", "eng", std::nullopt),
+               role_entity("r", "editor"), group}};
+
+    const auto report = client.management().manifest().apply(m);
+    AXIAM_CHECK(!report.complete());
+    AXIAM_CHECK(assign_calls == 0);
+  }
+}
+
 AXIAM_TEST("S2-R6: a failed assign after a 404 restores nothing") {
     auto st = std::make_shared<FakeState>();
     int assign_calls = 0;
@@ -538,6 +597,8 @@ AXIAM_TEST("S2-R6: a failed assign after a 404 restores nothing") {
     AXIAM_CHECK(!report.complete());
     AXIAM_CHECK(assign_calls == 1);  // this run removed nothing, so it puts nothing back
     AXIAM_CHECK(!report.restore_attempted);
+    AXIAM_CHECK(report.failure.find("the previous assignment was already gone; "
+                                     "the subject holds no such binding") != std::string::npos);
 }
 
 // A Remove (the second half of a move) that answers 404 is done too; the same call made by

@@ -893,6 +893,23 @@ private:
     std::optional<std::string> restore_error_;
 };
 
+// An Update whose unassign found nothing and whose assign then failed: the message has to say
+// that the subject holds neither binding. Carries the assign's `reason_code` into the report.
+class AlreadyGoneFailure : public AxiamError {
+public:
+    AlreadyGoneFailure(const std::string& original_message,
+                       std::optional<std::string> reason_code)
+        : AxiamError(original_message +
+                     " -- the previous assignment was already gone; the subject holds no "
+                     "such binding"),
+          reason_code_(std::move(reason_code)) {}
+
+    const std::optional<std::string>& reason_code() const noexcept { return reason_code_; }
+
+private:
+    std::optional<std::string> reason_code_;
+};
+
 std::string describe_binding(const std::string& role_id,
                              const std::optional<std::string>& resource_id) {
     return "role:" + role_id + " resource:" + resource_id.value_or("(global)");
@@ -947,11 +964,11 @@ void perform_binding(const ManagementApi& api, PlannedChange& change, const Reso
             api.roles().assign_to_service_account(role_id, request);
         }
     };
-    // Returns whether THIS call removed the assignment. A 404 says the subject no longer
-    // holds what the plan wanted gone (contract 1.75, S2-R6), so it counts as done. The
-    // body carries only "not_found" and a message for a human, so an unknown role or
-    // subject is not told apart from an assignment already removed; either way there is
-    // nothing left to remove.
+    // Returns whether THIS call removed the assignment. AXIAM's own 404 says the subject no
+    // longer holds what the plan wanted gone (contract 1.75, S2-R6), so it counts as done. An
+    // unknown role or subject is not told apart from an assignment already removed; either way
+    // there is nothing left to remove. A 404 of anything else (a proxy's page, an empty body)
+    // fails the step.
     const auto unassign = [&]() -> bool {
         try {
             if (group) {
@@ -960,7 +977,7 @@ void perform_binding(const ManagementApi& api, PlannedChange& change, const Reso
                 api.roles().unassign_from_service_account(role_id, subject_id,
                                                           binding.resource_id);
             }
-        } catch (const NotFoundError&) {
+        } catch (const AxiamNotFoundError&) {
             return false;
         }
         return true;
@@ -973,7 +990,16 @@ void perform_binding(const ManagementApi& api, PlannedChange& change, const Reso
     const bool removed = unassign();
     if (change.action == ChangeAction::Remove) return;
     if (!removed) {
-        assign(binding.inherit);  // this run removed nothing, so there is nothing to restore
+        // This run removed nothing, so there is nothing to restore.
+        try {
+            assign(binding.inherit);
+        } catch (const AxiamError& failure) {
+            std::optional<std::string> reason_code;
+            if (const auto* conflict = dynamic_cast<const ConflictError*>(&failure)) {
+                reason_code = conflict->reason_code();
+            }
+            throw AlreadyGoneFailure(failure.what(), std::move(reason_code));
+        }
         return;
     }
     try {
@@ -1332,6 +1358,9 @@ ApplyReport ManifestApi::apply(const Manifest& manifest) const {
             // `reason_code`; surfaced verbatim, never parsed out of the message.
             if (const auto* conflict = dynamic_cast<const ConflictError*>(&e)) {
                 report.failed_reason_code = conflict->reason_code();
+            }
+            if (const auto* gone = dynamic_cast<const AlreadyGoneFailure*>(&e)) {
+                report.failed_reason_code = gone->reason_code();
             }
             if (const auto* rebind = dynamic_cast<const RebindFailure*>(&e)) {
                 report.restore_attempted = true;

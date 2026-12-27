@@ -101,10 +101,10 @@ struct Page {
     auto begin() const noexcept { return items.begin(); }
     auto end() const noexcept { return items.end(); }
 
-    /// The request that would fetch the page after this one: this page's offset plus the
-    /// number of rows received, since the server may return fewer than `limit` (AXIAM caps a
-    /// page at 200). Stop walking on an empty page, or once `request.offset + size()` has
-    /// reached `total` -- some lists ignore the offset and never answer an empty page.
+    /// The request that would fetch the page after this one: this page's offset plus the number
+    /// of rows received, since the server may return fewer than `limit` (AXIAM caps a page at
+    /// 200). Stop walking on an empty page, or once `request.offset + size()` has reached
+    /// `total` -- some lists ignore the offset and never answer an empty page.
     ///
     /// Carries this page's `search` term forward with it (§27.4 rule 4) -- that is
     /// `PageRequest::next()`'s job, so a walk written against `next_request()` filters every

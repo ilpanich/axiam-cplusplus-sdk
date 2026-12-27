@@ -599,23 +599,31 @@ if (!result) {
     return respond(400, result.error_message());   // typed, never leaks the MAC
 }
 
-// Deduplicate on (this webhook, delivery_id), from a v2 result only.
+// Deduplicate on (this webhook, delivery_id), from a v2 result only. Claim the key
+// atomically (set-if-absent) with a short lease; `store` stands for your own.
 std::string key;
 if (result.event.signature_version == axiam::webhook::SignatureVersion::kV2) {
     key = "orders-webhook:" + result.event.delivery_id;
-    if (seen.contains(key)) return respond(200, "");
+    if (!store.claim(key, std::chrono::seconds(60))) return respond(200, "");
 }
-if (!handle(result.event)) return respond(500, "try again");
-if (!key.empty()) seen.add(key, std::chrono::hours(24));  // only after the work succeeded
+if (!handle(result.event)) {
+    if (!key.empty()) store.release(key);  // let the retry run
+    return respond(500, "try again");
+}
+if (!key.empty()) store.extend(key, std::chrono::hours(24));  // only after the work succeeded
 return respond(200, "");
 ```
 
 **Deduplication.** The SDK ships no store. The key is the webhook plus `delivery_id`, only from a
 result verified with `v2`; keep it at least as long as the webhook retries and never less than
-24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With a
+24 hours. Claim it atomically with a short lease (set-if-absent), do the work, then extend it to at
+least 24 hours; release it if the work failed (a separate "seen?" check lets two concurrent deliveries
+both run). Never key on the signature, `t` or the body. With a
 `v1` result there is no safe key. Give each webhook its own secret.
 
-After `v1`, `delivery_id` is empty and `event_type` is the body's `event` member.
+After `v1`, `delivery_id` is empty and `event_type` is the body's `event` member. **It may be empty**:
+AXIAM's user events have no `event` member. Do not read `X-Axiam-Event` instead, which `v1` does not
+cover; upgrade the server first, then require `v2`.
 `verify_or_throw(...)` is the exception-based twin (`axiam::webhook::VerifyException`).
 
 ---
