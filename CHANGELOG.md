@@ -6,6 +6,24 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Added: the rest of contract 1.75
+
+- `client.management().oauth2_clients().revoke_registration_token()` (H-063). A second revocation
+  succeeds; an unknown token throws `NotFoundError` and a used one `ConflictError`.
+- `TokenExchangeParams::client_ip`, sent as `axiam_client_ip` only when given (§15.2 rule 11).
+- `previous_status` on a lock report, `revoked_at` on a registration token,
+  `previous_secret_expires_at` on a webhook, `manages_accounts` on a federation configuration.
+  A federation listing from a server up to 1.7.1 decodes, with the new members at their defaults.
+- **Upgrade note, rebuild required** (SONAME `libaxiam_cpp.so.8`, unchanged since it was set for
+  contract 1.75): request structs and `TokenExchangeParams` gained members. Code that
+  initialises a generated request struct positionally must be checked; designated or named
+  member assignment needs no change.
+
+### Fixed
+
+- The refusal of a second scope by an older server now names AXIAM 1.8.0 or later in the
+  apply report, as the documentation says.
+
 ### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
 
 - **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before: it
@@ -123,11 +141,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ### Added
 
-- Manifests can bind one role to a subject on several scopes (contract 1.75 draft, §27.6.1; RS-1):
+- Manifests can bind one role to a subject on several scopes (contract 1.75, §27.6.1; RS-1):
   natural key `(subject, role, resource)`, plan entries per scope, `ChangeAction::Remove`,
   `ManifestBindingChange`, create-before-remove, `tenant_scope` carried or refused. `plan` reads
   every page of the lists it compares and refuses a binding on an ambiguous resource name.
-- Post-quantum key exchange (contract 1.75 draft, §6.2 rules 7 and 8; PQ-1): the REST transport also
+- Post-quantum key exchange (contract 1.75, §6.2 rules 7 and 8; PQ-1): the REST transport also
   offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
   them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by
   default) lists `SecP384r1MLKEM1024` first.
@@ -173,17 +191,17 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   reached (`authz_unavailable`).
 - A permission entry's `exp` is judged on `AuthenticatorOptions::now` (`AxiamUser::now`).
 
-- A guard now states its audience and refuses a UMA permission token (contract 1.75 draft,
+- A guard now states its audience and refuses a UMA permission token (contract 1.75,
   §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,
   accept_any_tenant_audience, accept_permission_tokens}`, `AxiamUser::{permissions,
   permissions_leeway, is_permission_token(), is_permitted()}`.
-- An empty AMQP signing key no longer verifies messages anyone can sign (contract 1.75 draft, §8
+- An empty AMQP signing key no longer verifies messages anyone can sign (contract 1.75, §8
   rule 1).
-- A captured SET is no longer accepted again after the replay window (contract 1.75 draft, §32.7
+- A captured SET is no longer accepted again after the replay window (contract 1.75, §32.7
   steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
   number from 0 to year 9999, fractions included. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
 - A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
-  verifies anything, on the access, ID, logout and SET paths (contract 1.75 draft, §12.4 rule 1;
+  verifies anything, on the access, ID, logout and SET paths (contract 1.75, §12.4 rule 1;
   CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.
 - Every time claim of an access, ID, logout token and SET (`exp`, `nbf`, `iat`, and `exp` in a
   permission entry) must be a number from 0 to year 9999, and is judged before any time is

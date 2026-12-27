@@ -1018,6 +1018,22 @@ AXIAM_TEST("§15.2 rule 1 omitting the actor token asks for impersonation") {
     AXIAM_REQUIRE(t.scope.value_or("") == "a b");
 }
 
+AXIAM_TEST("§15.2 rule 11 client_ip is sent once, and only when given") {
+    for (const bool given : {false, true}) {
+        Fixture f;
+        f.replies->token_script = {{200, R"({"access_token":"t","token_type":"Bearer","expires_in":300})"}};
+        auto client = make_client(f);
+        auto params = exchange();
+        if (given) params.client_ip = "2001:db8::1";
+        client.token_exchange(params);
+        const auto body = last_request(*f.st, "/oauth2/token").body;
+        const auto first = body.find("axiam_client_ip=2001%3Adb8%3A%3A1");
+        AXIAM_REQUIRE((first != std::string::npos) == given);
+        if (given) AXIAM_REQUIRE(body.find("axiam_client_ip=", first + 1) == std::string::npos);
+        if (!given) AXIAM_REQUIRE_FALSE(body_has_field(*f.st, "/oauth2/token", "axiam_client_ip"));
+    }
+}
+
 AXIAM_TEST("§15.2 rule 2 unauthorized_client is surfaced verbatim, with no retry or rewrite") {
     Fixture f;
     f.replies->token_script = {

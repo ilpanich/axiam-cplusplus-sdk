@@ -12,12 +12,12 @@ checks, JWKS verification, and framework-agnostic route guards.
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.69, with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
+**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.75 (§34.19), with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
 
 Manifest pruning: not offered in any namespace (§27.10) — a manifest's `apply` never deletes, so a
 resource omitted from it is left alone, `network` included.
 
-Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **206 operations across 29 namespaces**.
+Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **207 operations across 29 namespaces**.
 
 Contract 1.59 (§34, the cross-SDK review of those ports) changes no wire shape; this SDK
 implements its clarifications and follow-up F-59-11: `ssf.poll` never keeps a `jti` it does
@@ -61,8 +61,8 @@ refused as `unknown_kid`, so a token from a server older than 1.69 (which signed
 the logout-token and ID-token paths.
 
 Contract 1.70 (§6.2, post-quantum key exchange) is implemented for the one TLS transport this SDK ships,
-REST: the bundled libcurl transport offers the hybrid group `X25519MLKEM768` **first** (then, per contract 1.75
-draft, the two NIST hybrids, then X25519, P-256 and P-384) wherever the loaded libcurl runs on OpenSSL 3.5 or later, never requires it, touches no process-global
+REST: the bundled libcurl transport offers the hybrid group `X25519MLKEM768` **first** (then, per contract 1.75,
+the two NIST hybrids, then X25519, P-256 and P-384) wherever the loaded libcurl runs on OpenSSL 3.5 or later, never requires it, touches no process-global
 TLS state, and reports what it does through `axiam::post_quantum_kex_available()` /
 `Client::post_quantum_kex_available()` (`{ rest }`) and `Client::negotiated_key_exchange_group()`. There is no
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
@@ -73,7 +73,7 @@ Contract 1.74 (§34.18, security audit 2026-12-16 remediation) is implemented fo
 `users.reset_mfa`, `mfa_confirm()` and `webauthn_register_finish()`, sent only when given and never re-sent after a
 `401`; (b) the account-lock-report operations and models; (d) `users.list_roles` returning `UserRoleAssignment`
 (`source`, `group_id`, `group_name`); (e) `federation.oidc_authorize` / `oidc_callback` with `current_password`, `state`
-and `external_account`; and `users.invite_provider_link`. The regenerated surface is **206 operations across 29
+and `external_account`; and `users.invite_provider_link`. The regenerated surface is **207 operations across 29
 namespaces**. §38 posture row: **C++ | not bound | not bound | MUST (invitation) — implemented**; the browser and native
 self-service link flows are not bound here, so an application starts a link from another client.
 
@@ -384,7 +384,7 @@ under rule 10 or 12 reports `token typ is not at+jwt` or `token has no kid`, not
 change:** access tokens minted by a pre-1.67 server carry `typ: JWT` and are refused
 until the holder refreshes — see `CHANGELOG.md`.
 
-**The audience is required (contract 1.75 draft).** The constructor, and so
+**The audience is required (contract 1.75).** The constructor, and so
 `make_authenticator`, throws `std::invalid_argument` when the options name no
 audience. `expected_audience` takes one value and `expected_audiences` several
 (the token's `aud` must contain at least one). A blank value or a list with a blank
@@ -394,7 +394,7 @@ another resource server's and a machine's included; every other rule still appli
 It cannot be combined with an audience or with `resource_metadata_url`. No default
 is filled in. A client with no authenticator is not affected.
 
-**UMA permission tokens are refused (contract 1.75 draft, rule 14).** A token with a
+**UMA permission tokens are refused (contract 1.75, rule 14).** A token with a
 `permissions` member (whatever its value) is an RPT and is answered `401`. A service
 that is itself a UMA resource server sets `accept_permission_tokens = true` (together
 with `expected_audience = "axiam:user"`); it then admits well-formed ones, and the
@@ -2159,7 +2159,7 @@ sign path, in both directions. Worked example, including a transport skeleton:
 
 ## §27 Management API
 
-206 operations across 29 namespaces, reached through namespace handles that sit
+207 operations across 29 namespaces, reached through namespace handles that sit
 directly on the client — the form §27.3's C++ row specifies:
 
 ```cpp
@@ -2411,7 +2411,7 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   `inherit: true` on the wire: only an engaged `false` ever reaches
   `assign_to_*`'s body, so an inheritable binding's body stays byte-for-byte
   what it was before 1.51, whether the manifest stated `true` or said nothing.
-- **One role on several scopes (contract 1.75 draft).** A binding's natural key is
+- **One role on several scopes (contract 1.75).** A binding's natural key is
   `(subject, role, resource)`; a tenant-wide assignment is a scope of its own, so one role
   may be listed once plain and once per resource. For each role a subject's `roles[]` names,
   the list is **complete**, and `plan` shows one entry per scope (`PlannedChange::binding`):
@@ -3027,7 +3027,7 @@ asked nothing more: every later SET that passes steps 1 – 8 is unjudged too (c
 because the caller sees no error for it. The default `MemoryReplayStore` is bounded in
 time by the replay window and **unbounded in count** (§34.2 P4), and **forgets on restart**.
 
-**A captured SET cannot be replayed later (contract 1.75 draft).** `iat` must lie between
+**A captured SET cannot be replayed later (contract 1.75).** `iat` must lie between
 `now - replay_window` and `now + 300 s` (both ends included), otherwise the SET is
 `invalid_request`; an accepted `jti` is remembered for `replay_window + 600 s`, which is the
 value a `ReplayStore` is given. **The receiver therefore needs a synchronized clock.** A SET
@@ -3128,3 +3128,12 @@ printed (`Sensitive`, or held only as an OpenSSL key).
 - **Lock reports.** While a report is open, a `users.update` that sets `status` to `Active` or
   `PendingVerification` answers `409`, as `users.unlock` does. After an unlock do not assume that
   the account is `Active`: read `account_status` of the answer.
+- **The end user's address on a token exchange.** `TokenExchangeParams::client_ip` is sent as
+  `axiam_client_ip` when set. It is your statement and the server records it as such, not as
+  evidence. Set it only from an address your own service observed; the SDK never takes it from a
+  request header.
+- **Directory accounts.** The attribute mapped to `user_attribute_map.external_id` binds an account
+  to its directory entry, so it must be one users cannot write on their own entry. Keep the
+  default, `entryUUID` or `objectGUID`.
+- **Trust anchors.** `restart_required` can be `true` beside a `trusted_anchors` number (another
+  listener could not be reloaded), so do not derive one from the other; `message` explains.

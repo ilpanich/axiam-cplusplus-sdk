@@ -202,7 +202,7 @@ std::string random_nonce() {
     return out;
 }
 
-/// §8 rule 1 (contract 1.75 draft): HMAC accepts a key of zero bytes, so an
+/// §8 rule 1 (contract 1.75): HMAC accepts a key of zero bytes, so an
 /// unconfigured consumer would accept whatever anybody signed with it.
 void require_signing_key(const Sensitive<std::string>& key, const char* option) {
     if (detail::reveal(key).empty()) {

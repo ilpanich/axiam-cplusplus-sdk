@@ -347,7 +347,7 @@ AXIAM_TEST("§6.2 test 2 contract 1.70: an X25519-only server is reached in ever
 }
 
 // ---------------------------------------------------------------------------
-// required test 4 (contract 1.75 draft, rule 7): the default order
+// required test 4 (contract 1.75, rule 7): the default order
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -405,7 +405,7 @@ AXIAM_TEST("§6.2 test 4 contract 1.75: a SecP256r1MLKEM768-only server is reach
 }
 
 // ---------------------------------------------------------------------------
-// required test 5 (contract 1.75 draft, rule 8): prefer_strongest_kex
+// required test 5 (contract 1.75, rule 8): prefer_strongest_kex
 // ---------------------------------------------------------------------------
 
 AXIAM_TEST("§6.2 test 5 contract 1.75: prefer_strongest_kex reorders one client's list and nothing else") {

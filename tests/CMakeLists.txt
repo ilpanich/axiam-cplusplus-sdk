@@ -64,8 +64,9 @@ add_executable(axiam_cpp_tests
   # a TLS 1.3 one reached.
   test_contract_173.cpp
   test_contract_174.cpp
-  # Contract 1.75 (draft).
+  # Contract 1.75.
   test_contract_175.cpp
+  test_contract_175_vendor.cpp
   # Contract 1.75 §9 rules 8 and 9 on the bundled transport and its real cookie jar.
   test_session_rules.cpp
   # The session matrix, one test per row.

@@ -2065,6 +2065,7 @@ ExchangedToken Client::token_exchange(const TokenExchangeParams& params) {
     }
     form.add("audience", params.audience);
     form.add("resource", params.resource);
+    form.add("axiam_client_ip", params.client_ip);
     form.add("client_id", client_id);
     form.add("client_secret", secret);
 

@@ -68,7 +68,7 @@ inline constexpr std::chrono::seconds kMinReplayWindow{7 * 24 * 60 * 60};
 inline constexpr std::chrono::seconds kSetFutureSkew{300};
 
 /// What a `jti` is remembered for beyond the replay window: longer than step 8
-/// accepts the SET, so a captured one can never come back (contract 1.75 draft).
+/// accepts the SET, so a captured one can never come back (contract 1.75).
 inline constexpr std::chrono::seconds kReplayMemoryMargin{600};
 
 /// Why verify_set() refused a SET — the step that failed (§32.7).

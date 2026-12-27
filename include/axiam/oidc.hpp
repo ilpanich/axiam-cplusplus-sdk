@@ -672,6 +672,11 @@ struct TokenExchangeParams {
     std::optional<std::string> audience;
     std::optional<std::string> resource;
     std::optional<std::string> tenant_id;
+    /// Optional. The end user's IP address as the calling service observed it, sent as
+    /// `axiam_client_ip` only when set and not empty (§15.2 rule 11). It is the caller's
+    /// statement, not evidence: the server records it as such. This SDK never fills it from a
+    /// request header or anything else, and does not log it.
+    std::optional<std::string> client_ip;
 };
 
 // --- §33 CIBA (contract 1.58) ----------------------------------------------

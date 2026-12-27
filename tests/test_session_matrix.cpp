@@ -1,4 +1,4 @@
-// The session matrix (CONTRACT.md §9 rules 8-10, contract 1.75 draft; §17.1 rule 9, §18.1
+// The session matrix (CONTRACT.md §9 rules 8-10, contract 1.75; §17.1 rule 9, §18.1
 // rule 3), one test per row. The bundled libcurl transport runs against a loopback server
 // that answers nothing on its own: the test takes each request as it arrives and decides
 // when and how it is answered, so every order of events below is produced, never timed.

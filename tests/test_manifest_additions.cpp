@@ -261,7 +261,7 @@ AXIAM_TEST("§27.6.1 item 2: a resource-scoped binding with inherit:false sends 
 }
 
 // One subject, role and resource stated twice is rejected with zero wire calls: a subject
-// holds a role at most once per scope (§27.6.1, contract 1.75 draft). Several scopes are
+// holds a role at most once per scope (§27.6.1, contract 1.75). Several scopes are
 // legal, which "§27.9: two resources and tenant-wide" below shows.
 AXIAM_TEST("§27.6.1 item 2: one subject, role and resource stated twice is rejected "
           "client-side, zero wire calls") {
@@ -295,7 +295,7 @@ AXIAM_TEST("§27.6.1 item 2: one subject, role and resource stated twice is reje
 }
 
 // Moving a binding to another resource assigns the new scope BEFORE it unassigns the old
-// one (contract 1.75 draft); tenant_scope goes with it.
+// one (contract 1.75); tenant_scope goes with it.
 AXIAM_TEST("§27.6.1 item 2: moving a binding assigns first, then removes, and carries "
           "tenant_scope") {
     auto st = std::make_shared<FakeState>();
@@ -1453,7 +1453,7 @@ AXIAM_TEST("§27.6.1: apply then plan converges with metadata, a resource-scoped
 }
 
 // ---------------------------------------------------------------------------
-// §27.9 (contract 1.75 draft): one role on several scopes, for both subject kinds
+// §27.9 (contract 1.75): one role on several scopes, for both subject kinds
 // ---------------------------------------------------------------------------
 
 // A tenant with one group and one service account ("g", "sa"), the role "editor", the

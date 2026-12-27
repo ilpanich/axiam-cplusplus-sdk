@@ -180,7 +180,7 @@ struct Client::Impl {
         logged_out = false;
     }
 
-    // CONTRACT.md §9 rules 8 and 9 (contract 1.75, draft). `signed_in`: a call has
+    // CONTRACT.md §9 rules 8 and 9 (contract 1.75). `signed_in`: a call has
     // completed a session on this client. `logged_out`: logout() ended it, and no
     // later call has completed one. Both guarded by state_mtx.
     bool signed_in = false;

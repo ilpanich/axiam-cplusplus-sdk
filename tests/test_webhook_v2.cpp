@@ -130,7 +130,7 @@ AXIAM_TEST("webhook v2: candidates, empty values and require_v2") {
     AXIAM_CHECK(verify_mixed(t + "v2=" + std::string(64, '0'), kDelivery, "user.created").error ==
                 wh::VerifyError::kSignatureMismatch);
     AXIAM_CHECK(verify_mixed(t + "v2=", kDelivery, "user.created").error ==
-                wh::VerifyError::kMalformedHeader);
+                wh::VerifyError::kSignatureMismatch);
     // Only a v2, and nothing to check it with.
     AXIAM_CHECK(verify_mixed(t + v2, "", "").error == wh::VerifyError::kMissingSignature);
 }

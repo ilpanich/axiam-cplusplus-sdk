@@ -18,7 +18,7 @@
 /// - **Ordering is derived, not declared.** By kind, then dependency, then key. The
 ///   tie-break on key is what makes a plan stable across runs.
 /// - **Omission never deletes an object.** No entity is ever deleted. The one thing an
-///   apply takes away (contract 1.75 draft) is a role ASSIGNMENT: for a role that a
+///   apply takes away (contract 1.75) is a role ASSIGNMENT: for a role that a
 ///   subject's `roles[]` names, an assignment of it on a scope the manifest does not list
 ///   is removed, a hand-made one included. Run `plan` first.
 ///
@@ -86,7 +86,7 @@ enum class ChangeAction {
     Create,         ///< Does not exist; will be created.
     Update,         ///< Exists but differs; updated in place.
     /// A held role assignment the manifest's `roles[]` does not list; it is unassigned.
-    /// Only on a binding entry (PlannedChange::binding). Contract 1.75 draft.
+    /// Only on a binding entry (PlannedChange::binding). Contract 1.75.
     Remove,
 };
 
@@ -111,7 +111,7 @@ struct ManifestRoleBinding {
     std::optional<bool> inherit;
 };
 
-/// What a binding entry of a plan is about (contract 1.75 draft, §27.6.1). The subject is
+/// What a binding entry of a plan is about (contract 1.75, §27.6.1). The subject is
 /// PlannedChange::entity; the natural key is subject, role and resource.
 struct ManifestBindingChange {
     std::string role;  ///< Manifest-local key of the role.
@@ -228,7 +228,7 @@ struct ManifestEntity {
 
     /// §27.6.1 item 2, for a `Group` or `ServiceAccount`: the roles it must hold, one
     /// entry per scope (one role MAY be listed tenant-wide and on several resources).
-    /// For each role named here the list is COMPLETE (contract 1.75 draft): a scope the
+    /// For each role named here the list is COMPLETE (contract 1.75): a scope the
     /// subject holds it on and this does not list is removed by `apply`, the tenant-wide
     /// one included. A role not named here is left alone, and so is every role of a
     /// subject whose list is empty.

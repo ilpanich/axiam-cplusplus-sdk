@@ -1736,6 +1736,8 @@ struct AccountLockReport {
     /// address belonged to another account of the tenant: the account then kept
     /// `current_email`, which the lock marked unverified.
     bool previous_address_restored;
+    /// The server's `previous_status` field. Optional.
+    std::optional<UserStatus> previous_status = std::nullopt;
     /// When the report was filed (the link was used).
     std::string reported_at;
     /// The reviewer's note. Optional.
@@ -2089,13 +2091,12 @@ struct CertificatePolicy {
 /// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
 /// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
 struct CimdPolicy {
-    /// Permit an `http://` `client_id` and an `http://` fetch. **Development only, and it does
-    /// more than its name says.** AXIAM's shared SSRF guard couples the scheme rule to the
-    /// address rule — the same seam that lets an integration test point a fetch at a loopback
-    /// mock server — so a tenant that allows `http` also allows the first hop to resolve to a
-    /// private address. Redirect hops are validated strictly whatever this says, and a public
-    /// deployment that sets it has removed the control that makes `169.254.169.254`
-    /// unreachable. Optional.
+    /// Permit an `http://` `client_id` and an `http://` fetch. **Development only**, and
+    /// without effect unless the server also sets `AXIAM__OAUTH2__CIMD_ALLOW_HTTP=true` (off by
+    /// default). Where both are on it does more than its name says. AXIAM's shared SSRF guard
+    /// couples the scheme rule to the address rule, so the first hop may also resolve to a
+    /// private or loopback address. Cloud metadata endpoints (`169.254.169.254` among them)
+    /// stay refused, and redirect hops are validated strictly whatever this says. Optional.
     std::optional<bool> allow_http = std::nullopt;
     /// Refuse a document whose `token_endpoint_auth_method` is `none`. Off by default, because
     /// `none` is what every MCP desktop client is. A tenant that turns it on accepts only
@@ -2291,6 +2292,11 @@ struct TokenExchangeTrustRequest {
     /// Audiences an incoming subject token may name. Required (non-empty) when `enabled`; there
     /// is deliberately no accept-all value. Optional.
     std::optional<std::vector<std::string>> accepted_audiences = std::nullopt;
+    /// The OAuth2 clients (`client_id`) that may exchange this provider's tokens. Empty means
+    /// any client registered for the exchange grant. At most 64 entries, none blank, each a
+    /// client of this tenant. **Omitted on an update, the stored list is kept**, unlike the
+    /// other members; send `[]` to clear it. Optional.
+    std::optional<std::vector<std::string>> allowed_client_ids = std::nullopt;
     /// Off unless explicitly enabled. Configuring a provider for *login* is not agreement to
     /// accept its tokens as API credentials. Optional.
     std::optional<bool> enabled = std::nullopt;
@@ -2301,6 +2307,9 @@ struct TokenExchangeTrustRequest {
     /// External asserted value -> AXIAM scopes. Deny-by-default: an external value with no
     /// entry contributes nothing. Optional.
     std::optional<std::string> scope_map = std::nullopt;
+    /// Accept each token of this provider for one exchange only. `false` by default. **Omitted
+    /// on an update, the stored value is kept.** Optional.
+    std::optional<bool> single_use = std::nullopt;
     /// `linked_only` (default) or `jit_provision`. Optional.
     std::optional<std::string> subject_mapping = std::nullopt;
 };
@@ -2349,6 +2358,12 @@ struct CreateFederationConfigRequest {
     /// PEM-encoded X.509 certificate for verifying SAML assertions or OIDC signatures
     /// (CQ-B40/REQ-14 AC-5). Required for SAML configs. Optional.
     std::optional<std::string> idp_signing_cert_pem = std::nullopt;
+    /// The provider manages its accounts: a person whose account is linked to it adds and
+    /// removes no provider link themselves (`403`, `reason_code` `managed_by_provider`), and
+    /// gets no first password by reset mail. Default `false`. For an organization's own
+    /// provider. Holds while the provider is disabled; a change is audited
+    /// (`federation.manages_accounts_changed`). Optional.
+    std::optional<bool> manages_accounts = std::nullopt;
     /// OIDC discovery URL or SAML metadata URL. Optional.
     std::optional<std::string> metadata_url = std::nullopt;
     /// The server's `native_login` field. Optional.
@@ -2664,6 +2679,10 @@ struct RegistrationTokenResponse {
     std::string id;
     /// The operator-facing label.
     std::string name;
+    /// When it was revoked before it was used; `null` if it was not. Its `expires_at` is the
+    /// same moment then, so the next cleanup run removes it from the list, as it does an
+    /// expired token. Optional.
+    std::optional<std::string> revoked_at = std::nullopt;
     /// The tenant a registration on this token lands in.
     std::string tenant_id;
     /// When it was spent, if it was. Optional.
@@ -2815,7 +2834,7 @@ struct CreateWebhookRequest {
     std::vector<std::string> events;
     /// The server's `retry_policy` field. Optional.
     std::optional<RetryPolicy> retry_policy = std::nullopt;
-    /// HMAC-SHA256 shared secret for signing payloads.
+    /// Shared secret deliveries are signed with (HMAC-SHA256 for `v1`, HMAC-SHA-512 for `v2`).
     Sensitive<std::string> secret;
     /// The HTTPS URL to deliver events to.
     std::string url;
@@ -2844,7 +2863,10 @@ struct UserAttributeMap {
     std::string display_name;
     /// The attribute holding the e-mail address.
     std::string email;
-    /// The attribute holding the immutable entry identifier (`entryUUID`, `objectGUID`).
+    /// The attribute holding the immutable entry identifier (`entryUUID`, `objectGUID`). This
+    /// attribute binds an account to its directory entry, so it must be one users cannot write
+    /// on their own entry (§30.3 rule 11). Keep the default (`entryUUID`, or `objectGUID` on
+    /// Active Directory) unless you know that of the other one.
     std::string external_id;
     /// The attribute holding the login name (`uid`, `sAMAccountName`).
     std::string username;
@@ -3038,6 +3060,9 @@ struct NativeLoginTrustResponse {
 struct TokenExchangeTrustResponse {
     /// The server's `accepted_audiences` field.
     std::vector<std::string> accepted_audiences;
+    /// Empty: any client registered for the exchange grant. A response that lacks it (a server
+    /// older than the field) decodes as `{}`.
+    std::vector<std::string> allowed_client_ids = {};
     /// The server's `enabled` field.
     bool enabled;
     /// The server's `max_lifetime_secs` field. Optional.
@@ -3046,6 +3071,9 @@ struct TokenExchangeTrustResponse {
     std::int64_t max_token_age_secs;
     /// The server's `scope_map` field.
     std::string scope_map;
+    /// The server's `single_use` field. A response that lacks it (a server older than the
+    /// field) decodes as `false`.
+    bool single_use = false;
     /// The server's `subject_mapping` field.
     std::string subject_mapping;
 };
@@ -3053,8 +3081,7 @@ struct TokenExchangeTrustResponse {
 /// Federation config response -- omits client_secret.
 struct FederationConfigResponse {
     /// SAML only: whether IdP responses signed with SHA-1 are accepted (default `false`; #531).
-    /// A response that lacks it (a server older than the field) decodes as `false` (CONTRACT.md
-    /// §27.15, contract 1.60).
+    /// A response that lacks it (a server older than the field) decodes as `false`.
     bool allow_sha1_signatures = false;
     /// Whether tenants of this organization may inherit this provider.
     bool allow_tenant_inheritance;
@@ -3091,6 +3118,10 @@ struct FederationConfigResponse {
     /// SAML only: the certificate the IdP's metadata must be signed with (#530); `null` when
     /// the metadata is not signature-checked. Optional.
     std::optional<std::string> idp_metadata_signing_cert_pem = std::nullopt;
+    /// Whether the provider manages its accounts: the people linked to it change none of their
+    /// provider links themselves (default `false`). A response that lacks it (a server older
+    /// than the field) decodes as `false`.
+    bool manages_accounts = false;
     /// The server's `metadata_url` field. Optional.
     std::optional<std::string> metadata_url = std::nullopt;
     /// Whether AXIAM mints this provider's client secret itself, per exchange, rather than
@@ -3394,7 +3425,8 @@ struct ImportCaCertificateRequest {
     /// certificate as a trust anchor only. Write-only: it goes to the configured custodian on
     /// the way in and no endpoint returns it. Optional.
     std::optional<Sensitive<std::string>> private_key_pem = std::nullopt;
-    /// PEM-encoded CA certificate.
+    /// PEM-encoded CA certificate: exactly one. A second PEM block is refused, and AXIAM stores
+    /// the certificate alone, without any text around it.
     std::string public_cert_pem;
 };
 
@@ -3495,13 +3527,16 @@ struct MtlsTrustAnchorResponse {
     std::string message;
     /// The flag as now stored.
     bool mtls_trust_anchor;
-    /// Whether the change still needs a restart to take effect. `false` when the live listener
-    /// accepted the new anchor set — the ordinary case on a TLS deployment. `true` only when
-    /// there was no listener to reload into (plaintext, or `client_auth = off`), where the flag
-    /// is stored and applies at the next start.
+    /// Whether the change still needs a restart to take effect. `false` when the live listeners
+    /// were reloaded — the ordinary case on a TLS deployment. `true` when there was no listener
+    /// to reload into (plaintext), where the flag is stored and applies at the next start, or
+    /// when the reload of a listener, HTTPS or gRPC, failed, which the server tries again by
+    /// itself. It can be `true` beside a `trusted_anchors` number (another listener could not
+    /// be reloaded), so do not derive one from the other; `message` explains (§27.13 rule 3).
     bool restart_required;
-    /// How many CAs the listener now trusts for client authentication, when it was reloaded.
-    /// `None` when nothing was reloaded. Optional.
+    /// How many CAs the HTTPS listener (without one, the gRPC listener) now trusts for client
+    /// authentication, when it was reloaded: those of the operator's own bundle where it reads
+    /// one. `None` when it was not. Optional.
     std::optional<std::int64_t> trusted_anchors = std::nullopt;
 };
 
@@ -3776,7 +3811,7 @@ struct OidcAuthorizeRequest {
     /// Accepted for compatibility and **ignored** (U-bundle review L4): the server generates
     /// the `state`, writes it into the authorization URL and returns it in the response. A
     /// caller-chosen value would let whoever chose it plant a link attempt another session
-    /// completes. Optional.
+    /// completes. **Deprecated**: do not send it. Optional.
     std::optional<std::string> state = std::nullopt;
 };
 
@@ -5433,12 +5468,14 @@ struct UnlockRequest {
 
 /// What the unlock did.
 struct UnlockResponse {
-    /// The account's status after the unlock (`Active` unless it was in a state other than
-    /// `Locked`, which the unlock leaves alone).
+    /// The account's status after the unlock: `Active`, unless the account was `Inactive` or
+    /// `Locked` before the report, or has been given a status other than `Locked` since, which
+    /// the unlock leaves alone. `Inactive` while an erasure of the account is pending.
     UserStatus account_status;
     /// Whether a password-reset mail was enqueued to the address `outcome` chose. `false` for
-    /// an account whose password is not AXIAM's (directory or federated) and when the daily
-    /// reset limit refused it.
+    /// an account whose password is not AXIAM's (directory or federated), for one the unlock
+    /// leaves disabled (`account_status` is `Inactive`), and when the daily reset limit refused
+    /// it.
     bool password_reset_sent;
     /// The resolved report.
     AccountLockReport report;
@@ -5544,6 +5581,8 @@ struct UpdateFederationConfigRequest {
     /// is not absent): `std::nullopt` omits the member; an engaged value holding `std::nullopt`
     /// is JSON `null`; a value is a value.
     std::optional<std::optional<std::string>> idp_signing_cert_pem = std::nullopt;
+    /// The provider manages its accounts; see the create request. Omitted leaves it. Optional.
+    std::optional<bool> manages_accounts = std::nullopt;
     /// OIDC discovery or SAML metadata URL. Explicit `null` clears it; omitted leaves it.
     /// Tri-state (§27.4 rule 5, null is not absent): `std::nullopt` omits the member; an
     /// engaged value holding `std::nullopt` is JSON `null`; a value is a value.
@@ -5829,9 +5868,16 @@ struct UpdateWebhookRequest {
     std::optional<std::vector<std::string>> events = std::nullopt;
     /// The server's `retry_policy` field. Optional.
     std::optional<RetryPolicy> retry_policy = std::nullopt;
-    /// New HMAC-SHA256 shared secret (D-02 secret rotation). Encrypted server-side with
-    /// AES-256-GCM before storage; omit to leave the existing secret untouched. Optional.
+    /// New shared secret (D-02 secret rotation). Encrypted server-side with AES-256-GCM before
+    /// storage; omit to leave the existing secret untouched. The replaced secret keeps signing
+    /// beside the new one for `secret_grace_secs`. Sending the current secret again changes
+    /// nothing, except that with a `secret_grace_secs` of `0` it ends an open window. Optional.
     std::optional<Sensitive<std::string>> secret = std::nullopt;
+    /// How long the replaced secret keeps signing, in seconds: 0 to 604800 (seven days), 86400
+    /// (a day) when left out. `0` ends it at once, for a receiver that is no longer trusted;
+    /// with the current secret, `0` ends the window an earlier change opened, and changes no
+    /// secret. Only together with `secret`. Optional.
+    std::optional<std::int64_t> secret_grace_secs = std::nullopt;
     /// The server's `url` field. Optional.
     std::optional<std::string> url = std::nullopt;
 };
@@ -5899,6 +5945,9 @@ struct WebhookResponse {
     std::vector<std::string> events;
     /// The server's `id` field.
     std::string id;
+    /// Until when the secret that was replaced last keeps signing deliveries beside the current
+    /// one; `null` when none does. Optional.
+    std::optional<std::string> previous_secret_expires_at = std::nullopt;
     /// The server's `retry_policy` field.
     RetryPolicy retry_policy;
     /// The server's `tenant_id` field.

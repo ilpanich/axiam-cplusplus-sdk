@@ -1347,8 +1347,7 @@ ApplyReport ManifestApi::apply(const Manifest& manifest) const {
             } else if (binding && pending[i].action == ChangeAction::Create && binding->role_held &&
                        dynamic_cast<const ConflictError*>(&e)) {
                 report.failure +=
-                    " -- holding one role on several scopes needs an AXIAM server that "
-                    "implements contract 1.75";
+                    " -- holding one role on several scopes needs AXIAM 1.8.0 or later";
             }
             // §27.6.1 "report both outcomes": perform_binding decorates the
             // rebind case with a RebindFailure rather than a plain AxiamError, but

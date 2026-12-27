@@ -107,6 +107,10 @@ EXPLICIT_NULL_FIELDS: set[tuple[str, str]] = {
 # `FederationConfigResponse.allow_sha1_signatures` "decodes as `false`" when absent.
 ABSENT_DEFAULTS: dict[tuple[str, str], str] = {
     ("FederationConfigResponse", "allow_sha1_signatures"): "false",
+    # Contract 1.75: a server up to 1.7.1 sends none of these.
+    ("FederationConfigResponse", "manages_accounts"): "false",
+    ("TokenExchangeTrustResponse", "allowed_client_ids"): "{}",
+    ("TokenExchangeTrustResponse", "single_use"): "false",
 }
 
 # Call-site documentation the contract makes an SDK repeat (§29.3, §30.3, §31.3,
@@ -1019,6 +1023,15 @@ def declared(f: dict[str, Any]) -> str:
 # spec's own description wherever a model declares a member of that wire name.
 # §29.3 rule 2: "an SDK MUST say so where it documents the field" (contract 1.59 R-29).
 FIELD_NOTES: dict[str, str] = {
+    "restart_required": (
+        "It can be `true` beside a `trusted_anchors` number (another listener could not be "
+        "reloaded), so do not derive one from the other; `message` explains (§27.13 rule 3)."
+    ),
+    "external_id": (
+        "This attribute binds an account to its directory entry, so it must be one users cannot "
+        "write on their own entry (§30.3 rule 11). Keep the default (`entryUUID`, or "
+        "`objectGUID` on Active Directory) unless you know that of the other one."
+    ),
     "sp_signing_cert_pem": (
         "RSA (2048 bits or more) or ECDSA on P-256, P-384 or P-521; anything else is "
         "refused `400`. An **ECDSA certificate verifies HTTP-POST requests only**: the "
@@ -1032,7 +1045,7 @@ def field_doc(f: dict[str, Any]) -> str:
     base = _field_doc(f)
     if f.get("absent_default"):
         base += (f" A response that lacks it (a server older than the field) decodes as "
-                 f"`{f['absent_default']}` (CONTRACT.md \u00a727.15, contract 1.60).")
+                 f"`{f['absent_default']}`.")
     note = FIELD_NOTES.get(f["wire"])
     return f"{base} {note}" if note else base
 
@@ -1824,7 +1837,10 @@ def op_doc(namespace: str, opname: str, op: dict[str, Any]) -> str:
     elif kind == "none":
         lead += "\n\nReturns nothing; the server answers with an empty body."
 
-    if op["method"] == "DELETE":
+    if f"{namespace}.{opname}" == "oauth2_clients.revoke_registration_token":
+        lead += ("\n\nRevoking a second time succeeds. An unknown token throws NotFoundError and "
+                 "a used one ConflictError.")
+    elif op["method"] == "DELETE":
         lead += ("\n\nNOT idempotent (§27.4 rule 6): deleting something already deleted "
                  "throws NotFoundError rather than succeeding quietly.")
     if op["sensitive_response_fields"]:

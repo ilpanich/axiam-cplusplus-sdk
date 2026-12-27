@@ -1,4 +1,4 @@
-// CONTRACT.md §9 rules 8 and 9 (contract 1.75, draft): a late refresh or a late 401 never
+// CONTRACT.md §9 rules 8 and 9 (contract 1.75): a late refresh or a late 401 never
 // crosses into another session, and logout ends the local one whatever the server answers.
 // The bundled libcurl transport runs against a loopback server that holds chosen answers,
 // so the cookie jar is the real one.

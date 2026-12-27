@@ -1350,6 +1350,14 @@ std::vector<RegistrationTokenResponse> Oauth2ClientsApi::list_registration_token
     return Transport::decode<std::vector<RegistrationTokenResponse>>(response, "oauth2_clients.list_registration_tokens");
 }
 
+void Oauth2ClientsApi::revoke_registration_token(const std::string& token_id) {
+    const std::vector<PathValue> values{{"token_id", token_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    transport_->send("oauth2_clients.revoke_registration_token", "DELETE", "/api/v1/oauth2-clients/registration-tokens/{token_id}",
+                                            values, query, payload);
+}
+
 FederationApi::FederationApi(std::shared_ptr<Transport> transport, CallScope scope)
     : transport_(std::move(transport)), scope_(std::move(scope)) {}
 
@@ -2675,7 +2683,7 @@ PlatformApi ManagementApi::platform() const {
 namespace axiam {
 
 // The one place the §27 surface is attached to a Client. Defined here rather than in client.cpp
-// so that translation unit keeps knowing nothing about the 206 generated operations.
+// so that translation unit keeps knowing nothing about the 207 generated operations.
 management::ManagementApi Client::management() {
     p_->ensure_open();
     management::CallScope scope;

@@ -1173,7 +1173,7 @@ AXIAM_TEST("reactor: two deliveries with different nonces both dispatch") {
 
 
 
-// Contract 1.75 draft, §8 rule 1: HMAC accepts a key of zero bytes, so an
+// Contract 1.75, §8 rule 1: HMAC accepts a key of zero bytes, so an
 // unconfigured reactor would accept whatever anybody signed with it.
 AXIAM_TEST("1.75 D: an empty signing key is refused at start and by both primitives") {
     const json& vector = vectors()["server_to_reactor"]["login_post_auth"];

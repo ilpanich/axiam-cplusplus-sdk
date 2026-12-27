@@ -1,4 +1,4 @@
-// Contract 1.75 (draft), groups A to D: the guard states its audience and refuses a UMA
+// Contract 1.75, groups A to D: the guard states its audience and refuses a UMA
 // permission token (§10.1 rules 6 and 14, §11.2 rule 12), the JWK decides the algorithm
 // (§12.4 rule 1), signed time claims are range checked, and the small guards of §8 / §13.3.
 #include <memory>

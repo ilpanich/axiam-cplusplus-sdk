@@ -40,7 +40,7 @@ const char* kAudience = "https://rp.example.com/ssf";
 const char* kJwks = "https://iam.example.com/oauth2/jwks";
 
 /// The SETs of one test run all say they happened when it started: a SET older than
-/// the replay window is refused (contract 1.75 draft).
+/// the replay window is refused (contract 1.75).
 const std::int64_t kNowIat = static_cast<std::int64_t>(std::time(nullptr));
 
 json claims(const std::string& jti) {

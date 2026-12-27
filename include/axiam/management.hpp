@@ -1582,6 +1582,18 @@ public:
     /// plain vector and never a Page (§27.4 rule 4).
     std::vector<RegistrationTokenResponse> list_registration_tokens();
 
+    /// `DELETE /api/v1/oauth2-clients/registration-tokens/{token_id}`
+    ///
+    /// `DELETE /api/v1/oauth2-clients/registration-tokens/{token_id}`.
+    ///
+    /// Returns nothing; the server answers with an empty body.
+    ///
+    /// Revoking a second time succeeds. An unknown token throws NotFoundError and a used one
+    /// ConflictError.
+    ///
+    /// @param token_id The `{token_id}` path parameter.
+    void revoke_registration_token(const std::string& token_id);
+
 private:
     std::shared_ptr<Transport> transport_;
     CallScope scope_;
@@ -2859,7 +2871,7 @@ private:
     CallScope scope_;
 };
 
-/// The CONTRACT.md §27 management surface: 206 operations across 29 namespaces.
+/// The CONTRACT.md §27 management surface: 207 operations across 29 namespaces.
 ///
 /// Reached as `client.management()`. Each accessor hands back a namespace handle (§27.2) that
 /// can be re-scoped per call with `in_org()` / `for_tenant()`.

@@ -1898,6 +1898,9 @@ void to_json(nlohmann::json& j, const AccountLockReport& value) {
         j["outcome"] = send_wire(*value.outcome);
     }
     j["previous_address_restored"] = value.previous_address_restored;
+    if (value.previous_status) {
+        j["previous_status"] = send_wire(*value.previous_status);
+    }
     j["reported_at"] = value.reported_at;
     if (value.resolution_note) {
         j["resolution_note"] = *value.resolution_note;
@@ -1927,6 +1930,9 @@ void from_json(const nlohmann::json& j, AccountLockReport& value) {
         value.outcome = unlock_outcome_from_wire(it->get<std::string>());
     }
     value.previous_address_restored = j.at("previous_address_restored").get<bool>();
+    if (auto it = j.find("previous_status"); it != j.end() && !it->is_null()) {
+        value.previous_status = user_status_from_wire(it->get<std::string>());
+    }
     value.reported_at = j.at("reported_at").get<std::string>();
     if (auto it = j.find("resolution_note"); it != j.end() && !it->is_null()) {
         value.resolution_note = it->get<std::string>();
@@ -2493,6 +2499,9 @@ void to_json(nlohmann::json& j, const TokenExchangeTrustRequest& value) {
     if (value.accepted_audiences) {
         j["accepted_audiences"] = *value.accepted_audiences;
     }
+    if (value.allowed_client_ids) {
+        j["allowed_client_ids"] = *value.allowed_client_ids;
+    }
     if (value.enabled) {
         j["enabled"] = *value.enabled;
     }
@@ -2506,6 +2515,9 @@ void to_json(nlohmann::json& j, const TokenExchangeTrustRequest& value) {
         auto parsed = nlohmann::json::parse(*value.scope_map, nullptr, false);
         if (!parsed.is_discarded()) j["scope_map"] = parsed;
     }
+    if (value.single_use) {
+        j["single_use"] = *value.single_use;
+    }
     if (value.subject_mapping) {
         j["subject_mapping"] = *value.subject_mapping;
     }
@@ -2514,6 +2526,9 @@ void to_json(nlohmann::json& j, const TokenExchangeTrustRequest& value) {
 void from_json(const nlohmann::json& j, TokenExchangeTrustRequest& value) {
     if (auto it = j.find("accepted_audiences"); it != j.end() && !it->is_null()) {
         value.accepted_audiences = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("allowed_client_ids"); it != j.end() && !it->is_null()) {
+        value.allowed_client_ids = it->get<std::vector<std::string>>();
     }
     if (auto it = j.find("enabled"); it != j.end() && !it->is_null()) {
         value.enabled = it->get<bool>();
@@ -2526,6 +2541,9 @@ void from_json(const nlohmann::json& j, TokenExchangeTrustRequest& value) {
     }
     if (auto it = j.find("scope_map"); it != j.end() && !it->is_null()) {
         value.scope_map = it->dump();
+    }
+    if (auto it = j.find("single_use"); it != j.end() && !it->is_null()) {
+        value.single_use = it->get<bool>();
     }
     if (auto it = j.find("subject_mapping"); it != j.end() && !it->is_null()) {
         value.subject_mapping = it->get<std::string>();
@@ -2569,6 +2587,9 @@ void to_json(nlohmann::json& j, const CreateFederationConfigRequest& value) {
     }
     if (value.idp_signing_cert_pem) {
         j["idp_signing_cert_pem"] = *value.idp_signing_cert_pem;
+    }
+    if (value.manages_accounts) {
+        j["manages_accounts"] = *value.manages_accounts;
     }
     if (value.metadata_url) {
         j["metadata_url"] = *value.metadata_url;
@@ -2636,6 +2657,9 @@ void from_json(const nlohmann::json& j, CreateFederationConfigRequest& value) {
     }
     if (auto it = j.find("idp_signing_cert_pem"); it != j.end() && !it->is_null()) {
         value.idp_signing_cert_pem = it->get<std::string>();
+    }
+    if (auto it = j.find("manages_accounts"); it != j.end() && !it->is_null()) {
+        value.manages_accounts = it->get<bool>();
     }
     if (auto it = j.find("metadata_url"); it != j.end() && !it->is_null()) {
         value.metadata_url = it->get<std::string>();
@@ -3054,6 +3078,9 @@ void to_json(nlohmann::json& j, const RegistrationTokenResponse& value) {
     j["expires_at"] = value.expires_at;
     j["id"] = value.id;
     j["name"] = value.name;
+    if (value.revoked_at) {
+        j["revoked_at"] = *value.revoked_at;
+    }
     j["tenant_id"] = value.tenant_id;
     if (value.used_at) {
         j["used_at"] = *value.used_at;
@@ -3069,6 +3096,9 @@ void from_json(const nlohmann::json& j, RegistrationTokenResponse& value) {
     value.expires_at = j.at("expires_at").get<std::string>();
     value.id = j.at("id").get<std::string>();
     value.name = j.at("name").get<std::string>();
+    if (auto it = j.find("revoked_at"); it != j.end() && !it->is_null()) {
+        value.revoked_at = it->get<std::string>();
+    }
     value.tenant_id = j.at("tenant_id").get<std::string>();
     if (auto it = j.find("used_at"); it != j.end() && !it->is_null()) {
         value.used_at = it->get<std::string>();
@@ -3565,23 +3595,33 @@ void from_json(const nlohmann::json& j, NativeLoginTrustResponse& value) {
 void to_json(nlohmann::json& j, const TokenExchangeTrustResponse& value) {
     j = nlohmann::json::object();
     j["accepted_audiences"] = value.accepted_audiences;
+    j["allowed_client_ids"] = value.allowed_client_ids;
     j["enabled"] = value.enabled;
     if (value.max_lifetime_secs) {
         j["max_lifetime_secs"] = *value.max_lifetime_secs;
     }
     j["max_token_age_secs"] = value.max_token_age_secs;
     { auto parsed = nlohmann::json::parse(value.scope_map, nullptr, false); if (!parsed.is_discarded()) j["scope_map"] = parsed; }
+    j["single_use"] = value.single_use;
     j["subject_mapping"] = value.subject_mapping;
 }
 
 void from_json(const nlohmann::json& j, TokenExchangeTrustResponse& value) {
     value.accepted_audiences = j.at("accepted_audiences").get<std::vector<std::string>>();
+    value.allowed_client_ids = {};
+    if (auto it = j.find("allowed_client_ids"); it != j.end() && !it->is_null()) {
+        value.allowed_client_ids = it->get<std::vector<std::string>>();
+    }
     value.enabled = j.at("enabled").get<bool>();
     if (auto it = j.find("max_lifetime_secs"); it != j.end() && !it->is_null()) {
         value.max_lifetime_secs = axiam::detail::require_int(*it);
     }
     value.max_token_age_secs = axiam::detail::require_int(j.at("max_token_age_secs"));
     value.scope_map = j.at("scope_map").dump();
+    value.single_use = false;
+    if (auto it = j.find("single_use"); it != j.end() && !it->is_null()) {
+        value.single_use = it->get<bool>();
+    }
     value.subject_mapping = j.at("subject_mapping").get<std::string>();
 }
 
@@ -3613,6 +3653,7 @@ void to_json(nlohmann::json& j, const FederationConfigResponse& value) {
     if (value.idp_metadata_signing_cert_pem) {
         j["idp_metadata_signing_cert_pem"] = *value.idp_metadata_signing_cert_pem;
     }
+    j["manages_accounts"] = value.manages_accounts;
     if (value.metadata_url) {
         j["metadata_url"] = *value.metadata_url;
     }
@@ -3666,6 +3707,10 @@ void from_json(const nlohmann::json& j, FederationConfigResponse& value) {
     value.id = j.at("id").get<std::string>();
     if (auto it = j.find("idp_metadata_signing_cert_pem"); it != j.end() && !it->is_null()) {
         value.idp_metadata_signing_cert_pem = it->get<std::string>();
+    }
+    value.manages_accounts = false;
+    if (auto it = j.find("manages_accounts"); it != j.end() && !it->is_null()) {
+        value.manages_accounts = it->get<bool>();
     }
     if (auto it = j.find("metadata_url"); it != j.end() && !it->is_null()) {
         value.metadata_url = it->get<std::string>();
@@ -6689,6 +6734,9 @@ void to_json(nlohmann::json& j, const UpdateFederationConfigRequest& value) {
         if (*value.idp_signing_cert_pem) j["idp_signing_cert_pem"] = **value.idp_signing_cert_pem;
         else j["idp_signing_cert_pem"] = nullptr;
     }
+    if (value.manages_accounts) {
+        j["manages_accounts"] = *value.manages_accounts;
+    }
     if (value.metadata_url) {
         if (*value.metadata_url) j["metadata_url"] = **value.metadata_url;
         else j["metadata_url"] = nullptr;
@@ -6770,6 +6818,9 @@ void from_json(const nlohmann::json& j, UpdateFederationConfigRequest& value) {
     if (auto it = j.find("idp_signing_cert_pem"); it != j.end()) {
         if (it->is_null()) value.idp_signing_cert_pem.emplace(std::nullopt);
         else value.idp_signing_cert_pem.emplace(it->get<std::string>());
+    }
+    if (auto it = j.find("manages_accounts"); it != j.end() && !it->is_null()) {
+        value.manages_accounts = it->get<bool>();
     }
     if (auto it = j.find("metadata_url"); it != j.end()) {
         if (it->is_null()) value.metadata_url.emplace(std::nullopt);
@@ -7321,6 +7372,9 @@ void to_json(nlohmann::json& j, const UpdateWebhookRequest& value) {
     if (value.secret) {
         j["secret"] = detail::reveal(*value.secret);
     }
+    if (value.secret_grace_secs) {
+        j["secret_grace_secs"] = *value.secret_grace_secs;
+    }
     if (value.url) {
         j["url"] = *value.url;
     }
@@ -7338,6 +7392,9 @@ void from_json(const nlohmann::json& j, UpdateWebhookRequest& value) {
     }
     if (auto it = j.find("secret"); it != j.end() && !it->is_null()) {
         value.secret = Sensitive<std::string>(it->get<std::string>());
+    }
+    if (auto it = j.find("secret_grace_secs"); it != j.end() && !it->is_null()) {
+        value.secret_grace_secs = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("url"); it != j.end() && !it->is_null()) {
         value.url = it->get<std::string>();
@@ -7428,6 +7485,9 @@ void to_json(nlohmann::json& j, const WebhookResponse& value) {
     j["enabled"] = value.enabled;
     j["events"] = value.events;
     j["id"] = value.id;
+    if (value.previous_secret_expires_at) {
+        j["previous_secret_expires_at"] = *value.previous_secret_expires_at;
+    }
     j["retry_policy"] = value.retry_policy;
     j["tenant_id"] = value.tenant_id;
     j["updated_at"] = value.updated_at;
@@ -7439,6 +7499,9 @@ void from_json(const nlohmann::json& j, WebhookResponse& value) {
     value.enabled = j.at("enabled").get<bool>();
     value.events = j.at("events").get<std::vector<std::string>>();
     value.id = j.at("id").get<std::string>();
+    if (auto it = j.find("previous_secret_expires_at"); it != j.end() && !it->is_null()) {
+        value.previous_secret_expires_at = it->get<std::string>();
+    }
     value.retry_policy = j.at("retry_policy").get<RetryPolicy>();
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.updated_at = j.at("updated_at").get<std::string>();
