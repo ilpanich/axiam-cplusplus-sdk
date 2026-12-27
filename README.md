@@ -858,9 +858,10 @@ post-quantum only if the client asks. This SDK's REST transport asks, per connec
   do no network I/O.
 * **Negotiated group (§6.2 rule 5).** `Client::negotiated_key_exchange_group()` returns the group the
   most recent handshake negotiated, by `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`),
-  read from libcurl's `CURLINFO_TLS_SSL_PTR` during the exchange. It is `std::nullopt` before the first
-  completed request, after `close()`, for a caller-supplied transport, and where the stack cannot report
-  it: any libcurl backend other than OpenSSL 3.0+ (the same library this one links).
+  read from libcurl's `CURLINFO_TLS_SSL_PTR` during the exchange. It is `"unknown"` where the TLS
+  library cannot name the group, which includes any libcurl backend other than OpenSSL 3.0+ (the same
+  library this one links); it replaces an earlier name. It is `std::nullopt` only while there was no TLS
+  connection: before the first request, after `close()`, and for a caller-supplied transport.
 
 ```cpp
 auto client = axiam::Client::builder()

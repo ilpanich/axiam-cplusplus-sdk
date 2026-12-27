@@ -1504,10 +1504,11 @@ public:
 
     /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
     /// handshake of this client's bundled transport negotiated, by its
-    /// `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, ...). `nullopt` before
-    /// the first completed request, after close(), for a caller-supplied
-    /// transport, or where libcurl's TLS backend cannot report it (anything but
-    /// OpenSSL 3.0+). Diagnostics only; not a secret.
+    /// `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, ...). `"unknown"` where
+    /// the TLS library cannot name the group (a libcurl backend other than
+    /// OpenSSL 3.0+ included). `nullopt` only while there was no TLS connection:
+    /// before the first request, after close(), and for a caller-supplied
+    /// transport, which the SDK does not inspect. Diagnostics only; not a secret.
     std::optional<std::string> negotiated_key_exchange_group() const;
 
     /// Deterministic shutdown (CONTRACT.md §18).

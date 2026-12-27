@@ -101,22 +101,26 @@ bool curl_uses_linked_openssl() {
     return same;
 }
 
-/// The group the handshake of `h`'s live connection negotiated, or "" where the
-/// stack cannot say. Read from inside a callback of the transfer, while libcurl
-/// still holds the connection: CURLINFO_TLS_SSL_PTR is only valid then.
+/// What to report for the group of `h`'s live TLS connection: its name, "unknown" where the
+/// stack cannot name it, or "" where there is no TLS connection. Read from inside a callback
+/// of the transfer, while libcurl still holds the connection: CURLINFO_TLS_SSL_PTR is only
+/// valid then.
 std::string read_negotiated_group(CURL* h) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L && LIBCURL_VERSION_NUM >= 0x073000  // 7.48.0
-    if (!curl_uses_linked_openssl()) return {};
+#if LIBCURL_VERSION_NUM >= 0x073000  // 7.48.0
     struct curl_tlssessioninfo* info = nullptr;
     if (curl_easy_getinfo(h, CURLINFO_TLS_SSL_PTR, &info) != CURLE_OK || info == nullptr ||
-        info->backend != CURLSSLBACKEND_OPENSSL || info->internals == nullptr) {
+        info->backend == CURLSSLBACKEND_NONE || info->internals == nullptr) {
         return {};
     }
-    SSL* ssl = static_cast<SSL*>(info->internals);
-    const int group = SSL_get_negotiated_group(ssl);
-    if (group == 0) return {};
-    const char* name = SSL_group_to_name(ssl, group);
-    return name != nullptr ? std::string(name) : std::string();
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    if (info->backend == CURLSSLBACKEND_OPENSSL && curl_uses_linked_openssl()) {
+        SSL* ssl = static_cast<SSL*>(info->internals);
+        const int group = SSL_get_negotiated_group(ssl);
+        return detail::negotiated_group_label(group == 0 ? nullptr
+                                                         : SSL_group_to_name(ssl, group));
+    }
+#endif
+    return detail::negotiated_group_label(nullptr);
 #else
     (void)h;
     return {};
@@ -126,6 +130,10 @@ std::string read_negotiated_group(CURL* h) {
 }  // namespace
 
 namespace detail {
+
+std::string negotiated_group_label(const char* name) {
+    return name != nullptr ? std::string(name) : std::string("unknown");
+}
 
 std::size_t curl_write_body(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) noexcept {
     try {

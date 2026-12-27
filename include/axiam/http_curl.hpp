@@ -67,9 +67,10 @@ public:
 
     /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
     /// handshake on this transport negotiated, as its `NamedGroup` name
-    /// (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, ...). Empty before the
-    /// first completed exchange, or where the stack cannot report it (a TLS
-    /// backend other than OpenSSL 3.0+). For diagnostics; not a secret.
+    /// (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, ...). `"unknown"` where
+    /// the TLS library cannot name the group (a backend other than OpenSSL 3.0+
+    /// included). Empty only before the first TLS connection. For diagnostics;
+    /// not a secret.
     std::string negotiated_key_exchange_group() const;
 
 private:

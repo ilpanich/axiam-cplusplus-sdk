@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Changed: an unnameable key-exchange group reads `"unknown"` (CONTRACT §6.2 rule 5)
+
+- `negotiated_key_exchange_group()` answers `"unknown"` for a TLS connection whose group the TLS
+  library cannot name, and replaces the name of an earlier connection. Before, it kept the earlier
+  name or answered `std::nullopt`, which now means only that there was no TLS connection.
+
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
 - A role manifest no longer carries an empty `tenant_scope` the server holds as an absent one, which

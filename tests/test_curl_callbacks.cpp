@@ -29,3 +29,8 @@ AXIAM_TEST("the curl callbacks abort the transfer instead of throwing") {
     AXIAM_REQUIRE_NOTHROW(taken = detail::curl_header(&byte, 1, kTooMuch, &sink));
     AXIAM_CHECK(taken == 0);
 }
+
+AXIAM_TEST("§6.2 rule 5: a group the TLS library cannot name is reported as unknown") {
+    AXIAM_CHECK(axiam::detail::negotiated_group_label(nullptr) == "unknown");
+    AXIAM_CHECK(axiam::detail::negotiated_group_label("x25519") == "x25519");
+}

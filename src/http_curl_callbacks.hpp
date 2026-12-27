@@ -21,6 +21,10 @@ struct HeaderSink {
     std::string group;
 };
 
+/// CONTRACT.md §6.2 rule 5: what to report for a TLS connection, given the name the TLS
+/// library has for the negotiated group (null where it has none).
+std::string negotiated_group_label(const char* name);
+
 /// CURLOPT_WRITEFUNCTION; `userdata` is the body's std::string.
 std::size_t curl_write_body(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) noexcept;
 
