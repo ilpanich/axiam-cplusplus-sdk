@@ -1192,6 +1192,13 @@ axiam::OpaqueEnrollment enrolment = client.opaque_enrollment(new_password);
 // ... attach opaque_session + registration_record as the request's `opaque` member
 ```
 
+The typed management API takes its own type for the same two values; convert with
+`to_management_model()`:
+
+```cpp
+request.opaque = client.opaque_enrollment(new_password).to_management_model(); // CreateUserRequest
+```
+
 Three things differ from the `srp_enrollment()` it replaces, and all three are
 improvements:
 

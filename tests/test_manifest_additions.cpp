@@ -14,6 +14,8 @@
 #include "axiam/axiam.hpp"
 #include "axiam/management_manifest.hpp"
 #include "fake_transport.hpp"
+#include "axiam/management_models.hpp"
+#include "axiam/opaque.hpp"
 
 using namespace axiam;
 using namespace axiam::management;
@@ -1765,3 +1767,10 @@ AXIAM_TEST("§27.6.1: a binding on a name two resources share is refused before 
 }
 
 }  // namespace
+
+AXIAM_TEST("§23: an OPAQUE enrolment converts to the type the management requests carry") {
+    const axiam::OpaqueEnrollment enrolment{"session", "0a1b"};
+    const axiam::management::OpaqueEnrollment model = enrolment.to_management_model();
+    AXIAM_CHECK(model.opaque_session == "session");
+    AXIAM_CHECK(model.registration_record == "0a1b");
+}

@@ -6,6 +6,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Added
+
+- `OpaqueEnrollment::to_management_model()` gives the type `management::CreateUserRequest::opaque`
+  takes; the two had to be converted by hand.
+
 ### Changed: an unnameable key-exchange group reads `"unknown"` (CONTRACT §6.2 rule 5)
 
 - `negotiated_key_exchange_group()` answers `"unknown"` for a TLS connection whose group the TLS

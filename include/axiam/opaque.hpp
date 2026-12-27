@@ -46,6 +46,10 @@
 
 namespace axiam {
 
+namespace management {
+struct OpaqueEnrollment;
+}  // namespace management
+
 /// The key-stretching function and cost a `*/start` response names (§23.4).
 ///
 /// Every cost is an `optional` rather than a zero-defaulted `unsigned`, and
@@ -94,6 +98,10 @@ struct OpaqueKsfParams {
 struct OpaqueEnrollment {
     std::string opaque_session;       ///< The handle `register/start` issued.
     std::string registration_record;  ///< The hex `RegistrationRecord`.
+
+    /// This enrolment as the type the management requests carry, for
+    /// `management::CreateUserRequest::opaque` (include `axiam/management_models.hpp`).
+    management::OpaqueEnrollment to_management_model() const;
 };
 
 /// The binding to `libaxiam_opaque_ffi`. No cryptography lives in this
