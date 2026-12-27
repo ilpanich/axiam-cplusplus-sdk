@@ -101,7 +101,7 @@ AXIAM_TEST("webhook v2: delivery_id_changed") { run_case(case_named("delivery_id
 AXIAM_TEST("webhook v2: wrong_v2_good_v1") { run_case(case_named("wrong_v2_good_v1")); }
 
 AXIAM_TEST("webhook v2: every shared vector") {
-    AXIAM_REQUIRE(vectors().at("cases").size() == 17);
+    AXIAM_REQUIRE(vectors().at("cases").size() == 40);
     for (const Json& c : vectors().at("cases")) run_case(c);
 }
 

@@ -85,38 +85,34 @@ ParsedHeader parse_signature_header(const std::string& header) {
     ParsedHeader parsed;
     int t_count = 0;
     std::size_t pos = 0;
-    bool saw_element = false;
+    // Only spaces and tabs are removed around a key and a value.
+    const auto blanks = [](const std::string& text) {
+        const auto first = text.find_first_not_of(" \t");
+        if (first == std::string::npos) return std::string();
+        return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+    };
 
     while (pos <= header.size()) {
         const auto end = header.find(',', pos);
-        const std::string element = trim(
-            header.substr(pos, end == std::string::npos ? std::string::npos : end - pos));
-        if (!element.empty()) {
-            saw_element = true;
-            const auto eq = element.find('=');
-            if (eq == std::string::npos) {
-                parsed.error = VerifyError::kMalformedHeader;
-                return parsed;
-            }
-            const std::string key = trim(element.substr(0, eq));
-            const std::string value = trim(element.substr(eq + 1));
-            if (key == "t") {
-                ++t_count;
-                parsed.timestamp_text = value;
-            } else if (key == "v1" || key == "v2") {
-                if (value.empty()) {
-                    parsed.error = VerifyError::kMalformedHeader;
-                    return parsed;
-                }
-                (key == "v1" ? parsed.v1_hex : parsed.v2_hex).push_back(value);
-            }
-            // Any other key (a future v3, an unknown attribute) is ignored.
+        const std::string element =
+            header.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+        // An element without '=' is a key with an empty value.
+        const auto eq = element.find('=');
+        const std::string key = blanks(element.substr(0, eq));
+        const std::string value =
+            eq == std::string::npos ? std::string() : blanks(element.substr(eq + 1));
+        if (key == "t") {
+            ++t_count;
+            parsed.timestamp_text = value;
+        } else if (key == "v1" || key == "v2") {
+            (key == "v1" ? parsed.v1_hex : parsed.v2_hex).push_back(value);
         }
+        // Any other key (a future v3, an unknown attribute, the empty one) is ignored.
         if (end == std::string::npos) break;
         pos = end + 1;
     }
 
-    if (!saw_element || t_count != 1) {
+    if (t_count != 1) {
         parsed.error = VerifyError::kMalformedHeader;
         return parsed;
     }
