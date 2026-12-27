@@ -806,6 +806,25 @@ std::vector<PlannedChange> plan_bindings(const PlannedChange& subject, const Man
                                  std::move(binding)));
         }
 
+        // An assignment held with an empty tenant_scope cannot be carried to a new one: left
+        // out it would reach every tenant, and an empty list is refused (§5.2.3 rule 1).
+        const auto empty_scope = [](const std::optional<std::vector<std::string>>& scope) {
+            return scope && scope->empty();
+        };
+        bool uncarriable = false;
+        for (const auto* row : rows) {
+            uncarriable = uncarriable || (!creates.empty() && empty_scope(row->tenant_scope));
+        }
+        for (const auto& update : updates) {
+            uncarriable = uncarriable || empty_scope(update.binding->tenant_scope);
+        }
+        if (uncarriable) {
+            throw ManifestError("manifest: \"" + e.key + "\" holds role \"" + role->name +
+                                "\" with an empty tenant_scope, which cannot be carried to a new "
+                                "assignment; remove or replace that assignment first "
+                                "(CONTRACT.md §5.2.3)");
+        }
+
         // A new assignment of a role already held keeps the reach of the held ones
         // (§5.2.3): there is a value to carry only when they all agree.
         if (!creates.empty() && !rows.empty()) {

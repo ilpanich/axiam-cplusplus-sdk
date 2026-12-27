@@ -1684,6 +1684,28 @@ AXIAM_TEST("§27.9: a new scope carries the common tenant_scope, and different o
     }
 }
 
+AXIAM_TEST("§5.2.3: an empty tenant_scope the server holds is never carried as absent") {
+    // Carrying it as absent would reach every tenant; sending it would be refused.
+    for (const auto kind : kSubjects) {
+        Tenant t(kind);
+        t.held = {Tenant::row(kResourceId)};
+        t.held[0]["tenant_scope"] = json::array();
+        const ManifestRoleBinding narrowedA{"r", std::string("a"), false};
+        for (const auto& roles : {std::vector<ManifestRoleBinding>{kOnA, kOnB},
+                                  std::vector<ManifestRoleBinding>{narrowedA}}) {
+            std::string message;
+            try {
+                applied(t, t.manifest(roles));
+            } catch (const ManifestError& e) {
+                message = e.what();
+            }
+            AXIAM_CHECK(message.find("empty tenant_scope") != std::string::npos);
+        }
+        AXIAM_CHECK(t.only_reads());
+        AXIAM_CHECK(planned(t, t.manifest({kOnA})).pending().empty());
+    }
+}
+
 AXIAM_TEST("§27.9: a binding on a resource not yet created never matches the tenant-wide one") {
     for (const auto kind : kSubjects) {
         Tenant t(kind);

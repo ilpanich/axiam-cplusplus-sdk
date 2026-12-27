@@ -851,6 +851,19 @@ AXIAM_TEST("§9 rule 10: a late challenge is refused after a logout and after a 
         AXIAM_CHECK(ended(late, "login") == "auth");
         acts_as(s, c, b);
     }
+    for (const Reply& answer : {challenge, setup}) {
+        Server s;
+        Client c = builder_for(s).build();
+        sign_in(s, c, a);
+        auto late = in_background([&c] { c.login("x@x", "pw"); });
+        auto held = s.next(kLogin);
+        auto leaving = in_background([&c] { c.logout(); });
+        s.next(kLogout)->reply(204);
+        AXIAM_CHECK(ended(leaving, "logout").empty());
+        held->reply(answer);
+        AXIAM_CHECK(ended(late, "login") == "auth");
+        signed_out(s, c);
+    }
 }
 
 AXIAM_TEST("§9 rule 9: logout() drops the federation binding cookie with everything else") {

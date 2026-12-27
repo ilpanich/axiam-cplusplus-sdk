@@ -6,6 +6,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
+
+- A role manifest no longer carries an empty `tenant_scope` the server holds as an absent one, which
+  would reach every tenant: the plan throws `ManifestError` before any write.
+
 ### Upgrade notes: tenant scope, OPAQUE and logout
 
 - **An empty `tenant_scope` is now refused.** `roles().assign_to_user`, `assign_to_group` and
