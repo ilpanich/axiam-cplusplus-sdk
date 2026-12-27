@@ -27,6 +27,7 @@
 #include "axiam/axiam.hpp"
 #include "axiam/management_manifest.hpp"
 #include "client_impl.hpp"
+#include "fake_transport.hpp"
 #include "opaque_fake.hpp"
 
 using namespace axiam;
@@ -835,6 +836,101 @@ AXIAM_TEST("matrix row 8: an MFA challenge that arrives after logout is an error
     ended(leaving, "logout");
     held->reply(with_body(R"({"mfa_required":true,"challenge_token":"t"})", 202));
     AXIAM_CHECK(ended(late, "login") == "auth");
+}
+
+AXIAM_TEST("§9 rule 10: a late challenge is refused after a logout and after a newer sign-in") {
+    const Reply challenge = with_body(R"({"mfa_required":true,"challenge_token":"t"})", 202);
+    const Reply setup = with_body(R"({"mfa_setup_required":true,"setup_token":"t"})", 403);
+    for (const Reply& answer : {challenge, setup}) {
+        Server s;
+        Client c = builder_for(s).build();
+        auto late = in_background([&c] { c.login("a@x", "pw"); });
+        auto held = s.next(kLogin);
+        sign_in(s, c, b);
+        held->reply(answer);
+        AXIAM_CHECK(ended(late, "login") == "auth");
+        acts_as(s, c, b);
+    }
+}
+
+AXIAM_TEST("§9 rule 9: logout() drops the federation binding cookie with everything else") {
+    Server s;
+    Client c = builder_for(s).build();
+    sign_in(s, c, a);
+    auto starting = in_background([&c] { c.sso_start(kUuid, "https://app/cb"); });
+    Reply started = with_body(R"({"authorize_url":"https://idp","state":"st"})");
+    started.cookies = {"axiam_fed_bind=bind; Path=/"};
+    s.next("/api/v1/auth/federation/oidc/start")->reply(started);
+    ended(starting, "start");
+    auto leaving = in_background([&c] { c.logout(); });
+    s.next(kLogout)->reply(204);
+    AXIAM_CHECK(ended(leaving, "logout").empty());
+    signed_out(s, c);
+}
+
+AXIAM_TEST("a Max-Age too large to add to the clock keeps the cookie") {
+    // The forced-enrolment completion travels on a handle without a cookie engine, so
+    // this SDK reads its Set-Cookie itself.
+    Server s;
+    Client c = builder_for(s).build();
+    auto call = in_background([&c] {
+        c.webauthn_setup_register_finish(Sensitive<std::string>("t"), Sensitive<std::string>("s"),
+                                         "key", "{}");
+    });
+    Reply reply = a.signs_in();
+    reply.cookies[0] += "; Max-Age=99999999999999999999";
+    s.next("/api/v1/auth/webauthn/setup/register/finish")->reply(reply);
+    AXIAM_CHECK(ended(call, "finish").empty());
+    acts_as(s, c, a);
+}
+
+AXIAM_TEST("§9 rule 9: no logout is sent without an access token after a failed refresh") {
+    Server s;
+    Client c = builder_for(s).build();
+    sign_in(s, c, a, /*access_expired=*/true);
+    auto refreshing = in_background([&c] { c.refresh(); });
+    auto held = s.next(kRefresh);
+    std::promise<void> detached;
+    std::future<std::string> leaving;
+    {
+        Seam seam(detail::session_detached_hook(), [&] { detached.set_value(); });
+        leaving = in_background([&c] { c.logout(); });
+        AXIAM_REQUIRE(detached.get_future().wait_for(kBound) == std::future_status::ready);
+    }
+    held->reply(500);
+    AXIAM_CHECK(ended(leaving, "logout") == "network");
+    AXIAM_CHECK(ended(refreshing, "refresh") == "auth");
+    AXIAM_CHECK(s.count(kLogout) == 0);
+}
+
+AXIAM_TEST("a custom transport: logout() does not refresh with a newer sign-in's cookies") {
+    auto state = std::make_shared<axtest::FakeState>();
+    Client* client = nullptr;
+    bool once = false;
+    state->router = [&](const HttpRequest& req, axtest::FakeState&) -> HttpResponse {
+        if (req.url.find(kLogin) != std::string::npos) {
+            return axtest::json_response(200, a.login_body());
+        }
+        if (req.url.find(kLogout) != std::string::npos) {
+            if (!once) {
+                once = true;
+                client->login("b@x", "pw");  // lands between the detach and the refresh
+            }
+            return axtest::json_response(401, "{}");
+        }
+        return axtest::json_response(200, R"({"expires_in":900})");
+    };
+    Client c = Client::builder()
+                   .base_url("https://axiam.example.test")
+                   .tenant_slug("acme")
+                   .org_slug("globex")
+                   .transport(axtest::make_fake(state))
+                   .build();
+    client = &c;
+    c.login("a@x", "pw");
+    AXIAM_CHECK(outcome([&] { c.logout(); }) == "auth");
+    AXIAM_CHECK(state->count_path(kRefresh) == 0);
+    AXIAM_CHECK(c.has_session());
 }
 
 // ----------------------------------------------------------------------- rows 9, 10

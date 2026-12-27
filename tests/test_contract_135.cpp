@@ -14,6 +14,7 @@
 //   EMPTY vector is engaged, and an empty vector is exactly what building the field
 //   from a filtered collection produces for "no tenants named".
 
+#include <functional>
 #include <memory>
 #include <random>
 #include <string>
@@ -266,22 +267,35 @@ AXIAM_TEST("§5.2.2 rule 2: enrolment for self refuses before a login") {
 // §5.2.3 rules 1 and 2 — tenant_scope on an assignment
 // ---------------------------------------------------------------------------
 
-AXIAM_TEST("§5.2.3 rule 1: an empty tenant_scope never reaches the wire") {
-    // `[]` is refused with 400, and an engaged optional holding an empty vector is what
-    // "no tenants named" naturally produces — so both spellings of absent must travel
-    // the same way: by not appearing.
+AXIAM_TEST("§5.2.3 rule 1: an empty tenant_scope is refused, not dropped") {
+    // `[]` is refused with 400, and leaving the member out instead would assign the role for
+    // every tenant, so it is refused before any request.
     auto fixture = axtest::mgmt::signed_in(204, "");
+    const auto before = fixture.state->count();
+    const auto refused = [](const std::function<void()>& call) {
+        try {
+            call();
+        } catch (const std::invalid_argument& e) {
+            return std::string(e.what()).find("tenant_scope") != std::string::npos;
+        }
+        return false;
+    };
 
-    AssignRoleToUserRequest body;
-    body.user_id = kSomeId;
-    body.tenant_scope = std::vector<std::string>{};  // engaged, empty: the shape the
-                                                     // ordinary guard misses
-    fixture.client.management().roles().assign_to_user(kSomeId, body);
+    AssignRoleToUserRequest user_body;
+    user_body.user_id = kSomeId;
+    user_body.tenant_scope = std::vector<std::string>{};
+    AssignRoleToGroupRequest group_body;
+    group_body.group_id = kSomeId;
+    group_body.tenant_scope = std::vector<std::string>{};
+    AssignRoleToServiceAccountRequest sa_body;
+    sa_body.service_account_id = kSomeId;
+    sa_body.tenant_scope = std::vector<std::string>{};
 
-    const json sent = json::parse(fixture.state->last().body, nullptr, false);
-    AXIAM_CHECK_FALSE(sent.contains("tenant_scope"));
-    // ...and the rest of the body survives the removal.
-    AXIAM_CHECK(sent.value("user_id", "") == kSomeId);
+    auto roles = fixture.client.management().roles();
+    AXIAM_CHECK(refused([&] { roles.assign_to_user(kSomeId, user_body); }));
+    AXIAM_CHECK(refused([&] { roles.assign_to_group(kSomeId, group_body); }));
+    AXIAM_CHECK(refused([&] { roles.assign_to_service_account(kSomeId, sa_body); }));
+    AXIAM_CHECK(fixture.state->count() == before);
 }
 
 AXIAM_TEST("§5.2.3 rule 2: a named tenant_scope is sent on all three bodies") {

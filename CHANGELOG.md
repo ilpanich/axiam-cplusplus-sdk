@@ -6,6 +6,28 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Upgrade notes: tenant scope, OPAQUE and logout
+
+- **An empty `tenant_scope` is now refused.** `roles().assign_to_user`, `assign_to_group` and
+  `assign_to_service_account` throw `std::invalid_argument`, before any request, for an engaged,
+  empty list. Before, the member was left out, which assigns the role for **every** tenant. Name at
+  least one tenant, or leave the optional unset if every tenant is meant; check assignments made
+  from a list that could be empty.
+- **`login_opaque` now returns the pending MFA setup** (`mfa_setup_required` and `setup_token`), as
+  `login` does; before, it threw `AuthzError` (§23.2).
+
+### Fixed
+
+- A challenge or a required MFA setup answered after a newer sign-in had been adopted is an
+  `AuthError`, not a result.
+- `logout()` empties the cookie jar completely: the federation binding cookie is no longer carried
+  into the next session.
+- After a failed refresh, `logout()` sends nothing when no access token is held.
+- With a transport of your own (one cookie store), `logout()` no longer sends its refresh or logout
+  once a newer sign-in has replaced the cookies; it throws `AuthError`.
+- A `Set-Cookie` with a very large `Max-Age` no longer overflows the expiry computation; the value
+  is capped at 400 days.
+
 ### Added: the rest of contract 1.75
 
 - `client.management().oauth2_clients().revoke_registration_token()` (H-063). A second revocation
@@ -100,8 +122,8 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   logout or `close()` throws `AuthError`, and so does a `device_login` or `ciba_await` poll.
   `close()` waits for nothing. A login that a logout or `close()` overtook throws and signs nobody in.
 - **`logout()` may now send a refresh.** With an expired access cookie, or after a `401`, it
-  refreshes once for itself and then logs out; a refresh the server refuses with `401` counts as
-  logged out.
+  refreshes once for itself and then logs out; a refresh the server refuses with `401` is a failed
+  logout (`AuthError`), not a success.
 - **A `200` sign-in answer that is not a JSON object now throws `NetworkError`** and leaves the
   previous session in place; before, `login()` returned an empty result.
 - **A management call answered `401` now refreshes once and is sent again** (§9 rule 1), writes

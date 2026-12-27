@@ -251,6 +251,11 @@ CALL_SITE_NOTES: dict[str, str] = {
 # in src/management_checks.hpp taking the request body.
 PRECHECKS: dict[str, str] = {
     "saml.parse_sp_metadata": "parse_sp_metadata_exactly_one",
+    # §5.2.3 rule 1: an empty tenant_scope is refused, not dropped -- without the
+    # member the server assigns the role for every tenant.
+    "roles.assign_to_user": "tenant_scope_not_empty",
+    "roles.assign_to_group": "tenant_scope_not_empty",
+    "roles.assign_to_service_account": "tenant_scope_not_empty",
 }
 
 # Statements that make the generated conformance case's default body pass its

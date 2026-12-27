@@ -499,7 +499,9 @@ void handler(axiam::Client& client, const std::optional<axiam::AxiamUser>& user)
 ```
 
 `require_access` propagates `subject_id = user.user_id` (§11.2), fails closed on
-transport errors (§11.5), and never caches decisions (§11.6).
+transport errors (§11.5), and never caches decisions (§11.6). Because it asks about another
+subject, the account your application is signed in as needs the `authz:check_as` permission
+(§11.2 rule 13); without it every `require_access` call is refused with `403`.
 
 **`require_role` and `require_scope` read different claims, and never each other's (§11.2 rule 11).**
 `require_role` matches a role name exactly (case-sensitive) against the access token's `roles`
@@ -763,7 +765,8 @@ and is not adopted, while a later one that fails does not stop an earlier one.
 With the bundled transport, a sign-in answered `200` without a live session cookie throws
 `AuthError` and changes nothing. A transport of your own holds the cookies itself, so the SDK cannot
 check this; and if it ignores `HttpRequest::cookie_jar` it keeps one cookie store for all sessions,
-which is yours to clear.
+which is yours to clear. With such a store, a `logout()` that a newer sign-in overtakes sends
+nothing further and throws `AuthError`, so that it cannot end the newer session.
 
 A request that carries your current password or a single-use proof (a TOTP code, a WebAuthn
 `state_token`, a federation `state`, a reset, verification, setup, export or cancellation token) is

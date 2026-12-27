@@ -2,6 +2,7 @@
 
 #include "http_curl_callbacks.hpp"
 
+#include <algorithm>
 #include <curl/curl.h>
 #include <openssl/crypto.h>
 #include <openssl/err.h>
@@ -663,7 +664,10 @@ std::string set_cookie_to_netscape_line(const std::string& request_host,
             } else if (attr_lower.rfind("max-age=", 0) == 0) {
                 const long long age = std::strtoll(attr.c_str() + 8, nullptr, 10);
                 if (age <= 0) return {};  // already expired: nothing to store
-                expires = static_cast<long long>(std::time(nullptr)) + age;
+                // Capped (400 days, the RFC 6265bis limit) so that the sum cannot
+                // overflow whatever the header says.
+                expires = static_cast<long long>(std::time(nullptr)) +
+                          std::min(age, 400LL * 24 * 3600);
             }
             if (next_semi == std::string::npos) break;
             pos = next_semi + 1;

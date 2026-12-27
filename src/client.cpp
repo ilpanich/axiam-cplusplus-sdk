@@ -460,6 +460,19 @@ bool read_mfa_challenge(const HttpResponse& resp, const json& j, LoginResult& re
     return true;
 }
 
+/// §25.2 rule 1: the tenant requires MFA and this account has none, so the sign-in
+/// stopped short of a session. The setup token IS the credential for mfa_setup_enroll /
+/// mfa_setup_confirm.
+bool read_mfa_setup(const HttpResponse& resp, const json& j, LoginResult& result) {
+    if (resp.status != 403 || j.is_discarded() || !j.is_object() ||
+        !j.value("mfa_setup_required", false)) {
+        return false;
+    }
+    result.mfa_setup_required = true;
+    result.setup_token = Sensitive<std::string>(j.value("setup_token", std::string{}));
+    return true;
+}
+
 }  // namespace
 
 namespace {
@@ -487,18 +500,7 @@ LoginResult password_login(Client::Impl& impl, const Client::Impl::SignIn& sign_
     auto j = json::parse(resp.body, nullptr, false);
 
     LoginResult result;
-    if (resp.status == 403 && !j.is_discarded() && j.is_object() &&
-        j.value("mfa_setup_required", false)) {
-        // §25.2 rule 1: the tenant requires MFA and this account has none, so
-        // the login stopped short of a session. Before §25 an SDK either
-        // reported this as a generic failure or, worse, as a successful login
-        // with no session — both leave the caller with nothing to do next. The
-        // setup token IS the credential for mfa_setup_enroll /
-        // mfa_setup_confirm.
-        result.mfa_setup_required = true;
-        result.setup_token = Sensitive<std::string>(j.value("setup_token", std::string{}));
-        return result;
-    }
+    if (read_mfa_setup(resp, j, result)) return result;
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     if (read_mfa_challenge(resp, j, result)) return result;
@@ -706,14 +708,16 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/opaque/login/finish",
                                     finish_body.dump());
     p_->ensure_still_wanted(sign_in);
-    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     auto j = json::parse(resp.body, nullptr, false);
+    // §23.2: the same 200/202/403 result as login().
+    LoginResult result;
+    if (read_mfa_setup(resp, j, result)) return result;
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
     // Identical adoption to login(): the union is the same, so the session
     // state, the cached user and the MFA branches are too. An application must
     // be able to keep one result handler when a tenant moves to OPAQUE, which
     // it cannot if a branch is missing here.
-    LoginResult result;
     if (read_mfa_challenge(resp, j, result)) return result;
 
     detail::adopt_completed_session(*p_, sign_in, resp, result);
@@ -814,16 +818,19 @@ void Client::logout() {
     p_->ensure_open();
     if (p_->memo) p_->memo->clear();  // §17.1 rule 9, before the wire
 
-    // §9 rule 9: the local credentials are detached and gone before anything is sent.
-    const std::shared_ptr<detail::Session> fresh = p_->make_session(p_->current_session());
+    // §9 rule 9: the local credentials are detached and gone before anything is sent. The
+    // new jar is empty: nothing is carried over, the federation binding cookie included.
+    const std::shared_ptr<detail::Session> fresh = p_->make_session(nullptr);
     std::shared_ptr<detail::Session> old;
     std::optional<std::string> tenant;
     std::optional<std::string> org;
     bool refreshable = false;
     bool in_flight = false;
+    std::uint64_t signed_in_at = 0;
     {
         std::lock_guard<std::mutex> lock(p_->state_mtx);
         old = p_->current;
+        signed_in_at = p_->adopted;
         in_flight = old->refreshing;
         // A client that held no session keeps whatever else it authenticates with.
         const bool held = p_->signed_in || p_->session || p_->device_session;
@@ -859,7 +866,21 @@ void Client::logout() {
     const bool failed = in_flight && (old->last_refresh == Refresh::kRefused ||
                                       old->last_refresh == Refresh::kFailed);
 
+    // A transport of the application's own holds one cookie store for every session, so
+    // once a newer sign-in is in place a request of this logout would carry that one's
+    // cookies: nothing further is sent.
+    const auto ensure_not_replaced_locked = [&] {
+        if (!old->jar && p_->adopted != signed_in_at) {
+            throw AuthError(
+                "logout: a newer sign-in replaced the cookies in the application's transport; "
+                "the server was not asked to end the earlier session");
+        }
+    };
     const auto send_logout = [&] {
+        {
+            std::lock_guard<std::mutex> lock(p_->state_mtx);
+            ensure_not_replaced_locked();
+        }
         return p_->send_in(old, "POST", "/api/v1/auth/logout", "{}");
     };
     // One refresh with the detached credentials, for this logout only. Throws when it is
@@ -868,6 +889,7 @@ void Client::logout() {
         HttpRequest req;
         {
             std::lock_guard<std::mutex> lock(p_->state_mtx);
+            ensure_not_replaced_locked();
             req = p_->build_refresh_locked(*old, tenant, org);
         }
         p_->refresh_count.fetch_add(1);
@@ -885,6 +907,15 @@ void Client::logout() {
     if (refreshable && !failed && !holds("axiam_access") && holds("axiam_refresh")) {
         refresh_once();
         refreshed = true;
+    }
+    // §9 rule 9: after a failed refresh the logout goes out once with the access token
+    // that is held, and not at all when none is.
+    if (failed && refreshable && old->jar && !holds("axiam_access")) {
+        const char* why =
+            "logout: the session's refresh failed and no access token is held, so the server "
+            "was not asked to end it";
+        if (old->last_refresh == Refresh::kRefused) throw AuthError(why);
+        throw NetworkError(why);
     }
     HttpResponse resp = send_logout();
     if (resp.status == 401 && refreshable && !refreshed && !failed &&

@@ -518,6 +518,7 @@ std::vector<RoleUserAssignment> RolesApi::list_users(const std::string& role_id)
 void RolesApi::assign_to_user(const std::string& role_id, const AssignRoleToUserRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_user", "POST", "/api/v1/roles/{role_id}/users",
                                             values, query, payload);
@@ -544,6 +545,7 @@ std::vector<RoleGroupAssignment> RolesApi::list_groups(const std::string& role_i
 void RolesApi::assign_to_group(const std::string& role_id, const AssignRoleToGroupRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_group", "POST", "/api/v1/roles/{role_id}/groups",
                                             values, query, payload);
@@ -596,6 +598,7 @@ std::vector<RoleServiceAccountAssignment> RolesApi::list_service_accounts(const 
 void RolesApi::assign_to_service_account(const std::string& role_id, const AssignRoleToServiceAccountRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_service_account", "POST", "/api/v1/roles/{role_id}/service-accounts",
                                             values, query, payload);

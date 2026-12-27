@@ -255,6 +255,11 @@ struct Client::Impl {
                 "this client logged out or was closed while the sign-in was in flight; "
                 "nobody was signed in (CONTRACT.md §9 rule 10)");
         }
+        if (s.start < adopted) {
+            throw AuthError(
+                "a sign-in started after this one has already signed this client in; this one "
+                "was not adopted (CONTRACT.md §9 rule 10)");
+        }
     }
 
     /// The answer of an overtaken sign-in is an error whatever it says.
@@ -269,11 +274,6 @@ struct Client::Impl {
     void adopt(const SignIn& s, Write&& write) {
         std::lock_guard<std::mutex> lock(state_mtx);
         ensure_still_wanted_locked(s);
-        if (s.start < adopted) {
-            throw AuthError(
-                "a sign-in started after this one has already signed this client in; this one "
-                "was not adopted (CONTRACT.md §9 rule 10)");
-        }
         // The bundled transport can say what the answer set; a transport of the
         // application's own holds its cookies itself and is not asked.
         if (s.session->device_access_token.empty()) {
