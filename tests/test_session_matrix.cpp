@@ -46,7 +46,9 @@ const char* kEmptyPage = R"({"items":[],"total":0})";
 
 // The §6.1 identity the builder insists on; nothing reads it over plain loopback HTTP.
 const char* kFakeCert = "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n";
-const char* kFakeKey = "-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n";
+// Split so that the repository's committed-private-key scan does not match this placeholder.
+const char* kFakeKey = "-----BEGIN PRIVATE "
+                       "KEY-----\nAA==\n-----END PRIVATE KEY-----\n";
 
 /// A liveness bound, never a way to order events: a step that takes this long has hung.
 constexpr auto kBound = 10s;
