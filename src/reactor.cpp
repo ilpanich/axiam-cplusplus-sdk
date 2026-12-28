@@ -15,6 +15,7 @@
 // says it is.
 #include "axiam/reactor.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -201,6 +202,15 @@ std::string random_nonce() {
     return out;
 }
 
+/// §8 rule 1 (contract 1.75): HMAC accepts a key of zero bytes, so an
+/// unconfigured consumer would accept whatever anybody signed with it.
+void require_signing_key(const Sensitive<std::string>& key, const char* option) {
+    if (detail::reveal(key).empty()) {
+        throw std::invalid_argument(std::string(option) +
+                                    " is empty (CONTRACT.md §8 rule 1)");
+    }
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -323,6 +333,7 @@ std::string reactor_build_reply(const Sensitive<std::string>& signing_key,
                                 const std::string& correlation_id, const std::string& tenant_id,
                                 const std::string& event, const ReactorDecision& decision,
                                 const std::string& nonce, const std::string& issued_at) {
+    require_signing_key(signing_key, "reactor_build_reply: signing_key");
     // Two client-side refusals §22.13 asks for. Both must result in NO REPLY
     // rather than a corrected one: the registration's failure_policy decides,
     // never a synthesized allow.
@@ -351,6 +362,7 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
                                          const std::string& body,
                                          const std::string& expected_tenant, std::int64_t now,
                                          std::map<std::string, std::int64_t>* seen_nonces) {
+    require_signing_key(signing_key, "reactor_verify_event: signing_key");
     ReactorVerification result;
     auto refuse = [&result](ReactorRefusal why) {
         result.ok = false;
@@ -404,7 +416,8 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
     const std::string nonce = message.at("nonce").get<std::string>();
     if (seen_nonces != nullptr) {
         for (auto it = seen_nonces->begin(); it != seen_nonces->end();) {
-            it = (it->second <= now) ? seen_nonces->erase(it) : std::next(it);
+            // Kept through `second`: an event is still fresh at its last instant.
+            it = (it->second < now) ? seen_nonces->erase(it) : std::next(it);
         }
         if (seen_nonces->count(nonce) != 0) return refuse(ReactorRefusal::kReplay);
         (*seen_nonces)[nonce] = now + 2 * kFreshnessSkewSecs;
@@ -440,6 +453,7 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
                    const ReactorHandler& handler) {
     if (!handler) throw AuthError("reactor_serve needs a handler");
     if (config.tenant_id.empty()) throw AuthError("reactor_serve needs a tenant_id");
+    require_signing_key(config.signing_key, "reactor_serve: ReactorConfig::signing_key");
 
     const auto clock = config.clock ? config.clock : [] {
         return static_cast<std::int64_t>(std::time(nullptr));
@@ -454,6 +468,9 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
         const auto delivery = transport.next_delivery();
         if (!delivery) return;
 
+        // The dispatch budget is a duration, so it is measured on a monotonic clock;
+        // `clock` counts whole seconds and serves freshness and timestamps.
+        const auto received = std::chrono::steady_clock::now();
         const std::int64_t received_at = clock();
         const ReactorVerification verified = reactor_verify_event(
             config.signing_key, delivery->body, config.tenant_id, received_at, &seen_nonces);
@@ -480,8 +497,9 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
         // failure_policy, and a reply arriving after that is at best ignored and
         // at worst applied to a decision nobody is waiting on.
         if (verified.event.timeout_ms > 0) {
-            const std::int64_t elapsed_ms = (clock() - received_at) * 1000;
-            if (elapsed_ms > verified.event.timeout_ms) continue;
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - received);
+            if (elapsed.count() > verified.event.timeout_ms) continue;
         }
 
         std::string reply;

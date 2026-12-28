@@ -65,6 +65,9 @@ int main() {
             .base_url(base_url)
             .tenant_slug(tenant_slug)
             .org_slug(org_slug)
+            // §6.2 rule 8, off by default: list SecP384r1MLKEM1024 first. A preference
+            // only; on a stack without post-quantum groups it changes nothing.
+            .prefer_strongest_kex(!env_or("AXIAM_PREFER_STRONGEST_KEX", "").empty())
             .build();
 
         axiam::LoginResult login = client.login(email, password);
@@ -72,6 +75,11 @@ int main() {
             std::cout << "MFA is required for this account — see login_mfa.cpp first.\n";
             return 0;
         }
+
+        // §6.2 rules 4 and 5: what this build offers, and what the handshake negotiated.
+        std::cout << "post-quantum offered=" << std::boolalpha
+                  << client.post_quantum_kex_available().rest << " group="
+                  << client.negotiated_key_exchange_group().value_or("(not reported)") << "\n";
 
         // POST /api/v1/authz/check — a single access check.
         axiam::AccessDecision read = client.check_access("resource:read", resource_id);

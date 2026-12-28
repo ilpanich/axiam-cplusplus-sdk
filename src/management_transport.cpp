@@ -55,6 +55,21 @@ const std::string& first_nonempty(const std::optional<std::string>& a,
                      "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
 }
 
+/// Whether the call carries something that must not be presented twice (§5.2 rule 4): the
+/// caller's password, a second-factor or ceremony proof, or a one-time token.
+bool is_single_use(const std::string& operation, const std::optional<nlohmann::json>& body) {
+    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete" ||
+        operation == "privacy.download_export") {
+        return true;
+    }
+    if (!body || !body->is_object()) return false;
+    for (const char* field : {"current_password", "totp_code", "state_token"}) {
+        const auto it = body->find(field);
+        if (it != body->end() && !it->is_null()) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 PageRequest PageRequest::next() const {
@@ -108,12 +123,22 @@ std::string Transport::tenant_id(const CallScope& scope) const {
                           "a tenant id");
 }
 
+std::shared_ptr<Transport> Transport::pinned() const {
+    auto out = std::make_shared<Transport>(*this);
+    if (!out->pin_) out->pin_ = impl_->mark();
+    return out;
+}
+
 nlohmann::json Transport::send(const std::string& operation,
                                const std::string& http_method,
                                const std::string& path_template,
                                const std::vector<PathValue>& values,
                                const std::vector<QueryValue>& query,
                                const std::optional<nlohmann::json>& body) const {
+    // The session this request belongs to: the operation's, or the one in place now. Checked
+    // first, so a pinned operation overtaken by close() fails with the authentication error.
+    const Client::Impl::Mark sent_under = pin_ ? *pin_ : impl_->mark();
+    impl_->ensure_same_session(sent_under);
     impl_->ensure_open();
 
     // Rule 1: no session, no wire call. Checked before the request is built rather than
@@ -148,7 +173,9 @@ nlohmann::json Transport::send(const std::string& operation,
     const bool retryable = http_method == "GET";
     const int budget = (retryable && impl_->retry_enabled) ? 3 : 1;
 
+    bool refreshed = false;
     for (int attempt = 1;; ++attempt) {
+        impl_->ensure_same_session(sent_under);
         // Rule 11: the TEMPLATE, never the substituted path. A metrics label carrying a
         // user id is an unbounded-cardinality series and, on this surface, a slow
         // identifier leak into whatever consumes the telemetry.
@@ -158,8 +185,11 @@ nlohmann::json Transport::send(const std::string& operation,
         std::optional<HttpResponse> resp;
         std::exception_ptr thrown;
         std::optional<long> status;
+        const std::uint64_t sent_with = sent_under.session->refreshes.load();
         try {
-            resp = impl_->send_raw(impl_->build_request(http_method, path, payload));
+            resp = impl_->send_raw(
+                impl_->build_checked(sent_under, http_method, path, payload),
+                sent_under.session.get());
             status = resp->status;
         } catch (const NetworkError&) {
             thrown = std::current_exception();
@@ -200,6 +230,23 @@ nlohmann::json Transport::send(const std::string& operation,
         }
 
         if (thrown) std::rethrow_exception(thrown);
+        // §9 rule 1: a 401 refreshes once and sends the request again -- the server refused
+        // it, so sending a write again repeats nothing. §6.1 rule 6: a device token has no
+        // refresh token.
+        // §5.2 rule 4: a password or a single-use proof is not presented twice.
+        if (resp->status == 401 && !refreshed && !is_single_use(operation, body)) {
+            impl_->ensure_same_session(sent_under);
+            bool have_session;
+            {
+                std::lock_guard<std::mutex> lock(impl_->state_mtx);
+                have_session = impl_->session && !impl_->device_session;
+            }
+            if (have_session) {
+                impl_->refresh_unless_done(sent_under.session, sent_with);
+                refreshed = true;
+                continue;
+            }
+        }
         raise_management_status(operation, *resp);
     }
 }
@@ -212,7 +259,13 @@ void Transport::raise_management_status(const std::string& operation, const Http
     // cannot drift from the rest of the SDK on 401, 403 or 5xx.
     const std::string where = operation + ": ";
     switch (resp.status) {
-        case 404: throw NotFoundError(where + "not found (HTTP 404)");
+        case 404: {
+            const auto j = nlohmann::json::parse(resp.body, nullptr, false);
+            if (j.is_object() && j.contains("error") && j["error"] == "not_found") {
+                throw AxiamNotFoundError(where + "not found (HTTP 404)");
+            }
+            throw NotFoundError(where + "not found (HTTP 404)");
+        }
         case 409: {
             // §36.4 (contract 1.62): a `409` body may name WHICH conflict in `reason_code`,
             // beside `error` and a `message` for a human. Surfaced verbatim and never

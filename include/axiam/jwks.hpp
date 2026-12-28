@@ -159,6 +159,9 @@ public:
     /// cannot drift on what "verified" means — §12.4 says to EXTEND this
     /// verifier, never fork it.
     ///
+    /// Signature only, like the primitive above: it is NOT a guard and `ok` is not
+    /// a verified identity.
+    ///
     /// **§12.4 rule 2's unknown-`kid` handling lives here.** "One re-fetch then
     /// fail", taken literally against a warm cache, is unimplementable without
     /// handing an attacker one JWKS fetch per forged `kid`. The rule is per

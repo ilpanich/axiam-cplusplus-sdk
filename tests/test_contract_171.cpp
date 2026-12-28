@@ -295,7 +295,7 @@ void serve_one(int listen_fd, const EcPki& pki, bool* out_ok, std::string* out_p
                                   std::strlen(kBody), kBody);
             // Mark complete BEFORE the response leaves (see test_device_auth_tls.cpp).
             *out_ok = true;
-            if (n > 0) SSL_write(ssl, resp, n);
+            if (n > 0 && n < static_cast<int>(sizeof(resp))) SSL_write(ssl, resp, n);
         }
         SSL_shutdown(ssl);
         SSL_free(ssl);

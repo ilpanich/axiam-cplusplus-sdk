@@ -717,3 +717,23 @@ AXIAM_TEST("login_opaque: an absent library is reported before any request is se
 
     axiam::opaque::reset_native_for_tests();
 }
+
+AXIAM_TEST("§23.2: login_opaque surfaces the pending MFA setup as login() does") {
+    FakeNative fake;
+    ScopedFakeNative native{fake};
+    auto st = std::make_shared<FakeState>();
+    Script script;
+    script.mfa_setup_required = true;
+    install_router(st, script);
+    Client c = Client::builder()
+                   .base_url("https://axiam.example.test")
+                   .tenant_slug("acme")
+                   .org_slug("globex")
+                   .transport(axtest::make_fake(st))
+                   .build();
+
+    const LoginResult result = c.login_opaque(kUser, mint_password());
+
+    AXIAM_CHECK(result.mfa_setup_required);
+    AXIAM_CHECK_FALSE(c.has_session());
+}

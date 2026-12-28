@@ -211,6 +211,10 @@ struct ReactorConfig {
     /// The tenant's HKDF-derived AMQP subkey (§8.1) as RAW BYTES — the same key
     /// in both directions. §22.12 makes it a credential: it MUST NOT be logged at
     /// any level, and MUST NOT appear in a reconnect diagnostic.
+    ///
+    /// MUST NOT be empty: reactor_serve(), reactor_verify_event() and
+    /// reactor_build_reply() throw std::invalid_argument for an empty one, the
+    /// first before it takes any delivery (§8 rule 1).
     Sensitive<std::string> signing_key;
 
     /// Test seams. §22.13's sign-direction vectors pin an exact `issued_at` and

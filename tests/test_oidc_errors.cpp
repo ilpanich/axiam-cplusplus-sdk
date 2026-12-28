@@ -330,6 +330,21 @@ AXIAM_TEST("sso_start: a response missing authorize_url or state is malformed") 
     AXIAM_REQUIRE_THROWS_AS(c2.sso_start("fed-1", kRedirectUri), axiam::NetworkError);
 }
 
+// CONTRACT §38.3 (1.75): the C++ SDK is not bound to the link offer of a refused sign-in,
+// but it must tolerate it, and the offer is a secret that stays out of the error.
+AXIAM_TEST("sso_complete: a 409 with a link_offer is an ordinary refusal") {
+    Fixture f;
+    f.replies->sso_status = 409;
+    f.replies->sso_body = R"({"error":"conflict","message":"m","link_offer":"s3cr3t-offer"})";
+    axiam::Client c = make_client(f);
+    try {
+        c.sso_complete("code", "state");
+        AXIAM_CHECK(false);
+    } catch (const axiam::AuthzError& e) {
+        AXIAM_CHECK(std::string(e.what()).find("s3cr3t-offer") == std::string::npos);
+    }
+}
+
 AXIAM_TEST("sso_complete: a response missing user_id or session_id is malformed") {
     Fixture f;
     f.replies->sso_body = R"({"session_id":"s"})";

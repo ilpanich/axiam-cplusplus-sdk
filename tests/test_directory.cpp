@@ -216,7 +216,9 @@ AXIAM_TEST("§30.8 (6): 400 carries the message, 409 is a conflict, 404 not foun
         {{400, R"({"error":"validation_error","message":"url: changing the connection requires entering the bind secret again"})"},
          {409, R"({"error":"conflict","message":"opaque_mode"})"},
          {404, R"({"error":"not_found","message":"none"})"},
-         {401, R"({"error":"unauthorized"})"}});
+         {401, R"({"error":"unauthorized"})"},
+         // §9 rule 1: that 401 is refreshed once; refused.
+         {401, ""}});
     auto d = fixture.client.directory();
     const std::string validation = what_of<ValidationError>([&] { d.set(set_body(std::nullopt)); });
     AXIAM_CHECK(validation.find("bind secret again") != std::string::npos);

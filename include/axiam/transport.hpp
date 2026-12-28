@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,13 @@ struct HttpRequest {
     /// libcurl has no dead pooled connection to re-send it over. The default, `false`, is
     /// the safe one. A transport with no connection pool MAY ignore this field.
     bool replayable = false;
+
+    /// The cookie jar this request reads and writes, made by
+    /// `CurlTransport::make_cookie_jar()`; empty means the transport's own jar. The client
+    /// gives each session its own, so an answer that arrives after another sign-in, a
+    /// logout or close() cannot touch the newer session's cookies. A transport of your own
+    /// may ignore it and keeps its cookies as it always did.
+    std::shared_ptr<void> cookie_jar;
 };
 
 /// An HTTP response, or a transport failure. When `transport_error` is non-empty
@@ -118,6 +126,12 @@ struct TlsConfig {
     /// cookie-less pool bounded by the same number, so a client holds at most this many of each
     /// kind -- never more than this many `/oauth2/*` requests in flight (C163-20).
     unsigned max_concurrent_requests = 16;
+
+    /// CONTRACT.md §6.2 rule 8: list SecP384r1MLKEM1024 first, ahead of X25519MLKEM768,
+    /// where the stack offers post-quantum groups at all. Off by default. A preference only:
+    /// no handshake fails because of it. It costs a larger ClientHello (a second hybrid key
+    /// share, about 1.7 KB).
+    bool prefer_strongest_kex = false;
 
     bool has_client_cert() const {
         return !client_cert_pem.empty() && !client_key_pem.empty();

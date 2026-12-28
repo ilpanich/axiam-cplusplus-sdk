@@ -29,6 +29,8 @@
 #include <thread>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "assert.hpp"
 #include "axiam/authenticator.hpp"
 #include "axiam/client.hpp"
@@ -1016,6 +1018,22 @@ AXIAM_TEST("§15.2 rule 1 omitting the actor token asks for impersonation") {
     AXIAM_REQUIRE(t.scope.value_or("") == "a b");
 }
 
+AXIAM_TEST("§15.2 rule 11 client_ip is sent once, and only when given") {
+    for (const bool given : {false, true}) {
+        Fixture f;
+        f.replies->token_script = {{200, R"({"access_token":"t","token_type":"Bearer","expires_in":300})"}};
+        auto client = make_client(f);
+        auto params = exchange();
+        if (given) params.client_ip = "2001:db8::1";
+        client.token_exchange(params);
+        const auto body = last_request(*f.st, "/oauth2/token").body;
+        const auto first = body.find("axiam_client_ip=2001%3Adb8%3A%3A1");
+        AXIAM_REQUIRE((first != std::string::npos) == given);
+        if (given) AXIAM_REQUIRE(body.find("axiam_client_ip=", first + 1) == std::string::npos);
+        if (!given) AXIAM_REQUIRE_FALSE(body_has_field(*f.st, "/oauth2/token", "axiam_client_ip"));
+    }
+}
+
 AXIAM_TEST("§15.2 rule 2 unauthorized_client is surfaced verbatim, with no retry or rewrite") {
     Fixture f;
     f.replies->token_script = {
@@ -2001,8 +2019,61 @@ AXIAM_TEST("§10.1 rules 10 and 11 stay off the logout-token and ID-token paths"
     AXIAM_REQUIRE(verifier.verify_with_reason(id_token_p).ok);
 
     // ...while the access-token guard refuses all of them.
-    axiam::TokenAuthenticator auth(verifier, "11111111-1111-1111-1111-111111111111");
+    axiam::AuthenticatorOptions any_audience;
+    any_audience.accept_any_tenant_audience = true;  // refused for typ/purpose, not for `aud`
+    axiam::TokenAuthenticator auth(verifier, "11111111-1111-1111-1111-111111111111",
+                                   any_audience);
     for (const std::string* t : {&logout, &id_token, &logout_p, &id_token_p}) {
         AXIAM_REQUIRE_FALSE(auth.try_authenticate(*t).has_value());
+    }
+}
+
+AXIAM_TEST("1.75: a logout token whose only subject is unusable names no session") {
+    for (const char* bad : {R"({"sub":""})", R"({"sub":42})", R"({"sid":""})"}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        auto client = make_client(f);
+        auto claims = nlohmann::json::parse(logout_claims());
+        claims.erase("sid");
+        claims.erase("sub");
+        claims.update(nlohmann::json::parse(bad));
+        AXIAM_REQUIRE_THROWS_AS(client.verify_logout_token(key.make_jwt("EdDSA", claims.dump())),
+                                axiam::AuthError);
+    }
+}
+
+AXIAM_TEST("1.75: a logout token's times are range checked") {
+    for (const char* bad : {",\"exp\":1e300", ",\"iat\":1e300", ",\"iat\":-1e300",
+                            ",\"iat\":18446744073709551615", ",\"nbf\":\"1\"",
+                            ",\"nbf\":null", ",\"nbf\":253402300799"}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        auto client = make_client(f);
+        AXIAM_REQUIRE_THROWS_AS(
+            client.verify_logout_token(key.make_jwt("EdDSA", logout_claims(bad))), axiam::AuthError);
+    }
+}
+
+AXIAM_TEST("1.75 M2: a present sid or sub must be a non-empty string, beside a good one too") {
+    for (const char* bad : {R"({"sub":""})", R"({"sub":42})", R"({"sub":null})", R"({"sid":""})",
+                            R"({"sid":7})", R"({"sid":null})", R"({"sid":["s"]})"}) {
+        for (const bool other : {true, false}) {
+            Fixture f;
+            axtest::TestKey key;
+            f.replies->jwks_body = key.jwks_json();
+            auto client = make_client(f);
+            auto claims = nlohmann::json::parse(logout_claims());
+            claims["sid"] = "session-1";
+            claims["sub"] = "user-1";
+            if (!other) {
+                claims.erase("sid");
+                claims.erase("sub");
+            }
+            claims.update(nlohmann::json::parse(bad));
+            AXIAM_REQUIRE_THROWS_AS(client.verify_logout_token(key.make_jwt("EdDSA", claims.dump())),
+                                    axiam::AuthError);
+        }
     }
 }

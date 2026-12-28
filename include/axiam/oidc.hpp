@@ -124,6 +124,8 @@ struct OidcValidationReason {
     static constexpr const char* kInvalidAudience = "invalid_audience";
     static constexpr const char* kTokenExpired = "token_expired";
     static constexpr const char* kNonceMismatch = "nonce_mismatch";
+    /// A code exchange, which expects a nonce, was answered without an `id_token`.
+    static constexpr const char* kIdTokenMissing = "id_token_missing";
 };
 
 /// An ID-token (or logout-token) validation failure (§12.3 rule 3).
@@ -670,6 +672,11 @@ struct TokenExchangeParams {
     std::optional<std::string> audience;
     std::optional<std::string> resource;
     std::optional<std::string> tenant_id;
+    /// Optional. The end user's IP address as the calling service observed it, sent as
+    /// `axiam_client_ip` only when set and not empty (§15.2 rule 11). It is the caller's
+    /// statement, not evidence: the server records it as such. This SDK never fills it from a
+    /// request header or anything else, and does not log it.
+    std::optional<std::string> client_ip;
 };
 
 // --- §33 CIBA (contract 1.58) ----------------------------------------------

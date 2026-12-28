@@ -623,6 +623,7 @@ AXIAM_TEST("mcp off: AxiamGuard's single-argument constructor never carries a ch
     JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
     AuthenticatorOptions plain;
     plain.now = [] { return kNow; };
+    plain.expected_audience = kExpectedAudience;
     TokenAuthenticator auth(v, kTenant, plain);
 
     AXIAM_CHECK_FALSE(auth.mcp_challenges().has_value());
@@ -647,6 +648,7 @@ AXIAM_TEST("mcp off: the §28 constructor with std::nullopt challenges behaves i
     JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
     AuthenticatorOptions plain;
     plain.now = [] { return kNow; };
+    plain.expected_audience = kExpectedAudience;
     TokenAuthenticator auth(v, kTenant, plain);
 
     FakeGuard guard(extractor(auth), auth.mcp_challenges(), probe());  // challenges is nullopt here

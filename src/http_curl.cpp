@@ -1,11 +1,16 @@
 #include "axiam/http_curl.hpp"
 
+#include "http_curl_callbacks.hpp"
+
+#include <algorithm>
 #include <curl/curl.h>
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
 #include <condition_variable>
+#include <cstdlib>
+#include <ctime>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -20,28 +25,30 @@ void ensure_curl_global_init() {
 
 namespace {
 
-size_t write_body_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* out = static_cast<std::string*>(userdata);
-    out->append(ptr, size * nmemb);
-    return size * nmemb;
-}
-
 // ---- CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange. ----
 //
-// The group list this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
+// The group lists this transport hands libcurl (CURLOPT_SSL_EC_CURVES, which libcurl's
 // OpenSSL backend passes to SSL_CTX_set1_groups_list on the SSL_CTX it creates for
-// each connection -- never a process-wide setting, rule 3). The hybrid group is the
-// client's FIRST preference (rule 1; AXIAM's rustls listener picks the first group in
-// the CLIENT's order that it supports), X25519 is the fallback and P-256 / P-384 stay
-// offered for peers that support nothing else. The `*` prefix asks OpenSSL 3.5 for a
-// key share on both X25519MLKEM768 and X25519 in the ClientHello, so a classical-only
-// server answers without a HelloRetryRequest.
+// each connection -- never a process-wide setting, rule 3). The list REPLACES the
+// library's, so it ends with OpenSSL's other default classical groups (rule 7).
 //
-// Set ONLY when offers_post_quantum_kex() is true: OpenSSL older than 3.5 does not
-// know the hybrid group, and a list naming a group the library does not know fails
-// the connection, so below the floor the handshake keeps the library's own classical
-// defaults instead (rule 6: nothing fails, the query reports false).
-constexpr const char* kPostQuantumGroups = "*X25519MLKEM768:*X25519:P-256:P-384";
+// Default order (rules 1 and 7): X25519MLKEM768 first (AXIAM's rustls listener follows the
+// client's order among post-quantum groups), then the two NIST-curve hybrids, X25519, P-256,
+// P-384. No pure ML-KEM group. `*` asks for a key share: on X25519MLKEM768 and X25519 only,
+// so a classical-only server answers without a HelloRetryRequest and no ClientHello carries
+// the larger shares. `?` skips a group this OpenSSL (or its provider) lacks instead of
+// failing; X25519MLKEM768 carries none, which is what makes the probe below answer for it.
+//
+// Set ONLY when offers_post_quantum_kex() is true: OpenSSL older than 3.5 knows neither the
+// hybrid group nor this syntax, so below the floor the handshake keeps the library's own
+// classical defaults (rule 6: nothing fails, the query reports false).
+#define AXIAM_CLASSICAL_GROUPS "*X25519:P-256:P-384:?X448:?P-521:?ffdhe2048:?ffdhe3072"
+constexpr const char* kPostQuantumGroups =
+    "*X25519MLKEM768:?SecP256r1MLKEM768:?SecP384r1MLKEM1024:" AXIAM_CLASSICAL_GROUPS;
+// Rule 8, TlsConfig::prefer_strongest_kex: SecP384r1MLKEM1024 first, with its own share.
+constexpr const char* kStrongestGroups =
+    "?*SecP384r1MLKEM1024:*X25519MLKEM768:?SecP256r1MLKEM768:" AXIAM_CLASSICAL_GROUPS;
+#undef AXIAM_CLASSICAL_GROUPS
 
 // ---- CONTRACT.md §6.3 (contract 1.73): TLS 1.3 minimum. ----
 //
@@ -94,66 +101,85 @@ bool curl_uses_linked_openssl() {
     return same;
 }
 
-/// The group the handshake of `h`'s live connection negotiated, or "" where the
-/// stack cannot say. Read from inside a callback of the transfer, while libcurl
-/// still holds the connection: CURLINFO_TLS_SSL_PTR is only valid then.
+/// What to report for the group of `h`'s live TLS connection: its name, "unknown" where the
+/// stack cannot name it, or "" where there is no TLS connection. Read from inside a callback
+/// of the transfer, while libcurl still holds the connection: CURLINFO_TLS_SSL_PTR is only
+/// valid then.
 std::string read_negotiated_group(CURL* h) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L && LIBCURL_VERSION_NUM >= 0x073000  // 7.48.0
-    if (!curl_uses_linked_openssl()) return {};
+#if LIBCURL_VERSION_NUM >= 0x073000  // 7.48.0
     struct curl_tlssessioninfo* info = nullptr;
     if (curl_easy_getinfo(h, CURLINFO_TLS_SSL_PTR, &info) != CURLE_OK || info == nullptr ||
-        info->backend != CURLSSLBACKEND_OPENSSL || info->internals == nullptr) {
+        info->backend == CURLSSLBACKEND_NONE || info->internals == nullptr) {
         return {};
     }
-    SSL* ssl = static_cast<SSL*>(info->internals);
-    const int group = SSL_get_negotiated_group(ssl);
-    if (group == 0) return {};
-    const char* name = SSL_group_to_name(ssl, group);
-    return name != nullptr ? std::string(name) : std::string();
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    if (info->backend == CURLSSLBACKEND_OPENSSL && curl_uses_linked_openssl()) {
+        SSL* ssl = static_cast<SSL*>(info->internals);
+        const int group = SSL_get_negotiated_group(ssl);
+        return detail::negotiated_group_label(group == 0 ? nullptr
+                                                         : SSL_group_to_name(ssl, group));
+    }
+#endif
+    return detail::negotiated_group_label(nullptr);
 #else
     (void)h;
     return {};
 #endif
 }
 
-/// What the header callback writes to: the response, plus the negotiated group, read
-/// while the connection is live. Re-read on every header line and the last non-empty
-/// answer kept, so the headers of a proxy's CONNECT reply (before the origin handshake)
-/// cannot leave it empty or pointing at the proxy's session.
-struct HeaderSink {
-    HttpResponse* resp = nullptr;
-    CURL* handle = nullptr;
-    std::string group;
-};
+}  // namespace
 
-size_t header_cb(char* buffer, size_t size, size_t nitems, void* userdata) {
-    auto* sink = static_cast<HeaderSink*>(userdata);
-    std::string group = read_negotiated_group(sink->handle);
-    if (!group.empty()) sink->group = std::move(group);
-    HttpResponse* resp = sink->resp;
-    const size_t len = size * nitems;
-    std::string line(buffer, len);
-    // Strip trailing CRLF.
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
-    const auto colon = line.find(':');
-    if (colon != std::string::npos) {
-        std::string name = line.substr(0, colon);
-        std::string value = line.substr(colon + 1);
-        // Trim leading spaces on value.
-        size_t start = value.find_first_not_of(" \t");
-        value = (start == std::string::npos) ? std::string{} : value.substr(start);
-        // Set-Cookie repeats per response; keep every value (see HttpResponse).
-        if (CaseInsensitiveLess::lower(name) == "set-cookie") {
-            resp->set_cookies.push_back(value);
-        }
-        resp->headers[name] = value;
-    }
-    return len;
+namespace detail {
+
+std::string negotiated_group_label(const char* name) {
+    return name != nullptr ? std::string(name) : std::string("unknown");
 }
 
-/// Holds Impl::cookie_lock across the window in which libcurl builds and sends
+std::size_t curl_write_body(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) noexcept {
+    try {
+        static_cast<std::string*>(userdata)->append(ptr, size * nmemb);
+    } catch (...) {
+        return 0;  // a short count aborts the transfer (CURLE_WRITE_ERROR)
+    }
+    return size * nmemb;
+}
+
+std::size_t curl_header(char* buffer, std::size_t size, std::size_t nitems, void* userdata) noexcept {
+    try {
+        auto* sink = static_cast<HeaderSink*>(userdata);
+        std::string group = read_negotiated_group(sink->handle);
+        if (!group.empty()) sink->group = std::move(group);
+        HttpResponse* resp = sink->resp;
+        const size_t len = size * nitems;
+        std::string line(buffer, len);
+        // Strip trailing CRLF.
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        const auto colon = line.find(':');
+        if (colon != std::string::npos) {
+            std::string name = line.substr(0, colon);
+            std::string value = line.substr(colon + 1);
+            // Trim leading spaces on value.
+            size_t start = value.find_first_not_of(" \t");
+            value = (start == std::string::npos) ? std::string{} : value.substr(start);
+            // Set-Cookie repeats per response; keep every value (see HttpResponse).
+            if (CaseInsensitiveLess::lower(name) == "set-cookie") {
+                resp->set_cookies.push_back(value);
+            }
+            resp->headers[name] = value;
+        }
+        return len;
+    } catch (...) {
+        return 0;  // a short count aborts the transfer
+    }
+}
+
+}  // namespace detail
+
+namespace {
+
+/// Holds CookieJar::cookie_lock across the window in which libcurl builds and sends
 /// a request's header -- the window lib/http.c leaves unlocked on libcurl
-/// 8.11.0 - 8.15.x (see Impl::cookie_lock). Engaged only on those versions.
+/// 8.11.0 - 8.15.x (see CookieJar::cookie_lock). Engaged only on those versions.
 ///
 /// libcurl offers no callback at the end of that window, so its edges are
 /// taken from two that do exist and are ordered around it:
@@ -183,8 +209,12 @@ struct CookieWindow {
     }
     ~CookieWindow() { leave(); }
 
-    static int prereq_cb(void* self, char*, char*, int, int) {
-        static_cast<CookieWindow*>(self)->enter();
+    static int prereq_cb(void* self, char*, char*, int, int) noexcept {
+        try {
+            static_cast<CookieWindow*>(self)->enter();
+        } catch (...) {
+            return CURL_PREREQFUNC_ABORT;
+        }
         return CURL_PREREQFUNC_OK;
     }
     static int debug_cb(CURL*, curl_infotype type, char*, size_t, void* self) {
@@ -194,6 +224,117 @@ struct CookieWindow {
         if (type != CURLINFO_TEXT) static_cast<CookieWindow*>(self)->leave();
         return 0;
     }
+};
+
+}  // namespace
+
+/// One cookie jar: a libcurl share object with its locks. DNS and TLS session state are
+/// shared through it too, so every pooled handle serving one session stays one client.
+struct CookieJar {
+    CURLSH* share = nullptr;
+    std::mutex share_locks[CURL_LOCK_DATA_LAST];
+
+    // ---- Issue #83: libcurl 8.11.0 - 8.15.x race on a SHARED cookie jar. ----
+    //
+    // CURL_LOCK_DATA_COOKIE gets a RECURSIVE mutex of its own, not a slot in
+    // share_locks, so transfer() can hold it across the whole window in which
+    // libcurl builds the `Cookie:` request header (CookieWindow, above).
+    //
+    // Why: from 8.11.0, Curl_cookie_getlist() links the jar's OWN `struct
+    // Cookie` objects into the caller's list through a node embedded in each
+    // cookie (`co->getnode`), and lib/http.c then releases the share's cookie
+    // lock BEFORE it walks and destroys that list. Two pooled handles sending
+    // the same session cookie at once re-link the same embedded nodes into
+    // two lists concurrently, so one thread walks pointers the other is
+    // rewriting. Seen on the g++-16 CI leg (Debian trixie, libcurl 8.14.1) as
+    // a SIGSEGV in http_cookies() (`co->value` through a NULL node element)
+    // and, when the corruption forms a cycle, as a thread spinning forever in
+    // Curl_llist_destroy() -- the 120 s ctest timeout. Both reproduced in the
+    // gcc:16 image and captured with all-thread backtraces; neither occurs on
+    // 8.5 (pre-8.11 getlist returned copies) or on 8.16.0+, where upstream
+    // fixed it ("http: do the cookie list access under lock"). TSan never saw
+    // it because libcurl itself is not instrumented.
+    std::recursive_mutex cookie_lock;
+
+    CookieJar() {
+        ensure_curl_global_init();
+        share = curl_share_init();
+        if (share != nullptr) {
+            curl_share_setopt(share, CURLSHOPT_LOCKFUNC, &CookieJar::lock_cb);
+            curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, &CookieJar::unlock_cb);
+            curl_share_setopt(share, CURLSHOPT_USERDATA, this);
+            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+        }
+    }
+    // Every handle is detached from the share as soon as its transfer ends.
+    ~CookieJar() {
+        if (share != nullptr) curl_share_cleanup(share);
+    }
+    CookieJar(const CookieJar&) = delete;
+    CookieJar& operator=(const CookieJar&) = delete;
+
+    static void lock_cb(CURL*, curl_lock_data data, curl_lock_access, void* user) {
+        auto* self = static_cast<CookieJar*>(user);
+        if (data == CURL_LOCK_DATA_COOKIE) {
+            self->cookie_lock.lock();
+        } else {
+            self->share_locks[data].lock();
+        }
+    }
+    static void unlock_cb(CURL*, curl_lock_data data, void* user) {
+        auto* self = static_cast<CookieJar*>(user);
+        if (data == CURL_LOCK_DATA_COOKIE) {
+            self->cookie_lock.unlock();
+        } else {
+            self->share_locks[data].unlock();
+        }
+    }
+
+    /// The jar's cookies as Netscape lines.
+    std::vector<std::string> lines() {
+        std::vector<std::string> out;
+        CURL* h = curl_easy_init();
+        if (h == nullptr) return out;
+        curl_easy_setopt(h, CURLOPT_SHARE, share);
+        struct curl_slist* list = nullptr;
+        curl_easy_getinfo(h, CURLINFO_COOKIELIST, &list);
+        for (auto* at = list; at != nullptr; at = at->next) out.emplace_back(at->data);
+        curl_slist_free_all(list);
+        curl_easy_cleanup(h);
+        return out;
+    }
+
+    /// Adds Netscape lines, or applies a CURLOPT_COOKIELIST command such as "ALL".
+    void write(const std::vector<std::string>& entries) {
+        CURL* h = curl_easy_init();
+        if (h == nullptr) return;
+        curl_easy_setopt(h, CURLOPT_SHARE, share);
+        for (const auto& entry : entries) curl_easy_setopt(h, CURLOPT_COOKIELIST, entry.c_str());
+        curl_easy_cleanup(h);
+    }
+};
+
+namespace {
+
+/// The tab-separated field `n` of a Netscape cookie line.
+std::string cookie_field(const std::string& line, int n) {
+    std::size_t from = 0;
+    for (; n > 0; --n) {
+        from = line.find('\t', from);
+        if (from == std::string::npos) return {};
+        ++from;
+    }
+    const auto end = line.find('\t', from);
+    return line.substr(from, end == std::string::npos ? std::string::npos : end - from);
+}
+
+/// Lends `handle` a jar for one transfer.
+struct JarLease {
+    CURL* handle;
+    JarLease(CURL* h, CookieJar& jar) : handle(h) { curl_easy_setopt(h, CURLOPT_SHARE, jar.share); }
+    ~JarLease() { curl_easy_setopt(handle, CURLOPT_SHARE, nullptr); }
 };
 
 }  // namespace
@@ -230,30 +371,8 @@ struct CurlTransport::Impl {
     // not registered): a shared connection cache would put every handle back
     // behind one lock at acquisition time, reintroducing a smaller version of
     // the very contention this removes.
-    CURLSH* share = nullptr;
-    std::mutex share_locks[CURL_LOCK_DATA_LAST];
-
-    // ---- Issue #83: libcurl 8.11.0 - 8.15.x race on a SHARED cookie jar. ----
-    //
-    // CURL_LOCK_DATA_COOKIE gets a RECURSIVE mutex of its own, not a slot in
-    // share_locks, so transfer() can hold it across the whole window in which
-    // libcurl builds the `Cookie:` request header (CookieWindow, above).
-    //
-    // Why: from 8.11.0, Curl_cookie_getlist() links the jar's OWN `struct
-    // Cookie` objects into the caller's list through a node embedded in each
-    // cookie (`co->getnode`), and lib/http.c then releases the share's cookie
-    // lock BEFORE it walks and destroys that list. Two pooled handles sending
-    // the same session cookie at once re-link the same embedded nodes into
-    // two lists concurrently, so one thread walks pointers the other is
-    // rewriting. Seen on the g++-16 CI leg (Debian trixie, libcurl 8.14.1) as
-    // a SIGSEGV in http_cookies() (`co->value` through a NULL node element)
-    // and, when the corruption forms a cycle, as a thread spinning forever in
-    // Curl_llist_destroy() -- the 120 s ctest timeout. Both reproduced in the
-    // gcc:16 image and captured with all-thread backtraces; neither occurs on
-    // 8.5 (pre-8.11 getlist returned copies) or on 8.16.0+, where upstream
-    // fixed it ("http: do the cookie list access under lock"). TSan never saw
-    // it because libcurl itself is not instrumented.
-    std::recursive_mutex cookie_lock;
+    // The transport's own jar: what a request with no HttpRequest::cookie_jar uses.
+    std::shared_ptr<CookieJar> jar;
     // Whether the RUNTIME libcurl (not the headers this was compiled against)
     // has the race, so the window guard below costs nothing on a fixed one.
     bool cookie_list_race = false;
@@ -286,40 +405,13 @@ struct CurlTransport::Impl {
         if (const curl_version_info_data* v = curl_version_info(CURLVERSION_NOW)) {
             cookie_list_race = v->version_num >= 0x080b00 && v->version_num < 0x081000;
         }
-        share = curl_share_init();
-        if (share != nullptr) {
-            curl_share_setopt(share, CURLSHOPT_LOCKFUNC, &Impl::lock_cb);
-            curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, &Impl::unlock_cb);
-            curl_share_setopt(share, CURLSHOPT_USERDATA, this);
-            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
-            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-            curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-        }
+        jar = std::make_shared<CookieJar>();
     }
 
     ~Impl() {
-        // Easy handles first: an easy handle still referencing a freed share
-        // is a use-after-free inside libcurl.
+        // Easy handles first; `jar` goes after them.
         for (CURL* h : all) curl_easy_cleanup(h);
         for (CURL* h : plain_all) curl_easy_cleanup(h);
-        if (share != nullptr) curl_share_cleanup(share);
-    }
-
-    static void lock_cb(CURL*, curl_lock_data data, curl_lock_access, void* user) {
-        Impl* self = static_cast<Impl*>(user);
-        if (data == CURL_LOCK_DATA_COOKIE) {
-            self->cookie_lock.lock();
-        } else {
-            self->share_locks[data].lock();
-        }
-    }
-    static void unlock_cb(CURL*, curl_lock_data data, void* user) {
-        Impl* self = static_cast<Impl*>(user);
-        if (data == CURL_LOCK_DATA_COOKIE) {
-            self->cookie_lock.unlock();
-        } else {
-            self->share_locks[data].unlock();
-        }
     }
 
     /// Take a handle from the pool, creating one if the pool is below its
@@ -389,10 +481,8 @@ struct CurlTransport::Impl {
     void configure_new_handle(CURL* h) {
         // Enable the in-memory cookie engine for this handle (§4). An empty
         // filename turns the engine on without reading/writing any file; the
-        // jar itself lives in the shared CURLSH, so every handle sees the
-        // same session cookies.
+        // jar itself is lent to the handle per transfer (JarLease).
         curl_easy_setopt(h, CURLOPT_COOKIEFILE, "");
-        if (share != nullptr) curl_easy_setopt(h, CURLOPT_SHARE, share);
         apply_connection_reuse_options(h);
     }
 
@@ -472,6 +562,34 @@ struct CurlTransport::Impl {
 CurlTransport::CurlTransport(TlsConfig cfg) : impl_(std::make_unique<Impl>(std::move(cfg))) {}
 CurlTransport::~CurlTransport() = default;
 
+void CurlTransport::clear_cookies() { impl_->jar->write({"ALL"}); }
+
+std::shared_ptr<void> CurlTransport::make_cookie_jar(const std::shared_ptr<void>& from) {
+    auto made = std::make_shared<CookieJar>();
+    if (from != nullptr) {
+        std::vector<std::string> kept;
+        for (const auto& line : static_cast<CookieJar*>(from.get())->lines()) {
+            const std::string name = cookie_field(line, 5);
+            if (name != "axiam_access" && name != "axiam_refresh" && name != "axiam_csrf") {
+                kept.push_back(line);
+            }
+        }
+        made->write(kept);
+    }
+    return made;
+}
+
+bool CurlTransport::has_cookie(const std::shared_ptr<void>& jar, const std::string& name) const {
+    CookieJar& from = jar != nullptr ? *static_cast<CookieJar*>(jar.get()) : *impl_->jar;
+    const auto now = static_cast<long long>(std::time(nullptr));
+    for (const auto& line : from.lines()) {
+        if (cookie_field(line, 5) != name) continue;
+        const long long expires = std::strtoll(cookie_field(line, 4).c_str(), nullptr, 10);
+        if (expires == 0 || expires > now) return true;
+    }
+    return false;
+}
+
 namespace {
 
 /// Lowercase copy, for case-insensitive attribute-name comparison only (never
@@ -484,7 +602,7 @@ std::string ascii_lower(std::string s) {
 }
 
 /// The host (no scheme, no port, no path) a URL was addressed to. Used only to
-/// scope a manually-injected cookie (see merge_into_shared_jar below) to the
+/// scope a manually-injected cookie (see merge_into_jar below) to the
 /// host that actually set it — the same host `req.url` already names.
 std::string host_from_url(const std::string& url) {
     std::size_t start = url.find("://");
@@ -504,10 +622,9 @@ std::string host_from_url(const std::string& url) {
 /// the cookie itself names a `Domain`, which per RFC 6265 DOES imply
 /// subdomains.
 ///
-/// Returns empty for a value with no `name=value` at all; every other
-/// attribute (`HttpOnly`, `SameSite`, `Max-Age`/`Expires`) is intentionally not
-/// modeled — this line only needs to reach the next request in this process,
-/// not survive a restart or honour an expiry.
+/// Returns empty for a value with no `name=value` at all, and for a `Max-Age` of
+/// zero or less. Other attributes (`HttpOnly`, `SameSite`, `Expires`) are not
+/// modeled.
 std::string set_cookie_to_netscape_line(const std::string& request_host,
                                         const std::string& raw_set_cookie) {
     const auto first_semi = raw_set_cookie.find(';');
@@ -530,6 +647,7 @@ std::string set_cookie_to_netscape_line(const std::string& request_host,
     bool include_subdomains = false;
     std::string path = "/";
     bool secure = false;
+    long long expires = 0;  // 0: a session cookie
 
     if (first_semi != std::string::npos) {
         std::string rest = raw_set_cookie.substr(first_semi + 1);
@@ -551,6 +669,13 @@ std::string set_cookie_to_netscape_line(const std::string& request_host,
                 if (path.empty()) path = "/";
             } else if (attr_lower == "secure") {
                 secure = true;
+            } else if (attr_lower.rfind("max-age=", 0) == 0) {
+                const long long age = std::strtoll(attr.c_str() + 8, nullptr, 10);
+                if (age <= 0) return {};  // already expired: nothing to store
+                // Capped (400 days, the RFC 6265bis limit) so that the sum cannot
+                // overflow whatever the header says.
+                expires = static_cast<long long>(std::time(nullptr)) +
+                          std::min(age, 400LL * 24 * 3600);
             }
             if (next_semi == std::string::npos) break;
             pos = next_semi + 1;
@@ -565,7 +690,9 @@ std::string set_cookie_to_netscape_line(const std::string& request_host,
     line += path;
     line += '\t';
     line += secure ? "TRUE" : "FALSE";
-    line += "\t0\t";  // expires=0: curl treats this as a session-lifetime cookie, not "expired".
+    line += '\t';
+    line += std::to_string(expires);
+    line += '\t';
     line += name;
     line += '\t';
     line += value;
@@ -631,12 +758,12 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     curl_easy_setopt(h, CURLOPT_HTTPHEADER, header_list);
 
     // Response capture.
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, write_body_cb);
+    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, detail::curl_write_body);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &resp.body);
-    HeaderSink sink;
+    detail::HeaderSink sink;
     sink.resp = &resp;
     sink.handle = h;
-    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, header_cb);
+    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, detail::curl_header);
     curl_easy_setopt(h, CURLOPT_HEADERDATA, &sink);
 
     // ---- §6 strict TLS: ALWAYS verify peer + host. Never disabled. ----
@@ -651,7 +778,8 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     // answered over X25519 or a NIST curve.
 #if LIBCURL_VERSION_NUM >= 0x074900  // 7.73.0: CURLOPT_SSL_EC_CURVES
     if (offers_post_quantum_kex()) {
-        curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES, kPostQuantumGroups);
+        curl_easy_setopt(h, CURLOPT_SSL_EC_CURVES,
+                         impl_->cfg.prefer_strongest_kex ? kStrongestGroups : kPostQuantumGroups);
     }
 #endif
 
@@ -716,7 +844,9 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
 #if LIBCURL_VERSION_NUM >= 0x075000  // 7.80.0: CURLOPT_PREREQFUNCTION
     const bool guard_cookie_window = impl_->cookie_list_race;
     if (guard_cookie_window) {
-        window.lock = &impl_->cookie_lock;
+        window.lock = req.cookie_jar != nullptr
+                          ? &static_cast<CookieJar*>(req.cookie_jar.get())->cookie_lock
+                          : &impl_->jar->cookie_lock;
         curl_easy_setopt(h, CURLOPT_PREREQFUNCTION, &CookieWindow::prereq_cb);
         curl_easy_setopt(h, CURLOPT_PREREQDATA, &window);
         curl_easy_setopt(h, CURLOPT_DEBUGFUNCTION, &CookieWindow::debug_cb);
@@ -780,16 +910,18 @@ struct CurlTransport::HandleLease {
 /// happens on it; `CURLOPT_COOKIELIST` writes straight into the store the
 /// share object backs; §24.4's `CURL_LOCK_DATA_COOKIE` registration is what
 /// makes that write visible to every other handle.
-void CurlTransport::merge_into_shared_jar(const std::string& request_url,
-                                          const std::vector<std::string>& set_cookies) {
-    const std::string host = host_from_url(request_url);
+void CurlTransport::merge_into_jar(const HttpRequest& req,
+                                   const std::vector<std::string>& set_cookies) {
+    const std::string host = host_from_url(req.url);
     if (host.empty()) return;
-    HandleLease lease{impl_.get(), impl_->acquire()};
-    if (lease.h == nullptr) return;
+    std::vector<std::string> lines;
     for (const auto& raw : set_cookies) {
-        const std::string line = set_cookie_to_netscape_line(host, raw);
-        if (!line.empty()) curl_easy_setopt(lease.h, CURLOPT_COOKIELIST, line.c_str());
+        std::string line = set_cookie_to_netscape_line(host, raw);
+        if (!line.empty()) lines.push_back(std::move(line));
     }
+    CookieJar& into = req.cookie_jar != nullptr ? *static_cast<CookieJar*>(req.cookie_jar.get())
+                                                : *impl_->jar;
+    into.write(lines);
 }
 
 /// Whether `url`'s path is under `/oauth2/` (§6.1 rule 11): the backstop for a call site that
@@ -821,6 +953,9 @@ HttpResponse CurlTransport::perform(const HttpRequest& req) {
         resp.transport_error = "could not allocate a libcurl handle";
         return resp;
     }
+    const JarLease jar(h, req.cookie_jar != nullptr
+                              ? *static_cast<CookieJar*>(req.cookie_jar.get())
+                              : *impl_->jar);
     return transfer(h, req);
 }
 
@@ -832,7 +967,7 @@ HttpResponse CurlTransport::perform(const HttpRequest& req) {
 /// applies it the same way regardless of which handle carries the exchange.
 ///
 /// A `Set-Cookie` the response sets IS still wanted (setup/register/finish
-/// adopts a session on success) — merge_into_shared_jar() carries it into the
+/// adopts a session on success) — merge_into_jar() carries it into the
 /// pool's jar explicitly, rather than letting this handle's own (absent)
 /// engine capture it implicitly.
 HttpResponse CurlTransport::perform_isolated(const HttpRequest& req) {
@@ -848,14 +983,14 @@ HttpResponse CurlTransport::perform_isolated(const HttpRequest& req) {
 
     // A sessionless request (§28.12.2 rule 3, §32.7) adopts nothing either.
     if (!req.sessionless && resp.transport_error.empty() && !resp.set_cookies.empty()) {
-        merge_into_shared_jar(req.url, resp.set_cookies);
+        merge_into_jar(req, resp.set_cookies);
     }
     return resp;
 }
 
 bool CurlTransport::offers_post_quantum_kex() {
     static const bool offered = [] {
-#if LIBCURL_VERSION_NUM >= 0x074900 && OPENSSL_VERSION_NUMBER >= 0x30500000L
+#if LIBCURL_VERSION_NUM >= 0x074900
         // The RUNTIME libraries, not the headers: libcurl must have CURLOPT_SSL_EC_CURVES
         // and run on OpenSSL, and that OpenSSL must be the one linked here, 3.5 or later
         // (the first release with ML-KEM in its default provider).
@@ -878,8 +1013,8 @@ bool CurlTransport::offers_post_quantum_kex() {
         ERR_clear_error();
         return ok;
 #else
-        // Built against headers older than libcurl 7.73.0 or OpenSSL 3.5: the option or
-        // the group is not available to this build, whatever is loaded at run time.
+        // Built against headers older than libcurl 7.73.0: this build has no way to name
+        // the groups, whatever is loaded at run time.
         return false;
 #endif
     }();

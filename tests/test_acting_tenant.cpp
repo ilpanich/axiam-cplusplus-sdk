@@ -68,6 +68,9 @@ std::shared_ptr<FakeState> router_for(bool org_level, const std::vector<std::str
         if (req.url.find("/auth/login") != std::string::npos) {
             return json_response(200, login);
         }
+        if (req.url.find("/auth/logout") != std::string::npos) {
+            return json_response(204, "");
+        }
         return json_response(status, resp_body);
     };
     return st;

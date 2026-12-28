@@ -193,4 +193,28 @@ void parse_sp_metadata_exactly_one(const ParseSamlSpMetadata& body) {
         "any request");
 }
 
+namespace {
+
+void refuse_empty_tenant_scope(const std::optional<std::vector<std::string>>& scope) {
+    if (scope && scope->empty()) {
+        throw std::invalid_argument(
+            "tenant_scope is empty: name at least one tenant, or leave it unset to assign "
+            "the role for every tenant (CONTRACT.md §5.2.3 rule 1)");
+    }
+}
+
+}  // namespace
+
+void tenant_scope_not_empty(const AssignRoleToUserRequest& body) {
+    refuse_empty_tenant_scope(body.tenant_scope);
+}
+
+void tenant_scope_not_empty(const AssignRoleToGroupRequest& body) {
+    refuse_empty_tenant_scope(body.tenant_scope);
+}
+
+void tenant_scope_not_empty(const AssignRoleToServiceAccountRequest& body) {
+    refuse_empty_tenant_scope(body.tenant_scope);
+}
+
 }  // namespace axiam::management::checks

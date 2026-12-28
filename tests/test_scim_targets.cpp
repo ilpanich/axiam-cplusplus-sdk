@@ -266,6 +266,8 @@ AXIAM_TEST("§31.8 (6): the error mapping, and reconcile sends no body and decod
          {409, R"({"error":"conflict","message":"claim held"})"},
          {404, R"({"error":"not_found","message":"none"})"},
          {401, R"({"error":"unauthorized"})"},
+         // §9 rule 1: that 401 is refreshed once; refused.
+         {401, ""},
          {202, R"({"target_id":"eeeeeeee-1111-4111-8111-111111111111","status":"started"})"}});
     auto s = fixture.client.scim_targets();
     AXIAM_CHECK(what_of<ValidationError>([&] { s.update("t-1", input(std::nullopt)); })

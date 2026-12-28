@@ -2,12 +2,16 @@
 
 #include "axiam/ssf.hpp"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 #include "axiam/jwks.hpp"
 #include "client_impl.hpp"
 #include "jose.hpp"
 #include "management_transport.hpp"
+#include "numeric_date.hpp"
 #include "url_origin.hpp"
 
 namespace axiam::ssf {
@@ -61,13 +65,33 @@ SetErr SetErr::from_reason(SetFailureReason reason) {
     return SetErr{push_error_code(reason), std::nullopt};
 }
 
+namespace {
+
+std::int64_t unix_seconds(std::chrono::system_clock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count();
+}
+
+/// `a + b` for non-negative values, stopping at the largest one.
+std::int64_t saturating_add(std::int64_t a, std::int64_t b) {
+    constexpr std::int64_t max = std::numeric_limits<std::int64_t>::max();
+    return a > max - b ? max : a + b;
+}
+
+}  // namespace
+
 bool MemoryReplayStore::check_and_record(const std::string& jti, std::chrono::seconds window) {
-    const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(mtx_);
+    const std::int64_t now = unix_seconds(now_());
     for (auto it = seen_.begin(); it != seen_.end();) {
         it = it->second <= now ? seen_.erase(it) : std::next(it);
     }
-    return seen_.emplace(jti, now + window).second;
+    return seen_.emplace(jti, saturating_add(now, window.count())).second;
+}
+
+void MemoryReplayStore::_set_wall_clock_for_testing(
+    std::function<std::chrono::system_clock::time_point()> now) {
+    std::lock_guard<std::mutex> lock(mtx_);
+    now_ = std::move(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -95,6 +119,8 @@ struct SsfReceiver::State {
     std::function<std::chrono::steady_clock::time_point()> now = [] {
         return std::chrono::steady_clock::now();
     };
+    std::function<std::chrono::system_clock::time_point()> wall_now =
+        std::chrono::system_clock::now;
 
     /// One unauthenticated, session-free GET over the client's transport (§6 TLS
     /// policy, no cookie jar, no SDK credential) returning the JSON object it
@@ -105,7 +131,7 @@ struct SsfReceiver::State {
         req.url = url;
         req.headers["Accept"] = "application/json";
         req.sessionless = true;
-        const HttpResponse resp = impl->transport(req);
+        const HttpResponse resp = impl->send_direct(req);
         if (!resp.transport_error.empty()) {
             throw NetworkError(std::string("ssf: ") + what + " fetch failed: " +
                                    resp.transport_error,
@@ -157,7 +183,7 @@ struct SsfReceiver::State {
                 // Ed25519 only, and only the public half: a JWKS member that is
                 // anything else cannot verify an EdDSA SET (step 3 refused the rest).
                 if (!k.is_object() || string_member(k, "kty") != "OKP" ||
-                    string_member(k, "crv") != "Ed25519") {
+                    string_member(k, "crv") != "Ed25519" || !detail::jose::jwk_alg_accepted(k)) {
                     continue;
                 }
                 const auto raw = base64url_decode(string_member(k, "x"));
@@ -259,7 +285,7 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
 
     // 3. EdDSA, exactly: `none`, every HS* and every other value end here, before
     //    any key is consulted.
-    if (string_member(*header, "alg") != "EdDSA") refuse(SetFailureReason::kInvalidKey, "alg is not EdDSA");
+    if (string_member(*header, "alg") != detail::jose::kAcceptedAlg) refuse(SetFailureReason::kInvalidKey, "alg is not EdDSA");
 
     // 4. Only the configured JWKS — a `jwk` or `x5c` header member is never read.
     const std::string kid = string_member(*header, "kid");
@@ -295,11 +321,29 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     const auto sub_id = claims->find("sub_id");
     const auto events = claims->find("events");
     if (jti == claims->end() || !jti->is_string() || jti->get<std::string>().empty() ||
-        iat == claims->end() || !iat->is_number_integer() || sub_id == claims->end() ||
+        iat == claims->end() || !detail::numeric_date(*iat, detail::Round::kUp) || sub_id == claims->end() ||
         !sub_id->is_object() || events == claims->end() || !events->is_object() ||
         events->size() != 1) {
         refuse(SetFailureReason::kInvalidRequest,
                "a SET needs a jti, a numeric iat, an object sub_id and exactly one event");
+    }
+    std::optional<std::int64_t> not_before;
+    if (claims->contains("nbf")) {
+        not_before = detail::numeric_date((*claims)["nbf"], detail::Round::kUp);
+        if (!not_before) refuse(SetFailureReason::kInvalidRequest, "nbf is not a usable time");
+    }
+    // The age range (H-116).
+    const std::int64_t issued = *detail::numeric_date(*iat, detail::Round::kUp);
+    const std::int64_t at = unix_seconds(wall_now());
+    // Saturated: a window longer than all of history leaves every iat young enough.
+    const std::int64_t window =
+        std::min<std::int64_t>(config.replay_window.count(), detail::kMaxNumericDate);
+    if (!(issued >= at - window && issued <= at + kSetFutureSkew.count())) {
+        refuse(SetFailureReason::kInvalidRequest,
+               "iat is outside the range a SET is accepted in (is this clock synchronized?)");
+    }
+    if (not_before && *not_before > at + kSetFutureSkew.count()) {
+        refuse(SetFailureReason::kInvalidRequest, "the SET is not yet valid (nbf)");
     }
     const std::string id = jti->get<std::string>();
     if (expected_jti && *expected_jti != id) {
@@ -320,7 +364,9 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     }
     bool first_sight = false;
     try {
-        first_sight = config.replay_store->check_and_record(id, config.replay_window);
+        first_sight = config.replay_store->check_and_record(
+            id, std::chrono::seconds(saturating_add(config.replay_window.count(),
+                                                    kReplayMemoryMargin.count())));
     } catch (const std::exception& e) {
         throw NetworkError(std::string("ssf: the replay store could not answer: ") + e.what(),
                            kReplayStoreUnavailable);
@@ -331,7 +377,9 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
 
     SecurityEvent out;
     out.jti = id;
-    out.iat = iat->get<std::int64_t>();
+    // A window wider than the Unix epoch admits times before it, and one near
+    // the type's limit admits values no int64 holds: saturate at those ends.
+    out.iat = issued;
     out.iss = iss;
     out.aud_json = aud->dump();
     if (const auto txn = claims->find("txn"); txn != claims->end() && txn->is_string()) {
@@ -366,6 +414,11 @@ void SsfReceiver::_set_clock_for_testing(
     std::function<std::chrono::steady_clock::time_point()> now) {
     std::lock_guard<std::mutex> lock(state_->keys_mtx);
     state_->now = std::move(now);
+}
+
+void SsfReceiver::_set_wall_clock_for_testing(
+    std::function<std::chrono::system_clock::time_point()> now) {
+    state_->wall_now = std::move(now);
 }
 
 SecurityEvent SsfReceiver::verify_set(const std::string& set) {
@@ -410,7 +463,7 @@ SsfPollResult SsfReceiver::poll(const std::string& stream_id, const SsfPollOptio
     req.replayable = budget > 1;  // §34.2 P11: only a request the SDK itself repeats keeps the pool
     HttpResponse resp;
     for (int attempt = 1;; ++attempt) {
-        resp = impl.transport(req);
+        resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         if (status && *status >= 200 && *status < 300) break;

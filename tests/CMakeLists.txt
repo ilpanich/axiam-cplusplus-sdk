@@ -64,6 +64,15 @@ add_executable(axiam_cpp_tests
   # a TLS 1.3 one reached.
   test_contract_173.cpp
   test_contract_174.cpp
+  # Contract 1.75.
+  test_contract_175.cpp
+  test_contract_175_vendor.cpp
+  # Contract 1.75 §9 rules 8 and 9 on the bundled transport and its real cookie jar.
+  test_session_rules.cpp
+  # The session matrix, one test per row.
+  test_session_matrix.cpp
+  test_session_recheck.cpp
+  test_curl_callbacks.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when
   # set, absent when not, gated on a held login result, and part of the §17 memo key.
   test_acting_tenant.cpp
@@ -118,6 +127,8 @@ add_executable(axiam_cpp_tests
   test_jwks_stale.cpp
   test_authenticator.cpp
   test_webhook.cpp
+  # CONTRACT.md §13 (contract 1.75): the shared v2 signature vectors.
+  test_webhook_v2.cpp
   test_uma.cpp
   test_uma_challenge.cpp
   test_oidc.cpp
@@ -171,6 +182,9 @@ target_compile_definitions(axiam_cpp_tests
 target_compile_definitions(axiam_cpp_tests PRIVATE
   AXIAM_REACTOR_VECTORS="${CMAKE_SOURCE_DIR}/examples/reactor/reactor_v2_reference_vectors.json")
 
+target_compile_definitions(axiam_cpp_tests PRIVATE
+  AXIAM_WEBHOOK_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/testdata/webhook-signature-vectors.json")
+
 target_include_directories(axiam_cpp_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   # src/ is on the path so the internal (non-installed) §9 refresh guard header
@@ -219,7 +233,7 @@ endif()
 
 # C162-02, C165-03: the ABI version. A public type the caller holds grew in 1.1.0, in 1.1.1, in 1.1.2, with
 # contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), and contract 1.71
-# renumbered `KeyAlgorithm::Unknown`, so the shared library is libaxiam_cpp.so.7 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
+# renumbered `KeyAlgorithm::Unknown`, and contract 1.75 (`AuthenticatorOptions`, `AxiamUser`, `PlannedChange`), so the shared library is libaxiam_cpp.so.8 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
 # shared ELF build has a SONAME to read.
 if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE)
   find_program(AXIAM_READELF readelf)

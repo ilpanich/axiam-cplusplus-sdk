@@ -39,6 +39,7 @@ int main() {
         auto client =
             axiam::Client::builder()
                 .base_url(env_or("AXIAM_BASE_URL", "https://localhost:8443"))
+                .org_slug(env_or("AXIAM_ORG_SLUG", "acme"))  // §5.1: a password sign-in needs it
                 .tenant_id(env_or("AXIAM_TENANT_ID", "11111111-1111-1111-1111-111111111111"))
                 .build();
 
@@ -73,12 +74,16 @@ int main() {
         // Auto-paging stops on an EMPTY page, not a short one — a server is
         // free to return fewer rows than asked for and still have more.
         std::int64_t seen = 0;
-        for (auto req = axiam::management::PageRequest{}; ; req = req.next()) {
+        // next_request() advances by the rows received: the server may return fewer
+        // than were asked for.
+        for (auto req = axiam::management::PageRequest{}; ; ) {
             const auto batch = client.roles().list(req);
             if (batch.empty()) {
                 break;  // The stop condition. Not `batch.size() < req.limit`.
             }
             seen += static_cast<std::int64_t>(batch.size());
+            req = batch.next_request();
+            if (req.offset >= batch.total) break;  // some lists ignore the offset
         }
         std::cout << "walked " << seen << " roles across every page\n";
 
@@ -109,6 +114,7 @@ int main() {
             if (batch.empty()) break;
             matched += static_cast<std::int64_t>(batch.size());
             req = batch.next_request();
+            if (req.offset >= batch.total) break;
         }
         std::cout << "walked " << matched << " matching roles\n";
 

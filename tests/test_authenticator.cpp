@@ -31,6 +31,8 @@ const char* kOtherTenant = "22222222-2222-2222-2222-222222222222";
 AuthenticatorOptions fixed_clock(std::int64_t now = kNow) {
     AuthenticatorOptions opts;
     opts.now = [now] { return now; };
+    // These tokens carry no `aud`; the audience rule has its own tests.
+    opts.accept_any_tenant_audience = true;
     return opts;
 }
 
@@ -175,6 +177,7 @@ AXIAM_TEST("authenticator enforces optional issuer and audience pinning") {
     AuthenticatorOptions opts = fixed_clock();
     opts.expected_issuer = "https://api.example.test";
     opts.expected_audience = "axiam:user";
+    opts.accept_any_tenant_audience = false;
     TokenAuthenticator auth(v, kTenant, opts);
 
     const std::string exp = std::to_string(kNow + 900);
@@ -227,7 +230,9 @@ AXIAM_TEST("authenticator falls back to the system clock when no now() is inject
     TestKey key;
     auto st = std::make_shared<FakeState>();
     JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
-    TokenAuthenticator auth(v, kTenant);  // default AuthenticatorOptions: real clock
+    AuthenticatorOptions real_clock;
+    real_clock.accept_any_tenant_audience = true;
+    TokenAuthenticator auth(v, kTenant, real_clock);  // no now(): real clock
 
     const std::int64_t real_now = static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::seconds>(
@@ -249,6 +254,7 @@ AXIAM_TEST("authenticator refuses an empty tenant expectation and a negative ske
     AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(v, ""), std::invalid_argument);
 
     AuthenticatorOptions bad;
+    bad.accept_any_tenant_audience = true;
     bad.clock_skew = std::chrono::seconds(-1);
     AXIAM_REQUIRE_THROWS_AS(TokenAuthenticator(v, kTenant, bad), std::invalid_argument);
 }
@@ -356,6 +362,7 @@ AXIAM_TEST("configured issuer/audience fail closed when the claim is absent or m
 
     AuthenticatorOptions aud_only = fixed_clock();
     aud_only.expected_audience = "axiam:user";
+    aud_only.accept_any_tenant_audience = false;
     TokenAuthenticator by_aud(v, kTenant, aud_only);
     // `aud` present but neither a string nor an array of strings.
     AXIAM_CHECK_FALSE(
@@ -375,13 +382,21 @@ AXIAM_TEST("credential extraction helpers") {
     AXIAM_CHECK_FALSE(TokenAuthenticator::bearer_from_authorization("Bearer ").has_value());
     AXIAM_CHECK_FALSE(TokenAuthenticator::bearer_from_authorization("").has_value());
 
-    AXIAM_CHECK(*TokenAuthenticator::token_from_cookie_header(
-                    "axiam_csrf=c; axiam_access=tok; axiam_refresh=r") == "tok");
-    AXIAM_CHECK(*TokenAuthenticator::token_from_cookie_header("axiam_access=tok") == "tok");
+    const auto read = [](const std::string& header) {
+        return TokenAuthenticator::token_from_cookie_header(header, "GET", "");
+    };
+    AXIAM_CHECK(*read("axiam_csrf=c; axiam_access=tok; axiam_refresh=r") == "tok");
+    AXIAM_CHECK(*read("axiam_access=tok") == "tok");
+    AXIAM_CHECK_FALSE(read("axiam_csrf=c; other=x").has_value());
+    AXIAM_CHECK_FALSE(read("x_axiam_access=tok").has_value());
+    AXIAM_CHECK_FALSE(read("axiam_access=").has_value());
+    AXIAM_CHECK_FALSE(read("").has_value());
+    // §3a: the form that is not told the method hands out nothing.
+#pragma GCC diagnostic push  // the deprecated form is what is under test
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     AXIAM_CHECK_FALSE(
-        TokenAuthenticator::token_from_cookie_header("axiam_csrf=c; other=x").has_value());
-    AXIAM_CHECK_FALSE(TokenAuthenticator::token_from_cookie_header("axiam_access=").has_value());
-    AXIAM_CHECK_FALSE(TokenAuthenticator::token_from_cookie_header("").has_value());
+        TokenAuthenticator::token_from_cookie_header("axiam_access=tok").has_value());
+#pragma GCC diagnostic pop
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,4 +1050,75 @@ AXIAM_TEST("§11.2 rule 11(d), (g): require_scope reads only the scope claim, wh
     AXIAM_CHECK_FALSE(scope_guard_passes(",\"scope\":\"openid  admin\"", ""));
     // Any-of semantics.
     AXIAM_CHECK(scope_guard_passes(",\"scope\":\"read\"", "read"));
+}
+
+// H-045: a token that names no subject authenticates nobody.
+AXIAM_TEST("authenticator rejects a token with no subject") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+
+    const std::string rest = std::string("\"tenant_id\":\"") + kTenant +
+                             "\",\"exp\":" + std::to_string(kNow + 900) + "}";
+    for (const std::string& sub : {std::string(""), std::string("\"sub\":\"\","),
+                                   std::string("\"sub\":null,"), std::string("\"sub\":7,")}) {
+        const std::string jwt = key.make_jwt("EdDSA", "{" + sub + rest);
+        AXIAM_REQUIRE_THROWS_AS(auth.authenticate(jwt), AuthError);
+        AXIAM_CHECK_FALSE(auth.try_authenticate(jwt).has_value());
+    }
+}
+
+// H-043 (CONTRACT.md §3a): an extractor that is not told the method cannot know
+// whether a cookie-borne request changes state, so it must not admit one.
+AXIAM_TEST("a cookie credential read without the method is not admitted") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+    const std::string jwt =
+        key.make_jwt("EdDSA", claims("\"exp\":" + std::to_string(kNow + 900)));
+
+#pragma GCC diagnostic push  // the deprecated form is what is under test
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    AxiamGuard<std::string> guard(auth.guard_authenticator<std::string>(
+        [](const std::string& cookie) {
+            return TokenAuthenticator::token_from_cookie_header(cookie);
+        }));
+#pragma GCC diagnostic pop
+    AXIAM_REQUIRE_THROWS_AS(guard("axiam_access=" + jwt + "; axiam_csrf=x"), AuthError);
+}
+
+// CONTRACT.md §3a rule 4: the four cases, through the guard.
+AXIAM_TEST("guard applies the double-submit check to a cookie credential") {
+    TestKey key;
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, key.jwks_json()), "https://api.example.test");
+    TokenAuthenticator auth(v, kTenant, fixed_clock());
+    const std::string jwt =
+        key.make_jwt("EdDSA", claims("\"exp\":" + std::to_string(kNow + 900)));
+
+    struct Request {
+        std::string method, authorization, cookie, csrf;
+    };
+    AxiamGuard<Request> guard(auth.guard_authenticator<Request>(
+        [](const Request& r) -> std::optional<std::string> {
+            if (auto bearer = TokenAuthenticator::bearer_from_authorization(r.authorization)) {
+                return bearer;
+            }
+            return TokenAuthenticator::token_from_cookie_header(r.cookie, r.method, r.csrf);
+        }));
+    const std::string cookie = "axiam_access=" + jwt + "; axiam_csrf=x";
+
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", cookie, "y"}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"DELETE", "", cookie, "xx"}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"get", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"", "", cookie, ""}), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(guard({"POST", "", "axiam_access=" + jwt, "x"}), AuthzError);
+    AXIAM_CHECK(guard({"POST", "", cookie, "x"}).user_id == "user-1");
+    AXIAM_CHECK(guard({"POST", "Bearer " + jwt, "", ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"GET", "", cookie, ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"HEAD", "", cookie, ""}).user_id == "user-1");
+    AXIAM_CHECK(guard({"OPTIONS", "", cookie, ""}).user_id == "user-1");
 }

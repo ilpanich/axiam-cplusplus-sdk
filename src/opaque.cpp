@@ -23,6 +23,7 @@
 //  2. A state handle is CONSUMED by its finish, success or failure, and this
 //     file never frees one afterwards.
 
+#include "axiam/management_models.hpp"
 #include "axiam/opaque.hpp"
 #include "opaque_loader.hpp"
 
@@ -43,6 +44,13 @@
 #include "axiam/errors.hpp"
 
 namespace axiam {
+
+management::OpaqueEnrollment OpaqueEnrollment::to_management_model() const {
+    management::OpaqueEnrollment model;
+    model.opaque_session = opaque_session;
+    model.registration_record = registration_record;
+    return model;
+}
 namespace opaque {
 namespace {
 

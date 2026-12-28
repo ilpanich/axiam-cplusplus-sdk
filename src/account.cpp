@@ -4,6 +4,7 @@
 // log in is the entire audience for a password reset, and a user whose email is
 // unverified may have no session at all — an SDK that required one would make
 // both unreachable.
+#include "numeric_date.hpp"
 #include "axiam/account.hpp"
 
 #include <cstdio>
@@ -46,7 +47,7 @@ using detail::percent_encode;
 /// Three of the nine answer `204 No Content`. An SDK that insists on a JSON body
 /// reports every successful reset as a failure.
 HttpResponse post(Client::Impl& impl, const char* path, const std::string& body) {
-    const HttpResponse resp = impl.send_raw(impl.build_request("POST", path, body));
+    const HttpResponse resp = impl.send_current("POST", path, body);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     return resp;
 }
@@ -75,41 +76,42 @@ MfaEnrollment read_enrollment(const HttpResponse& resp) {
 
 namespace detail {
 
-void adopt_completed_session(Client::Impl& impl, const json& j, LoginResult& result,
-                             std::optional<std::string> org_id) {
-    if (!j.is_discarded() && j.is_object()) {
-        result.session_id = j.value("session_id", std::string{});
-        result.expires_in = j.value("expires_in", static_cast<std::int64_t>(0));
-        // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
-        // principal it establishes carries the same flag and the same scope, and
-        // §5.2.2's "absent means EQUAL" fallback lives in parse_user() alone.
-        if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
+void adopt_completed_session(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                             const HttpResponse& resp, LoginResult& result) {
+    const json j = json::parse(resp.body, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) {
+        // §9 rule 10: an answer that cannot be read yields no session.
+        throw NetworkError("sign-in: the response body is not a JSON object", "malformed_body");
     }
-    std::lock_guard<std::mutex> lock(impl.state_mtx);
-    impl.session = true;
-    // C-12 N4.4: this completes a session, so any device credential this client
-    // had previously adopted (authenticate_device()) is replaced -- otherwise
-    // build_request()'s `!device_access_token.empty()` branch would keep
-    // attaching the STALE device bearer, and withholding the cookie THIS
-    // response just set, to every request from here on.
-    impl.release_device_credential_locked();
-    // §5.2 rule 1 gate: reset to exactly what THIS response reported -- never
-    // carried over from an earlier login (the C-5 lesson), and disengaged when
-    // the server sent no `user` (the MFA- and WebAuthn-setup carve-outs).
-    impl.login_user_info = result.user;
-    if (result.user) {
-        impl.resolved_tenant_id = result.user->tenant_id;
-        // §5.2.2 rule 2: remembered so a later opaque_enrollment_for_self() can
-        // seal against the account's own tenant with no second round trip.
-        if (!result.user->principal_tenant_id.empty())
-            impl.principal_tenant_id = result.user->principal_tenant_id;
-    }
-    if (org_id) impl.resolved_org_id = std::move(*org_id);
+    result.session_id = j.value("session_id", std::string{});
+    result.expires_in = detail::wire_int_or(j, "expires_in", 0);
+    // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
+    // principal it establishes carries the same flag and the same scope, and
+    // §5.2.2's "absent means EQUAL" fallback lives in parse_user() alone.
+    if (j.contains("user") && j["user"].is_object()) result.user = parse_user(j["user"]);
+
+    std::optional<std::string> tenant;
+    if (result.user && !result.user->tenant_id.empty()) tenant = result.user->tenant_id;
+    if (!tenant) tenant = access_claim(resp, "tenant_id");
+    // D-14: the body carries no usable `org_id` for every sign-in kind; the access token does.
+    std::optional<std::string> org = access_claim(resp, "org_id");
+    if (!org && result.user) org = result.user->org_id;
+
+    impl.adopt(sign_in, [&] {
+        impl.session = true;
+        // C-12 N4.4: this completes a session, so any device credential this client
+        // had previously adopted (authenticate_device()) is replaced.
+        impl.release_device_credential_locked();
+        // §5.2 rule 1 gate: reset to exactly what THIS response reported -- never
+        // carried over from an earlier login.
+        impl.record_identity_locked(result.user, tenant, org);
+    });
 }
 
-LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) {
+LoginResult adopt_setup_completion(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                                   const HttpResponse& resp) {
     LoginResult result;
-    adopt_completed_session(impl, json::parse(body, nullptr, false), result);
+    adopt_completed_session(impl, sign_in, resp, result);
     return result;
 }
 
@@ -121,15 +123,17 @@ LoginResult adopt_setup_completion(Client::Impl& impl, const std::string& body) 
 
 MfaEnrollment Client::mfa_enroll() {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     // §25.2 rule 3: the memo is NOT cleared. The subject has not changed, and
     // discarding a warm memo on an unrelated profile action is a needless round
     // trip for every check that follows.
-    return read_enrollment(post(*p_, kMfaEnroll, "{}"));
+    return read_enrollment(p_->execute("POST", kMfaEnroll, "{}", /*allow_refresh=*/true));
 }
 
 bool Client::mfa_confirm(const std::string& totp_code,
                          const std::optional<Sensitive<std::string>>& current_password) {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     json body = json::object();
     body["totp_code"] = totp_code;
     // §5.2 rule 4: present only when the caller gave one.
@@ -159,6 +163,7 @@ MfaEnrollment Client::mfa_setup_enroll(const Sensitive<std::string>& setup_token
 LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
                                       const std::string& totp_code) {
     p_->ensure_open();
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §25.2 rule 2: this IS the completion of a login, so §24.3's adoption rules
     // apply verbatim — including clearing the §17 memo, on the caller's intent,
     // before the wire.
@@ -167,9 +172,11 @@ LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
     json body = json::object();
     body["setup_token"] = detail::reveal(setup_token);
     body["totp_code"] = totp_code;
-    const HttpResponse resp = post(*p_, kMfaSetupConfirm, body.dump());
+    const HttpResponse resp = p_->send_in(sign_in.session, "POST", kMfaSetupConfirm, body.dump());
+    p_->ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
-    return detail::adopt_setup_completion(*p_, resp.body);
+    return detail::adopt_setup_completion(*p_, sign_in, resp);
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +204,7 @@ void Client::resend_verification(const std::string& email, const std::string& te
 
 void Client::resend_own_verification() {
     p_->ensure_open();
+    p_->ensure_not_logged_out();
     // §25.7: session-authenticated, and the refusal is raised HERE, with no wire call.
     // Sending it anyway would leave a rejected request in the audit log for what is a
     // programming error on this side.
@@ -212,7 +220,7 @@ void Client::resend_own_verification() {
     }
     // The empty object, exactly as mfa_enroll() sends: the server takes the address off
     // the caller's own record, and §25.6 asks for a request carrying NO address field.
-    post(*p_, kResendOwnVerification, "{}");
+    p_->execute("POST", kResendOwnVerification, "{}", /*allow_refresh=*/true);
 }
 
 // ---------------------------------------------------------------------------
@@ -251,7 +259,7 @@ void Client::request_password_reset(const PasswordResetRequest& request) {
 PasswordResetContext Client::password_reset_context(const Sensitive<std::string>& token) {
     p_->ensure_open();
     const std::string path = std::string(kResetContext) + "?token=" + percent_encode(detail::reveal(token));
-    const HttpResponse resp = p_->send_raw(p_->build_request("GET", path, ""));
+    const HttpResponse resp = p_->send_current("GET", path, "");
     if (resp.status < 200 || resp.status >= 300) {
         // §25.4 rule 3: a 404 means unknown, expired OR already-consumed,
         // deliberately without distinguishing them; this SDK does not

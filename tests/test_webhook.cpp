@@ -62,8 +62,11 @@ AXIAM_TEST("webhook: valid signature and fresh timestamp is accepted") {
     AXIAM_CHECK(static_cast<bool>(r));
     AXIAM_CHECK(r.error == wh::VerifyError::kNone);
     AXIAM_CHECK(r.event.timestamp == kNow);
+    // A v1 result: the event type is the body's, and the unsigned delivery
+    // header is not returned (contract 1.75).
     AXIAM_CHECK(r.event.event_type == "user.created");
-    AXIAM_CHECK(r.event.delivery_id == "01JQDELIVERY");
+    AXIAM_CHECK(r.event.delivery_id.empty());
+    AXIAM_CHECK(r.event.signature_version == wh::SignatureVersion::kV1);
     AXIAM_CHECK(r.event.body == kBody);
 }
 
@@ -139,11 +142,13 @@ AXIAM_TEST("webhook: malformed signature headers are rejected") {
     AXIAM_CHECK(v("v1=" + good_v1).error == wh::VerifyError::kMalformedHeader);
     // Duplicate t.
     AXIAM_CHECK(v("t=1,t=2,v1=" + good_v1).error == wh::VerifyError::kMalformedHeader);
-    // Element with no '='.
+    // An element with no '=' is a key with an empty value; an unknown one is ignored.
     AXIAM_CHECK(v("t=" + std::to_string(kNow) + ",garbage").error ==
-                wh::VerifyError::kMalformedHeader);
-    // Empty v1 value.
-    AXIAM_CHECK(v("t=" + std::to_string(kNow) + ",v1=").error == wh::VerifyError::kMalformedHeader);
+                wh::VerifyError::kMissingSignature);
+    AXIAM_CHECK(v("t=" + std::to_string(kNow) + ",garbage,v1=" + good_v1).ok);
+    // Empty v1 value: a signature that matches nothing.
+    AXIAM_CHECK(v("t=" + std::to_string(kNow) + ",v1=").error ==
+                wh::VerifyError::kSignatureMismatch);
     // Non-numeric / signed / non-integral t.
     AXIAM_CHECK(v("t=abc,v1=" + good_v1).error == wh::VerifyError::kMalformedTimestamp);
     AXIAM_CHECK(v("t=-5,v1=" + good_v1).error == wh::VerifyError::kMalformedTimestamp);

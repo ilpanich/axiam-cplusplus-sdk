@@ -16,11 +16,13 @@
 //  3. Freshness is two-sided. A future timestamp is not "extra fresh"; it is the
 //     shape of a captured message held for later.
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <json.hpp>
@@ -420,6 +422,19 @@ AXIAM_TEST("reactor: a repeated nonce is refused as a replay") {
     AXIAM_REQUIRE(again.refusal == axiam::ReactorRefusal::kReplay);
 }
 
+AXIAM_TEST("reactor: a nonce is kept through the last second its event is fresh") {
+    const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
+    const std::int64_t skew = vectors()["freshness_skew_secs"].get<std::int64_t>();
+    std::map<std::string, std::int64_t> seen;
+    // First seen with the event dated `skew` ahead; still fresh `2 * skew` later.
+    AXIAM_REQUIRE(axiam::reactor_verify_event(signing_key(), wire_body(vector), tenant_id(),
+                                              verified_at() - skew, &seen)
+                      .ok);
+    const auto again = axiam::reactor_verify_event(signing_key(), wire_body(vector), tenant_id(),
+                                                   verified_at() + skew, &seen);
+    AXIAM_CHECK(again.refusal == axiam::ReactorRefusal::kReplay);
+}
+
 AXIAM_TEST("reactor: an event for another tenant is refused after the MAC") {
     const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
     const auto v = axiam::reactor_verify_event(signing_key(), wire_body(vector),
@@ -564,6 +579,47 @@ AXIAM_TEST("reactor: the runtime verifies, dispatches and publishes a signed rep
     AXIAM_REQUIRE(reply["decision"] == "allow");
     AXIAM_REQUIRE(reply["key_version"] == 2);
     AXIAM_REQUIRE(reply["hmac_signature"].is_string());
+}
+
+AXIAM_TEST("reactor: a new second while the handler runs does not spend its budget") {
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    message["timeout_ms"] = 500;
+    axiam::ReactorDelivery d;
+    d.body = sign_event(message);
+    d.reply_to = "axiam.reactor.replies";
+    ScriptedTransport transport({d});
+
+    // The delivery is received at the end of one wall-clock second and answered in the next.
+    bool handled = false;
+    auto config = pinned_config("n");
+    config.clock = [&handled] { return verified_at() + (handled ? 1 : 0); };
+    axiam::reactor_serve(config, transport,
+                         [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                             std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                             handled = true;
+                             return axiam::ReactorDecision::allow();
+                         });
+    AXIAM_REQUIRE(transport.published.size() == 1);
+}
+
+AXIAM_TEST("reactor: a handler that exceeds its budget is not answered") {
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    message["timeout_ms"] = 20;
+    axiam::ReactorDelivery d;
+    d.body = sign_event(message);
+    d.reply_to = "axiam.reactor.replies";
+    ScriptedTransport transport({d});
+
+    // The wall clock does not move: the budget is time spent, not seconds read.
+    bool handled = false;
+    axiam::reactor_serve(pinned_config("n"), transport,
+                         [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                             std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                             handled = true;
+                             return axiam::ReactorDecision::allow();
+                         });
+    AXIAM_REQUIRE(handled);
+    AXIAM_REQUIRE(transport.published.empty());
 }
 
 AXIAM_TEST("reactor: a handler that throws produces NO reply") {
@@ -1116,3 +1172,32 @@ AXIAM_TEST("reactor: two deliveries with different nonces both dispatch") {
 }
 
 
+
+// Contract 1.75, §8 rule 1: HMAC accepts a key of zero bytes, so an
+// unconfigured reactor would accept whatever anybody signed with it.
+AXIAM_TEST("1.75 D: an empty signing key is refused at start and by both primitives") {
+    const json& vector = vectors()["server_to_reactor"]["login_post_auth"];
+    ScriptedTransport transport({delivery_of(vector)});
+    axiam::ReactorConfig config = pinned_config("n");
+    config.signing_key = axiam::Sensitive<std::string>("");
+    bool handled = false;
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_serve(config, transport,
+                             [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
+                                 handled = true;
+                                 return std::nullopt;
+                             }),
+        std::invalid_argument);
+    AXIAM_CHECK(!handled);
+    AXIAM_CHECK(transport.next_delivery().has_value());  // nothing was consumed
+
+    const axiam::Sensitive<std::string> empty("");
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_verify_event(empty, wire_body(vector), tenant_id(), verified_at(), nullptr),
+        std::invalid_argument);
+    AXIAM_REQUIRE_THROWS_AS(
+        axiam::reactor_build_reply(empty, correlation_id(), tenant_id(),
+                                   axiam::kReactorEventLoginPostAuth,
+                                   axiam::ReactorDecision::allow(), "n", "2026-01-01T00:00:00Z"),
+        std::invalid_argument);
+}

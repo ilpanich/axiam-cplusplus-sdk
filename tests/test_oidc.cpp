@@ -469,8 +469,9 @@ AXIAM_TEST("§12.1 rule 4 the openid scope check matches whole tokens only") {
 
 AXIAM_TEST("§12.1 exchange is form-encoded with the tenant in the query") {
     Fixture f;
-    f.replies->token_script = {
-        {200, R"({"access_token":"at","token_type":"Bearer","expires_in":900})"}};
+    axtest::TestKey key;
+    f.replies->jwks_body = key.jwks_json();
+    f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", good_claims()))}};
     auto client = make_client(f);
     const auto set = client.oidc_exchange(exchange_params());
 
@@ -490,7 +491,21 @@ AXIAM_TEST("§12.1 exchange is form-encoded with the tenant in the query") {
     AXIAM_REQUIRE(body_has_field(*f.st, "/oauth2/token", "client_secret"));
     AXIAM_REQUIRE(body_has_field(*f.st, "/oauth2/token", "code_verifier"));
     AXIAM_REQUIRE(req.body.find("grant_type=authorization_code") != std::string::npos);
-    AXIAM_REQUIRE(axiam::detail::reveal(set.access_token) == "at");
+    AXIAM_REQUIRE(axiam::detail::reveal(set.access_token) == "the-access-token");
+}
+
+AXIAM_TEST("§12.4 an exchange answer without an id_token is refused") {
+    Fixture f;
+    f.replies->token_script = {
+        {200, R"({"access_token":"at","token_type":"Bearer","expires_in":900,"scope":"openid"})"}};
+    auto client = make_client(f);
+    std::string reason;
+    try {
+        client.oidc_exchange(exchange_params());
+    } catch (const axiam::OidcValidationError& e) {
+        reason = e.reason();
+    }
+    AXIAM_REQUIRE(reason == "id_token_missing");
 }
 
 AXIAM_TEST("§12.3 rule 4 a slug-only client is refused client-side with no wire call") {
@@ -991,4 +1006,64 @@ AXIAM_TEST("§12.3 rule 5 no operation calls the userinfo endpoint") {
     auto client = make_client(f);
     client.login_client_credentials();
     AXIAM_REQUIRE(f.st->count_path("/oauth2/userinfo") == 0);
+}
+
+AXIAM_TEST("1.75: an ID token's times are range checked, and its sub is a string") {
+    for (const char* bad : {",\"exp\":1e300", ",\"exp\":18446744073709551615", ",\"exp\":-1",
+                            ",\"iat\":1e300", ",\"iat\":-1e300", ",\"nbf\":1e300",
+                            ",\"nbf\":9223372036854775807", ",\"nbf\":-1e300", ",\"sub\":42",
+                            ",\"nbf\":\"1\""}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", good_claims(bad)))}};
+        auto client = make_client(f);
+        bool refused = false;
+        try {
+            client.oidc_exchange(exchange_params());
+        } catch (const axiam::AuthError&) {
+            refused = true;
+        }
+        AXIAM_CHECK(refused);
+    }
+}
+
+AXIAM_TEST("1.75: an ID token needs a non-empty string sub") {
+    std::string absent = good_claims();
+    absent.erase(absent.find(",\"sub\":\"user-1\""), std::string(",\"sub\":\"user-1\"").size());
+    for (const std::string& claims : {absent, good_claims(",\"sub\":\"\""), good_claims(",\"sub\":null"),
+                                      good_claims(",\"sub\":42")}) {
+        Fixture f;
+        axtest::TestKey key;
+        f.replies->jwks_body = key.jwks_json();
+        f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", claims))}};
+        auto client = make_client(f);
+        std::string reason;
+        try {
+            client.oidc_exchange(exchange_params());
+        } catch (const axiam::OidcValidationError& e) {
+            reason = e.reason();
+        }
+        AXIAM_CHECK(reason == axiam::OidcValidationReason::kInvalidSignature);
+    }
+}
+
+AXIAM_TEST("1.75: an ID token's fractional times are accepted") {
+    Fixture f;
+    axtest::TestKey key;
+    f.replies->jwks_body = key.jwks_json();
+    const std::string claims = good_claims(",\"exp\":" + std::to_string(now() + 900) +
+                                           ".5,\"iat\":" + std::to_string(now() - 5) + ".5,\"nbf\":1.5");
+    f.replies->token_script = {{200, token_body_with_id(key.make_jwt("EdDSA", claims))}};
+    auto client = make_client(f);
+    AXIAM_REQUIRE_NOTHROW(client.oidc_exchange(exchange_params()));
+}
+
+AXIAM_TEST("1.75: introspection drops a time no clock can hold") {
+    Fixture f;
+    f.replies->introspect_body = R"({"active":true,"exp":1e300,"iat":-1e300})";
+    auto client = make_client(f);
+    const auto r = client.introspect(axiam::Sensitive<std::string>("t"));
+    AXIAM_CHECK(!r.expires_at.has_value());
+    AXIAM_CHECK(!r.issued_at.has_value());
 }

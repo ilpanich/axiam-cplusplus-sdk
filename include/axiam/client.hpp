@@ -93,6 +93,10 @@ public:
         /// §6.1: present a client identity certificate (PEM chain + PEM key) for
         /// mutual TLS. Strict server verification is unchanged.
         Builder& with_client_cert(std::string cert_pem, std::string key_pem);
+        /// §6.2 rule 8: prefer the strongest key-exchange group on every connection of this
+        /// client (see TlsConfig::prefer_strongest_kex). Off by default. Has no effect on a
+        /// transport given with transport(), which is configured by its caller.
+        Builder& prefer_strongest_kex(bool enabled);
 
         /// CONTRACT.md §5.2 rule 1 (contract 1.51): the ACTING tenant, sent as
         /// `X-Axiam-Tenant` on every `/api/v1` REST request this client makes.
@@ -181,9 +185,9 @@ public:
         ///
         /// OPTIONAL. A public client omits it, and `oidc_exchange` /
         /// `oidc_refresh` then send no `client_secret` field at all rather than
-        /// an empty one. `introspect`, `revoke` and `token_exchange` are
-        /// confidential-only (§12.1 rule 4, §15.1) and refuse client-side
-        /// without it.
+        /// an empty one, and `revoke` sends `client_id` alone. `introspect` and
+        /// `token_exchange` are confidential-only (§12.1 rule 4, §15.1) and refuse
+        /// client-side without it.
         Builder& oidc_client_secret(std::string secret);
 
         /// §12.3 rule 6: discovery-document cache TTL. Default and FLOOR 300 s —
@@ -233,6 +237,7 @@ public:
         std::optional<std::string> oidc_client_secret_;
         std::chrono::seconds oidc_discovery_ttl_{kOidcDiscoveryTtlFloorSeconds};
         std::chrono::seconds oidc_clock_skew_{kOidcMaxClockSkewSeconds};
+        bool prefer_strongest_kex_ = false;
     };
 
     static Builder builder();
@@ -383,6 +388,8 @@ public:
     bool opaque_available() const;
 
     TokenPair refresh();
+    /// End the session (§9 rule 9). With the credential of authenticate_device() there
+    /// is no session to end: it is discarded, nothing is sent and the call succeeds.
     void logout();
 
     // ---- §5.2 rule 1: the acting tenant, on an existing client ----
@@ -720,7 +727,7 @@ public:
     /// unknown, expired or already-revoked token, and this MUST report that as
     /// success — that idempotence is the whole point of the endpoint. A `5xx` is
     /// still a failure (§12.1 rule 5, corrected in contract 1.5: returning void
-    /// does not turn a server error into a success).
+    /// does not turn a server error into a success). A public client may revoke.
     void revoke(const Sensitive<std::string>& token,
                 std::optional<std::string> token_type_hint = std::nullopt,
                 std::optional<std::string> tenant_id = std::nullopt);
@@ -1497,10 +1504,11 @@ public:
 
     /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
     /// handshake of this client's bundled transport negotiated, by its
-    /// `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, ...). `nullopt` before
-    /// the first completed request, after close(), for a caller-supplied
-    /// transport, or where libcurl's TLS backend cannot report it (anything but
-    /// OpenSSL 3.0+). Diagnostics only; not a secret.
+    /// `NamedGroup` name (`"X25519MLKEM768"`, `"x25519"`, ...). `"unknown"` where
+    /// the TLS library cannot name the group (a libcurl backend other than
+    /// OpenSSL 3.0+ included). `nullopt` only while there was no TLS connection:
+    /// before the first request, after close(), and for a caller-supplied
+    /// transport, which the SDK does not inspect. Diagnostics only; not a secret.
     std::optional<std::string> negotiated_key_exchange_group() const;
 
     /// Deterministic shutdown (CONTRACT.md §18).
@@ -1533,7 +1541,7 @@ public:
     /// construct or inspect one — the alternative was a second copy of the
     /// request plumbing living beside the first, which is exactly the "second,
     /// parallel stack" the §12.6 deferral warned about.
-    /// The CONTRACT.md §27 management surface: 206 operations across 29 namespaces.
+    /// The CONTRACT.md §27 management surface: 207 operations across 29 namespaces.
     ///
     /// `client.management().users().list()`. §27.3's C++ row is
     /// `client.service_accounts().rotate_secret(id)` — a method returning a handle,

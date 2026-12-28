@@ -190,8 +190,9 @@ bool JwksVerifier::load_from_json(const std::string& body) {
             x_it == k.end() || !x_it->is_string()) {
             continue;
         }
-        if (kty_it->get<std::string>() != "OKP" || crv_it->get<std::string>() != "Ed25519") {
-            continue;  // Ed25519 only
+        if (kty_it->get<std::string>() != "OKP" || crv_it->get<std::string>() != "Ed25519" ||
+            !detail::jose::jwk_alg_accepted(k)) {
+            continue;  // Ed25519 only, and not one published for another algorithm
         }
         Ed25519Jwk jwk;
         jwk.kid = kid_it->get<std::string>();
@@ -406,7 +407,7 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
     // either. `find()` plus `is_string()`: `value()` throws on a non-string.
     const auto alg_it = header.find("alg");
     if (alg_it == header.end() || !alg_it->is_string() ||
-        alg_it->get<std::string>() != "EdDSA") {
+        alg_it->get<std::string>() != detail::jose::kAcceptedAlg) {
         return fail(OidcValidationReason::kInvalidAlg);
     }
     const auto kid_it = header.find("kid");

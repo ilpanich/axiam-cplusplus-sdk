@@ -199,3 +199,29 @@ AXIAM_TEST("an unauthenticated request mints nothing") {
         require_access(client, none, "invoices:read", kResourceId, challenger()), AuthError);
     AXIAM_CHECK(s->perm_calls == 0);
 }
+
+AXIAM_TEST("a check that could not reach AXIAM mints no ticket") {
+    auto st = std::make_shared<FakeState>();
+    auto s = std::make_shared<Scenario>();
+    auto client = make_client(st, s);
+    const auto answered = st->router;
+    st->router = [answered](const HttpRequest& req, FakeState& state) {
+        if (req.url.find("/authz/check") == std::string::npos) return answered(req, state);
+        HttpResponse resp;
+        resp.transport_error = "Could not resolve host";
+        return resp;
+    };
+
+    std::string what;
+    bool challenged = false;
+    try {
+        require_access(client, caller(), "invoices:read", kResourceId, challenger());
+    } catch (const AuthzChallengeError&) {
+        challenged = true;
+    } catch (const AuthzError& denial) {
+        what = denial.what();
+    }
+    AXIAM_CHECK_FALSE(challenged);
+    AXIAM_CHECK(what == "authz_unavailable");
+    AXIAM_CHECK(s->perm_calls == 0);
+}

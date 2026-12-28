@@ -39,6 +39,7 @@ struct DropWriteServer {
     int listen_fd = -1;
     int port = 0;
     std::atomic<bool> stop{false};
+    bool redirect_writes = false;  // answer a write 307 instead of dropping it
     std::atomic<int> connections{0};
     std::atomic<int> gets{0};
     std::atomic<int> writes{0};  // writes READ in full, whether or not on a reused connection
@@ -142,6 +143,12 @@ struct DropWriteServer {
                     // The write was read in full. Drop the connection: no status line, no FIN
                     // before the request is counted -- exactly the "applied, answer lost" case.
                     writes.fetch_add(1);
+                    if (redirect_writes) {
+                        const std::string resp = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere"
+                                                 "\r\nContent-Length: 0\r\n\r\n";
+                        if (::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL) < 0) return;
+                        continue;
+                    }
                     return;
                 }
             }
@@ -183,7 +190,7 @@ AXIAM_TEST("§34.2 P11 / A6: a second write after a dropped one also arrives onc
 
     AXIAM_REQUIRE_THROWS_AS(c.login("alice", "pw"), NetworkError);
     AXIAM_REQUIRE_THROWS_AS(c.login("alice", "pw"), NetworkError);
-    c.logout();  // best-effort: the failure is swallowed, but the write was still sent once
+    AXIAM_REQUIRE_THROWS_AS(c.logout(), NetworkError);  // surfaced (§9 rule 9), and sent once
 
     server.shutdown();
     AXIAM_CHECK(server.writes.load() == 3);
@@ -233,6 +240,9 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
                 200, R"({"session_id":"s","expires_in":900,"user":{"id":"u","username":"a",)"
                      R"("email":"a@x.io","tenant_id":"t","tenant_slug":"acme"}})");
         }
+        if (req.url.find("/auth/logout") != std::string::npos) {
+            return axtest::json_response(204, "");
+        }
         return axtest::json_response(200, R"({"allowed":true,"results":[]})");
     };
     Client c = Client::builder()
@@ -254,4 +264,16 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
 
     c.logout();
     AXIAM_CHECK(!st->last().replayable);
+}
+
+AXIAM_TEST("§34.19 (as): a redirected sign-in is not followed") {
+    DropWriteServer server;
+    server.redirect_writes = true;
+    AXIAM_REQUIRE(server.start());
+    Client c = real_client(server);
+
+    AXIAM_REQUIRE_THROWS_AS(c.login("alice", "pw"), AxiamError);
+
+    server.shutdown();
+    AXIAM_CHECK(server.writes.load() == 1);  // nothing went to the Location
 }

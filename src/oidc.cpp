@@ -27,6 +27,7 @@
 
 #include "client_impl.hpp"
 #include "jose.hpp"
+#include "numeric_date.hpp"
 #include "uri_text.hpp"
 #include "url_origin.hpp"
 
@@ -351,9 +352,17 @@ std::vector<std::string> string_array(const json& j, const char* key) {
     return out;
 }
 
+/// A number no int64 holds reads as absent: converting it would be undefined.
 std::optional<std::int64_t> opt_int(const json& j, const char* key) {
-    if (!j.contains(key) || !j[key].is_number()) return std::nullopt;
-    return j[key].get<std::int64_t>();
+    if (!j.contains(key)) return std::nullopt;
+    return detail::wire_int(j[key]);
+}
+
+/// A signed token's NumericDate (`exp`, `iat`, `nbf`), range checked.
+std::optional<std::int64_t> opt_time(const json& j, const char* key) {
+    if (!j.contains(key)) return std::nullopt;
+    return detail::numeric_date(
+        j[key], std::string_view(key) == "exp" ? detail::Round::kDown : detail::Round::kUp);
 }
 
 /// base64url without padding (RFC 4648 §5).
@@ -845,31 +854,32 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
     // no `missing_exp` and no `token_not_yet_valid` to reach for.
     const std::int64_t now = now_seconds();
     const std::int64_t skew = clock_skew(impl);
-    const auto exp = opt_int(j, "exp");
-    const auto iat = opt_int(j, "iat");
+    const auto exp = opt_time(j, "exp");
+    const auto iat = opt_time(j, "iat");
+    const auto nbf = opt_time(j, "nbf");
+    // The form of every time claim is judged before any time is compared. An `nbf` the
+    // SDK cannot read is not the same as no `nbf`: honouring it means honouring it.
     if (!exp) {
         throw OidcValidationError("id_token has no usable exp claim",
                                   OidcValidationReason::kTokenExpired);
-    }
-    if (now > *exp + skew) {
-        throw OidcValidationError("id_token has expired", OidcValidationReason::kTokenExpired);
     }
     if (!iat) {
         throw OidcValidationError("id_token has no usable iat claim",
                                   OidcValidationReason::kTokenExpired);
     }
+    if (j.contains("nbf") && !nbf) {
+        throw OidcValidationError("id_token nbf is not a usable time",
+                                  OidcValidationReason::kTokenExpired);
+    }
+    if (now > *exp + skew) {
+        throw OidcValidationError("id_token has expired", OidcValidationReason::kTokenExpired);
+    }
     if (*iat > now + skew) {
         throw OidcValidationError("id_token was issued in the future",
                                   OidcValidationReason::kTokenExpired);
     }
-    if (j.contains("nbf")) {
-        const auto nbf = opt_int(j, "nbf");
-        // An `nbf` the SDK cannot read is not the same as no `nbf`: honouring it
-        // means honouring it.
-        if (!nbf || *nbf > now + skew) {
-            throw OidcValidationError("id_token is not yet valid",
-                                      OidcValidationReason::kTokenExpired);
-        }
+    if (nbf && *nbf > now + skew) {
+        throw OidcValidationError("id_token is not yet valid", OidcValidationReason::kTokenExpired);
     }
 
     // Rule 6.
@@ -882,8 +892,16 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
         }
     }
 
+    // OIDC Core requires `sub`. The reason vocabulary is closed (§12.3 rule 3), so this
+    // reports its catch-all.
+    const auto subject = opt_string(j, "sub");
+    if (!subject) {
+        throw OidcValidationError("id_token has no non-empty string sub",
+                                  OidcValidationReason::kInvalidSignature);
+    }
+
     IdTokenClaims claims;
-    claims.subject = j.value("sub", "");
+    claims.subject = *subject;
     claims.issuer = *iss;
     claims.audience = aud;
     claims.expires_at = *exp;
@@ -931,13 +949,14 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
 
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
+    const auto polled_under = impl.mark();
     HttpResponse resp;
     for (int attempt = 1; attempt <= budget; ++attempt) {
-        // The transport, not send_raw(): send_raw throws on a transport failure, which would end
+        // send_direct(), not send_raw(): send_raw throws on a transport failure, which would end
         // the attempt at once; here a transport failure is a retryable outcome (§16.2: the device
         // poll on "a 5xx or transport failure"), and the failure is raised below once the budget
         // is spent. A /oauth2/* request is sessionless, so there is no CSRF to capture.
-        resp = impl.transport(req);
+        resp = impl.send_direct(req);
         if (attempt == budget) break;
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
@@ -964,6 +983,7 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
                 "expired_token", std::nullopt);
         }
         impl.sleeper(delay);
+        impl.ensure_same_session(polled_under);  // §9 rule 10
         // C164-54: the check above runs BEFORE the sleep, and an OS oversleep can carry the clock
         // past the deadline; look again before the request is built and send nothing if it has.
         if (deadline && impl.now_ms_fn() >= *deadline) {
@@ -1012,7 +1032,8 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
 /// audience check into a live session for the wrong relying party.
 OidcTokenSet parse_token_set(Client::Impl& impl, const std::string& body,
                              const OidcConfiguration& config,
-                             const std::optional<std::string>& expected_nonce) {
+                             const std::optional<std::string>& expected_nonce,
+                             bool require_id_token = false) {
     const json j = parse_or_object(body);
     const auto access = opt_string(j, "access_token");
     if (!access) {
@@ -1021,6 +1042,12 @@ OidcTokenSet parse_token_set(Client::Impl& impl, const std::string& body,
 
     OidcTokenSet set;
     const auto id_token = opt_string(j, "id_token");
+    // Where a nonce is expected, an answer without an ID token would skip every check that
+    // binds it to the request.
+    if (!id_token && require_id_token) {
+        throw OidcValidationError("the token response has no id_token",
+                                  OidcValidationReason::kIdTokenMissing);
+    }
     if (id_token) {
         const JwtVerification v = impl.jwks_verifier->verify_with_reason(*id_token);
         if (!v.ok) {
@@ -1090,7 +1117,7 @@ OidcTokenSet Client::oidc_exchange(const OidcExchangeParams& params) {
     // NOT retryable (§16.2): the authorization code is consumed by the attempt.
     const std::string body =
         token_grant(*p_, config, tenant, form, /*retryable=*/false, "oidc exchange failed");
-    return parse_token_set(*p_, body, config, params.nonce);
+    return parse_token_set(*p_, body, config, params.nonce, /*require_id_token=*/true);
 }
 
 OidcTokenSet Client::login_client_credentials(std::optional<std::string> scope,
@@ -1319,7 +1346,12 @@ std::string token_admin_call(Client::Impl& impl, const OidcConfiguration& config
         throw AuthError(std::string(operation) + " requires a token");
     }
     const std::string& client_id = require_client_id(impl, operation);
-    const std::string& secret = require_client_secret(impl, operation);
+    // §12.1 rule 4: a public client may revoke, naming itself alone.
+    std::optional<std::string> secret;
+    if (std::string(operation) != "revoke" ||
+        (impl.oidc_client_secret && !detail::reveal(*impl.oidc_client_secret).empty())) {
+        secret = require_client_secret(impl, operation);
+    }
 
     // The document advertises both endpoints; the fallback exists only for a
     // deployment whose discovery omits one, and is joined onto the CLIENT'S BASE
@@ -1341,7 +1373,7 @@ std::string token_admin_call(Client::Impl& impl, const OidcConfiguration& config
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
     HttpResponse resp;
     for (int attempt = 1; attempt <= budget; ++attempt) {
-        resp = impl.transport(req);  // not send_raw(): a transport failure is retried, then raised below
+        resp = impl.send_direct(req);  // not send_raw(): a transport failure is retried, then raised below
         if (attempt == budget) break;
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
@@ -1395,8 +1427,8 @@ IntrospectionResult Client::introspect(const Sensitive<std::string>& token,
     r.audience = opt_string(j, "aud");
     r.issuer = opt_string(j, "iss");
     r.jwt_id = opt_string(j, "jti");
-    r.expires_at = opt_int(j, "exp");
-    r.issued_at = opt_int(j, "iat");
+    r.expires_at = opt_time(j, "exp");
+    r.issued_at = opt_time(j, "iat");
     return r;
 }
 
@@ -1475,8 +1507,26 @@ SsoStartResult Client::sso_start(const std::string& federation_config_id,
                             redirect_uri, "sso start: malformed OidcStartResponse");
 }
 
+namespace {
+
+/// A completed SSO sign-in is a session (§12.1 note 6). It has no `user` object, so what a
+/// later refresh or management call names comes from the access token.
+void adopt_federation_session(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                              const HttpResponse& resp) {
+    impl.adopt(sign_in, [&] {
+        impl.session = true;
+        // C-12 N4.4: it replaces any device credential this client had adopted.
+        impl.release_device_credential_locked();
+        impl.record_identity_locked(std::nullopt, detail::access_claim(resp, "tenant_id"),
+                                    detail::access_claim(resp, "org_id"));
+    });
+}
+
+}  // namespace
+
 SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state) {
     p_->ensure_open();
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §5.2 rule 1 / §17.1 rule 9: this call completes a NEW session on success --
     // a different principal may now be signed in -- so both the acting-tenant gate
     // and the decision memo are reset on the caller's INTENT, before the wire,
@@ -1488,9 +1538,10 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     body["code"] = code;
     body["state"] = state;
 
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oidc/callback", body.dump(),
-                    /*allow_refresh=*/false);
+    const HttpResponse resp = p_->send_in(sign_in.session, "POST",
+                                          "/api/v1/auth/federation/oidc/callback", body.dump());
+    p_->ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     const json j = parse_or_object(resp.body);
     SsoCompleteResult r;
     const auto user_id = opt_string(j, "user_id");
@@ -1513,13 +1564,7 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     // gate at UNKNOWN, never at "not organization-level". A later
     // acting_tenant() call therefore sends the header and lets the server's 403
     // decide, rather than refusing on a stale report from before this call.
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        // C-12 N4.4: an SSO completion completes a session, so it replaces any
-        // device credential this client had previously adopted.
-        p_->release_device_credential_locked();
-        p_->login_user_info = std::nullopt;
-    }
+    adopt_federation_session(*p_, sign_in, resp);
     return r;
 }
 
@@ -1534,14 +1579,13 @@ namespace {
 /// §12.1 note 6 applies to both: the response carries NO token material — the
 /// session is the `Set-Cookie` the §4 jar keeps. Neither is retried, so note
 /// 12's terminal `401` and rule 12a's `400` each cost exactly one request.
-///
-/// Called only after a 2xx (both call sites raise_for_status first via
-/// execute()), so reaching here IS a successful completion — §5.2 rule 1: reset
-/// the acting-tenant gate to UNKNOWN (not to "not organization-level"), the
-/// same carve-out sso_complete() documents; SsoLoginSuccessResponse carries no
-/// LoginUserInfo either way.
-SsoCompleteResult parse_federation_session(Client::Impl& impl, const json& j,
-                                           const char* context) {
+SsoCompleteResult complete_federation(Client::Impl& impl, const Client::Impl::SignIn& sign_in,
+                                      const char* path, const std::string& body,
+                                      const char* context) {
+    const HttpResponse resp = impl.send_in(sign_in.session, "POST", path, body);
+    impl.ensure_still_wanted(sign_in);
+    if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
+    const json j = parse_or_object(resp.body);
     SsoCompleteResult r;
     const auto user_id = opt_string(j, "user_id");
     const auto session_id = opt_string(j, "session_id");
@@ -1553,13 +1597,7 @@ SsoCompleteResult parse_federation_session(Client::Impl& impl, const json& j,
     r.session_id = *session_id;
     r.expires_in = opt_int(j, "expires_in").value_or(0);
     r.redirect_uri = opt_string(j, "redirect_uri");
-    {
-        std::lock_guard<std::mutex> lock(impl.state_mtx);
-        // C-12 N4.4: an SSO completion completes a session, so it replaces any
-        // device credential this client had previously adopted.
-        impl.release_device_credential_locked();
-        impl.login_user_info = std::nullopt;
-    }
+    adopt_federation_session(impl, sign_in, resp);
     return r;
 }
 
@@ -1640,6 +1678,7 @@ SsoStartResult Client::sso_start_oauth2(const std::string& federation_config_id,
 
 SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std::string& state) {
     p_->ensure_open();
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();
@@ -1647,14 +1686,13 @@ SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std
     body["state"] = state;
     body["code"] = code;
 
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/oauth2/callback", body.dump(),
-                    /*allow_refresh=*/false);
-    return parse_federation_session(*p_, parse_or_object(resp.body), "sso complete oauth2");
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/oauth2/callback", body.dump(),
+                               "sso complete oauth2");
 }
 
 SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     p_->ensure_open();
+    const Impl::SignIn sign_in = p_->begin_sign_in();
     // §17.1 rule 9: a credential change, on the caller's intent, before the
     // wire -- same discipline sso_complete() applies.
     if (p_->memo) p_->memo->clear();
@@ -1665,10 +1703,8 @@ SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     // §12.1 note 12: a 401 is TERMINAL — unknown, expired and already-redeemed
     // answer alike and the code is spent either way — so this is issued exactly
     // once and never retried.
-    const HttpResponse resp =
-        p_->execute("POST", "/api/v1/auth/federation/handoff", body.dump(),
-                    /*allow_refresh=*/false);
-    return parse_federation_session(*p_, parse_or_object(resp.body), "sso complete handoff");
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/handoff", body.dump(),
+                               "sso complete handoff");
 }
 
 // ---------------------------------------------------------------------------
@@ -1724,9 +1760,31 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
 
     // Rule 6. AXIAM issues a 120 s lifetime; the same tolerance the ID-token
     // path uses applies.
-    const auto exp = opt_int(j, "exp");
+    const auto exp = opt_time(j, "exp");
+    const auto iat = opt_time(j, "iat");
+    const auto nbf = opt_time(j, "nbf");
+    if (j.contains("iat") && !iat) {
+        throw AuthError("logout token iat is not a usable time");
+    }
+    if (j.contains("nbf") && !nbf) {
+        throw AuthError("logout token nbf is not a usable time");
+    }
     if (!exp || now_seconds() > *exp + clock_skew(*p_)) {
         throw AuthError("logout token has expired or carries no usable exp");
+    }
+    if (nbf && *nbf > now_seconds() + clock_skew(*p_)) {
+        throw AuthError("logout token is not yet valid");
+    }
+
+    // Rule 5: each identifier that is PRESENT is a non-empty string, whatever the
+    // other one is. Judged on the raw payload: opt_string() reads "" and a number
+    // as absent.
+    for (const char* name : {"sid", "sub"}) {
+        const auto member = j.find(name);
+        if (member != j.end() &&
+            (!member->is_string() || member->get_ref<const std::string&>().empty())) {
+            throw AuthError(std::string("logout token ") + name + " is not a non-empty string");
+        }
     }
 
     VerifiedLogoutToken out;
@@ -1743,7 +1801,7 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
     // therefore succeeds both times, on purpose.
     out.jwt_id = opt_string(j, "jti");
     out.issuer = *iss;
-    out.issued_at = opt_int(j, "iat").value_or(0);
+    out.issued_at = iat.value_or(0);
     return out;
 }
 
@@ -1864,6 +1922,8 @@ OidcTokenSet Client::device_poll(const Sensitive<std::string>& device_code,
 OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::string> scope,
                                   std::optional<std::string> tenant_id) {
     p_->ensure_open();
+    // A login, logout or close() ends the polling (§9 rule 10).
+    const auto polled_under = p_->mark();
     const DeviceAuthorization authorization = device_authorize(scope, tenant_id);
 
     // §14.3 rule 2: the caller gets the codes BEFORE the first poll, always. An
@@ -1902,6 +1962,7 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
                 "expired_token", std::nullopt);
         }
         p_->sleeper(std::chrono::milliseconds(wait_ms));
+        p_->ensure_same_session(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (p_->now_ms_fn() >= deadline) {
             throw OAuthProtocolError(
@@ -1910,7 +1971,11 @@ OidcTokenSet Client::device_login(DeviceCodeDisplay display, std::optional<std::
         }
 
         try {
-            return device_poll_with(*p_, config, device_code, client_id, tenant, deadline);
+            OidcTokenSet tokens =
+                device_poll_with(*p_, config, device_code, client_id, tenant, deadline);
+            // Asked for by a session that is gone by now: not handed out.
+            p_->ensure_same_session(polled_under);
+            return tokens;
         } catch (const OAuthProtocolError& e) {
             const std::string& code = e.error_code();
             if (code == "rate_limit_exceeded" || e.http_status() == 429L) {
@@ -2000,6 +2065,7 @@ ExchangedToken Client::token_exchange(const TokenExchangeParams& params) {
     }
     form.add("audience", params.audience);
     form.add("resource", params.resource);
+    form.add("axiam_client_ip", params.client_ip);
     form.add("client_id", client_id);
     form.add("client_secret", secret);
 
@@ -2274,7 +2340,7 @@ HttpResponse registration_request(Client::Impl& impl, const char* method,
     const int budget = (retryable && impl.retry_enabled) ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11: a request this SDK sends twice may keep the pool
     for (int attempt = 1;; ++attempt) {
-        HttpResponse resp = impl.transport(req);
+        HttpResponse resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         const bool ok = status && *status >= 200 && *status < 300;
@@ -2562,8 +2628,9 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
     CibaPollOutcome out;
     const int budget = impl.retry_enabled ? detail::kRetryMaxAttempts : 1;
     req.replayable = budget > 1;  // §34.2 P11
+    const auto polled_under = impl.mark();
     for (int attempt = 1;; ++attempt) {
-        HttpResponse resp = impl.transport(req);
+        HttpResponse resp = impl.send_direct(req);
         const std::optional<long> status =
             resp.transport_error.empty() ? std::optional<long>(resp.status) : std::nullopt;
         if (status && *status >= 200 && *status < 300) {
@@ -2619,6 +2686,7 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
             return out;
         }
         impl.sleeper(delay);
+        impl.ensure_same_session(polled_under);  // §9 rule 10
         // C164-54: re-check after the sleep (an oversleep must not carry the retry past the deadline).
         if (clock != nullptr && deadline && clock->now() >= *deadline) {
             out.transient = false;
@@ -2716,6 +2784,8 @@ OidcTokenSet Client::ciba_poll(const Sensitive<std::string>& auth_req_id,
 OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
                                 const CibaAwaitOptions& options) {
     p_->ensure_open();
+    // A login, logout or close() ends the polling (§9 rule 10).
+    const auto polled_under = p_->mark();
     if (detail::reveal(initiated.auth_req_id).empty()) {
         throw AuthError("ciba_await requires an auth_req_id");
     }
@@ -2742,6 +2812,7 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
         }
         // Rule 2: the first poll waits too — polling earlier only earns slow_down.
         clock.sleep(std::chrono::seconds(interval));
+        p_->ensure_same_session(polled_under);
         // C164-54: re-check after the sleep (an oversleep must not carry the poll past the deadline).
         if (clock.now() >= deadline) {
             throw OAuthProtocolError(
@@ -2752,7 +2823,10 @@ OidcTokenSet Client::ciba_await(const CibaInitiateResponse& initiated,
         CibaPollOutcome outcome =
             ciba_poll_once(*p_, config, detail::reveal(initiated.auth_req_id), tenant, &clock,
                            deadline);
-        if (outcome.tokens) return std::move(*outcome.tokens);
+        if (outcome.tokens) {
+            p_->ensure_same_session(polled_under);
+            return std::move(*outcome.tokens);
+        }
         // Rule 5: a transport failure, 5xx or bodiless 429 that outlived §16 waits
         // one interval and polls again.
         if (outcome.transient) continue;

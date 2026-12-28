@@ -19,8 +19,11 @@
 //      named clock skew);
 //   4. `nbf`, when present, is an integer and has arrived (same skew);
 //   5. `tenant_id` is present, is a non-empty string, and equals the tenant this
-//      authenticator was configured with;
-//   6. optionally, `iss` / `aud` match configured expectations.
+//      authenticator was configured with, and `sub` is a non-empty string;
+//   6. `aud` contains an expected audience (or the application accepted any
+//      audience of the tenant, by name), and `iss` matches when configured;
+//   7. it is not a UMA permission token (an RPT), unless the application asked to
+//      accept those.
 //
 // Anything missing, malformed or mismatched is a failure — the authenticator
 // fails closed and never returns a partially-checked identity.
@@ -31,6 +34,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
@@ -68,8 +72,14 @@ struct AuthenticatorOptions {
     /// When set, the `iss` claim must be present and equal to this value.
     std::optional<std::string> expected_issuer;
 
-    /// When set, the `aud` claim must be present and must contain this value
-    /// (`aud` may be a string or an array of strings).
+    /// The audience this resource server serves: the `aud` claim must contain it
+    /// (`aud` may be a string or an array of strings). Use `axiam:user` for a
+    /// server that serves people, `axiam:m2m` for one that serves machines. The
+    /// one-element form of `expected_audiences`.
+    ///
+    /// CONTRACT.md §10.1 "Rule 6 at start-up" (contract 1.75): the constructor
+    /// refuses options with neither an audience nor accept_any_tenant_audience.
+    /// A blank value counts as unset.
     std::optional<std::string> expected_audience;
 
     /// Time source. Empty => the system clock.
@@ -103,6 +113,25 @@ struct AuthenticatorOptions {
     /// own `expected_audience` is the one §28.2 rule 9 and §28.5 rule 2 both
     /// mean.
     std::optional<std::string> resource_metadata_url;
+
+    /// Several expected audiences: the token passes when its `aud` contains at
+    /// least one. A blank member is refused by the constructor, and so is setting
+    /// this together with an `expected_audience` that names a different set.
+    std::vector<std::string> expected_audiences;
+
+    /// Skip the audience rule: the guard then admits an access token minted for
+    /// ANY audience of this tenant, another resource server's and a machine's
+    /// (`axiam:m2m`) included. Every other rule still applies. Refused together
+    /// with an expected audience or with `resource_metadata_url`.
+    bool accept_any_tenant_audience = false;
+
+    /// CONTRACT.md §10.1 rule 14 (contract 1.75): admit UMA permission tokens
+    /// (RPTs). Only for a service that is itself a UMA resource server: an RPT
+    /// stands for the `(resource, scopes)` pairs of one ticket, not for its user.
+    /// The identity then carries AxiamUser::permissions, and a handler behind the
+    /// bare guard must read it: reaching the handler proves only that the token is
+    /// genuine. Such a server still configures its audience (`axiam:user`).
+    bool accept_permission_tokens = false;
 };
 
 /// Safe-by-default local verification of an AXIAM access token.
@@ -115,8 +144,10 @@ public:
     /// @param expected_tenant_id the tenant this resource server serves. Every
     ///        token's `tenant_id` claim must equal it exactly.
     /// @throws std::invalid_argument when expected_tenant_id is empty — an
-    ///         empty expectation would silently disable the tenant check — or
-    ///         when options.clock_skew is negative or exceeds kMaxClockSkew.
+    ///         empty expectation would silently disable the tenant check — when
+    ///         options.clock_skew is negative or exceeds kMaxClockSkew, when no
+    ///         expected audience is configured and accept_any_tenant_audience is
+    ///         not set, or when the audience options contradict each other.
     TokenAuthenticator(JwksVerifier& jwks, std::string expected_tenant_id,
                        AuthenticatorOptions options = {});
 
@@ -157,7 +188,7 @@ public:
 
     /// CONTRACT.md §28.5 — this authenticator's own §28 challenges, precomputed
     /// at construction from `AuthenticatorOptions::resource_metadata_url` and
-    /// `expected_audience`. `std::nullopt` when `resource_metadata_url` was not
+    /// one expected audience (the constructor refuses several). `std::nullopt` when `resource_metadata_url` was not
     /// set: §28 is off, and every guard built from this authenticator emits no
     /// `WWW-Authenticate` header (§28.5 rule 1).
     ///
@@ -170,8 +201,29 @@ public:
     /// Returns nullopt when the scheme is absent or is not `Bearer`.
     static std::optional<std::string> bearer_from_authorization(const std::string& header_value);
 
-    /// Extract the `axiam_access` token from a `Cookie` request header value.
+    /// Always `std::nullopt`: a cookie credential cannot be admitted without
+    /// knowing the request method (CONTRACT.md §3a), which this form is not
+    /// given. Kept so that existing callers fail closed; use the overload below.
+    [[deprecated(
+        "always returns std::nullopt: CONTRACT.md section 3a needs the request method and "
+        "X-CSRF-Token; use token_from_cookie_header(cookie_header, method, csrf_header)")]]
     static std::optional<std::string> token_from_cookie_header(const std::string& cookie_header);
+
+    /// Extract the `axiam_access` token from a `Cookie` request header value,
+    /// applying the CONTRACT.md §3a double-submit check.
+    ///
+    /// @param method      the request method, exactly as received. On anything
+    ///        other than `GET`, `HEAD` or `OPTIONS` (an empty string included)
+    ///        `csrf_header` must equal the `axiam_csrf` cookie.
+    /// @param csrf_header the `X-CSRF-Token` request header, or empty.
+    /// @return the token, or `std::nullopt` when there is no `axiam_access`
+    ///         cookie.
+    /// @throws AuthzError (HTTP 403) when the check fails. A request carrying
+    ///         `Authorization: Bearer` is exempt: try bearer_from_authorization()
+    ///         first.
+    static std::optional<std::string> token_from_cookie_header(const std::string& cookie_header,
+                                                               const std::string& method,
+                                                               const std::string& csrf_header);
 
     /// Build a §10 guard authenticator: given a way to pull the raw credential
     /// out of a framework request, returns the functor AxiamGuard expects. The
@@ -201,11 +253,13 @@ private:
     JwksVerifier* jwks_;
     std::string tenant_id_;
     AuthenticatorOptions options_;
+    std::vector<std::string> audiences_;  // empty only with accept_any_tenant_audience
     std::optional<McpChallenges> mcp_challenges_;
 };
 
 /// Convenience factory: an authenticator bound to a client's JWKS verifier.
-/// The client must outlive the returned authenticator.
+/// The client must outlive the returned authenticator. The options must name an
+/// expected audience (or accept any), so the default argument is refused.
 inline TokenAuthenticator make_authenticator(Client& client, std::string expected_tenant_id,
                                              AuthenticatorOptions options = {}) {
     return TokenAuthenticator(client.jwks(), std::move(expected_tenant_id), std::move(options));

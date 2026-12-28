@@ -151,17 +151,19 @@ AXIAM_TEST("login ignores a user member that is not an object") {
 // A body that is not JSON at all.
 // ---------------------------------------------------------------------------
 
-AXIAM_TEST("login survives a 200 whose body is not JSON") {
+AXIAM_TEST("a 200 login whose body is not JSON signs nobody in") {
     auto st = std::make_shared<FakeState>();
     Client c = answering(st, 200, "<html>gateway rewrote the body</html>");
 
-    LoginResult res = c.login("alice", "pw");
-    // Nothing is invented out of an unparseable body -- no user, no session id, and an
-    // expiry of zero rather than a plausible-looking guess.
-    AXIAM_CHECK_FALSE(res.mfa_required);
-    AXIAM_CHECK_FALSE(res.user.has_value());
-    AXIAM_CHECK(res.session_id.empty());
-    AXIAM_CHECK(res.expires_in == 0);
+    // §9 rule 10: a login that fails to yield a session yields none.
+    bool refused = false;
+    try {
+        c.login("alice", "pw");
+    } catch (const NetworkError&) {
+        refused = true;
+    }
+    AXIAM_CHECK(refused);
+    AXIAM_CHECK_FALSE(c.has_session());
 }
 
 AXIAM_TEST("login treats a 202 with an unparseable body as an MFA challenge with no token") {

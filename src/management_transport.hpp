@@ -15,11 +15,19 @@
 
 #include <nlohmann/json.hpp>
 
+#include "numeric_date.hpp"
 #include "axiam/client.hpp"
 #include "axiam/management.hpp"
 #include "client_impl.hpp"
 
 namespace axiam::management {
+
+/// A `404` whose body is AXIAM's own: a JSON object whose `error` is `not_found`. A private
+/// subtype, so the public class and its layout stay as they are.
+class AxiamNotFoundError final : public NotFoundError {
+public:
+    explicit AxiamNotFoundError(const std::string& message) : NotFoundError(message) {}
+};
 
 /// One `{name}` -> value substitution for a path template.
 struct PathValue {
@@ -36,6 +44,11 @@ struct QueryValue {
 class Transport {
 public:
     explicit Transport(std::shared_ptr<Client::Impl> impl) : impl_(std::move(impl)) {}
+
+    /// The same transport, bound to the session in place now: for an operation of several
+    /// requests, which stops with an error before its next one once the session has
+    /// changed (§9 rule 10). A transport that is already bound stays bound.
+    std::shared_ptr<Transport> pinned() const;
 
     /// The client's `{org_id}`, resolved through the scope (§27.4 rule 3).
     ///
@@ -98,13 +111,8 @@ public:
         if (items.is_array()) {
             for (const auto& item : items) page.items.push_back(decode<T>(item, operation));
         }
-        if (j.contains("total") && j.at("total").is_number()) {
-            page.total = j.at("total").get<std::int64_t>();
-        } else if (j.contains("total_count") && j.at("total_count").is_number()) {
-            page.total = j.at("total_count").get<std::int64_t>();
-        } else {
-            page.total = static_cast<std::int64_t>(page.items.size());
-        }
+        const auto size = static_cast<std::int64_t>(page.items.size());
+        page.total = detail::wire_int_or(j, j.contains("total") ? "total" : "total_count", size);
         return page;
     }
 
@@ -125,6 +133,7 @@ public:
 
 private:
     std::shared_ptr<Client::Impl> impl_;
+    std::optional<Client::Impl::Mark> pin_;
 };
 
 }  // namespace axiam::management

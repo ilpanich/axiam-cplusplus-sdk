@@ -6,6 +6,265 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Added
+
+- `OpaqueEnrollment::to_management_model()` gives the type `management::CreateUserRequest::opaque`
+  takes; the two had to be converted by hand.
+
+### Changed: an unnameable key-exchange group reads `"unknown"` (CONTRACT §6.2 rule 5)
+
+- `negotiated_key_exchange_group()` answers `"unknown"` for a TLS connection whose group the TLS
+  library cannot name, and replaces the name of an earlier connection. Before, it kept the earlier
+  name or answered `std::nullopt`, which now means only that there was no TLS connection.
+
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
+
+- A role manifest no longer carries an empty `tenant_scope` the server holds as an absent one, which
+  would reach every tenant: the plan throws `ManifestError` before any write.
+
+### Upgrade notes: tenant scope, OPAQUE and logout
+
+- **An empty `tenant_scope` is now refused.** `roles().assign_to_user`, `assign_to_group` and
+  `assign_to_service_account` throw `std::invalid_argument`, before any request, for an engaged,
+  empty list. Before, the member was left out, which assigns the role for **every** tenant. Name at
+  least one tenant, or leave the optional unset if every tenant is meant; check assignments made
+  from a list that could be empty.
+- **`login_opaque` now returns the pending MFA setup** (`mfa_setup_required` and `setup_token`), as
+  `login` does; before, it threw `AuthzError` (§23.2).
+
+### Fixed
+
+- A challenge or a required MFA setup answered after a newer sign-in had been adopted is an
+  `AuthError`, not a result.
+- `logout()` empties the cookie jar completely: the federation binding cookie is no longer carried
+  into the next session.
+- After a failed refresh, `logout()` sends nothing when no access token is held.
+- With a transport of your own (one cookie store), `logout()` no longer sends its refresh or logout
+  once a newer sign-in has replaced the cookies; it throws `AuthError`.
+- A `Set-Cookie` with a very large `Max-Age` no longer overflows the expiry computation; the value
+  is capped at 400 days.
+
+### Added: the rest of contract 1.75
+
+- `client.management().oauth2_clients().revoke_registration_token()` (H-063). A second revocation
+  succeeds; an unknown token throws `NotFoundError` and a used one `ConflictError`.
+- `TokenExchangeParams::client_ip`, sent as `axiam_client_ip` only when given (§15.2 rule 11).
+- `previous_status` on a lock report, `revoked_at` on a registration token,
+  `previous_secret_expires_at` on a webhook, `manages_accounts` on a federation configuration.
+  A federation listing from a server up to 1.7.1 decodes, with the new members at their defaults.
+- **Upgrade note, rebuild required** (SONAME `libaxiam_cpp.so.8`, unchanged since it was set for
+  contract 1.75): request structs and `TokenExchangeParams` gained members. Code that
+  initialises a generated request struct positionally must be checked; designated or named
+  member assignment needs no change.
+
+### Fixed
+
+- The refusal of a second scope by an older server now names AXIAM 1.8.0 or later in the
+  apply report, as the documentation says.
+
+### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
+
+- **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before: it
+  returned), and for any answer of the logout other than `204`. The client is cleared either way.
+  After an exception, do not tell the person that they are signed out.
+- A refresh already on the wire that is answered `401` no longer ends the call: the logout is sent
+  once with the access token held, and success is its `204`.
+
+### Changed: the webhook signature header is read as the contract says (CONTRACT §13.3, contract 1.75)
+
+- An element without `=` is a key with an empty value, and an empty `v1` or `v2` is a signature that
+  matches nothing; neither refuses the header any more. Only spaces and tabs are removed around keys
+  and values. The 40 shared vectors are vendored.
+- The README deduplication example answers `503` for a delivery still in progress, not `200`.
+
+### Fixed: the §27 generator matches the pagination fix
+
+- `scripts/gen_management.py` still wrote the old `Page::next_request()`, so the drift check failed
+  and a regeneration would have undone the walk-by-rows-received fix. The generator now writes it.
+
+### Fixed: a manifest `apply` treats a `404` on an unassign as removed
+
+- AXIAM 1.8.0 or later answers `404` when a role is unassigned on a scope the subject does not hold it on.
+  `manifest().apply` counts that as removed, for a `Remove` and for the first half of an `Update`,
+  and goes on; other errors are reported as before. Only AXIAM's own `404` (a JSON object whose
+  `error` is `not_found`) counts: a proxy's page or an empty body fails the step. If the assign then
+  fails, the message says that the previous assignment was already gone and the subject holds no such
+  binding. A direct `roles().unassign_from_*` call still
+  throws `NotFoundError`.
+
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- `webhook::verify` checks the `v2` signature, which covers the delivery id and the event type, when
+  `Options::delivery_id` and `event_type` are both set. With a `v2` present, a wrong `v2` is refused
+  whatever `v1` says.
+- New: `Options::require_v2` (off by default), `Event::signature_version`, enum `SignatureVersion`.
+  Members were added at the end of `Options` and `Event` (covered by ABI 8). A header with only `v2`
+  is accepted.
+- **Behaviour changes:** unsigned header values are no longer returned: after `v1` (every server older
+  than AXIAM 1.8.0) `delivery_id` is empty and `event_type` is the body's `event` member, which
+  **may be empty** (AXIAM's user events have no such member; do not read `X-Axiam-Event` instead,
+  upgrade the server first). A stale
+  delivery is now reported as stale before its signature is checked.
+- Deduplicate on webhook plus `delivery_id` from a `v2` result only: claim it atomically with a
+  short lease, extend to at least 24 hours after the work succeeded, release it on failure.
+- Upgrade order: the server, then the SDK, pass the two headers, then switch `require_v2` on.
+
+### Upgrade notes
+
+- **Breaking: `apply` now removes role assignments.** For each role a group's or service account's
+  `roles[]` names, the list is complete: an assignment of that role on a scope the manifest does not
+  list (tenant-wide or a resource), a hand-made one included, is unassigned. Run `plan` first and
+  read its `remove` lines; list every scope you want to keep. **Moving a role, or giving it a second
+  scope, needs AXIAM 1.8.0 or later**; an older one answers `409` and
+  `apply` stops with the old assignment in place. This SDK release must not be published before that
+  server release.
+- **Source: `ChangeAction` gained `Remove`** (check exhaustive `switch`es), and a plan now holds one
+  entry per role binding (`PlannedChange::binding`); a subject's own entry is `Update` only when its
+  description differs.
+- **The shared library's ABI is 8** (`libaxiam_cpp.so.8`): rebuild against the new headers.
+- **An empty reactor signing key is now an error.** `reactor_serve`, `reactor_verify_event` and
+  `reactor_build_reply` throw `std::invalid_argument`; set `ReactorConfig::signing_key` to the
+  tenant's AMQP subkey (check that the variable you read it from is set).
+- **The SSF receiver refuses SETs older than its replay window (seven days by default) or dated
+  more than 300 s ahead.** Run it on a host with a synchronized clock. A custom `ReplayStore` is now
+  given `replay_window + 600 s` and must keep a `jti` that long.
+- **`logout()` now throws when the server refuses it or cannot be reached** (§9 rule 9); before,
+  it swallowed the error. The local session is gone either way, so catch and log it.
+- **After `logout()`, authenticated calls throw `AuthError` without a request** until the next
+  sign-in, and the cookie jar is emptied, by `close()` too.
+- **Each session has its own cookie jar, and only `logout()` waits.** A sign-in no longer waits for
+  a `refresh()` on the wire; `logout()` does (bounded by the request timeout), to send what that
+  refresh rotated. A refresh, request, retry or manifest `plan`/`apply` overtaken by a sign-in,
+  logout or `close()` throws `AuthError`, and so does a `device_login` or `ciba_await` poll.
+  `close()` waits for nothing. A login that a logout or `close()` overtook throws and signs nobody in.
+- **`logout()` may now send a refresh.** With an expired access cookie, or after a `401`, it
+  refreshes once for itself and then logs out; a refresh the server refuses with `401` is a failed
+  logout (`AuthError`), not a success.
+- **A `200` sign-in answer that is not a JSON object now throws `NetworkError`** and leaves the
+  previous session in place; before, `login()` returned an empty result.
+- **A management call answered `401` now refreshes once and is sent again** (§9 rule 1), writes
+  included: the server refused the first one.
+- **Source (custom transports): `HttpRequest` gained `cookie_jar`.** A transport of your own may
+  ignore it and keep one cookie store, as before; then a late answer of an earlier session can
+  still write into that store, and clearing it stays your job.
+- **`resource_metadata_url` needs exactly one audience**, `require_access` refuses an identity with
+  an empty `user_id`, a logout token with an empty or non-string `sid`/`sub` is refused, and so is a
+  SET whose `nbf` is more than 300 s ahead.
+- **Breaking: a `TokenAuthenticator` without an audience no longer starts.** The constructor (and
+  `make_authenticator`) throws `std::invalid_argument`. Set
+  `AuthenticatorOptions::expected_audience = "axiam:user"` (`"axiam:m2m"` for a server that serves
+  machines), or several in `expected_audiences`; or set `accept_any_tenant_audience = true`, which
+  admits an access token minted for any audience of the tenant.
+- **Breaking: UMA permission tokens (RPTs) are now refused with `401`.** A UMA resource server sets
+  `accept_permission_tokens = true` beside `expected_audience = "axiam:user"`; its identities then
+  carry `AxiamUser::permissions`, which `require_access` enforces, and `require_role` /
+  `require_scope` refuse.
+- **`manifest` matches a resource by name and parent** (§27.6 rule 2), not by name alone. A
+  resource declared without `depends_on` is a root: if the server holds that name only under a
+  parent, `plan` now shows a create, so declare the parent chain first and read the `plan`. Two
+  server resources of one name under one parent, and two declarations of one, are refused.
+- **An in-place tenant switch ends a `device_login` or `ciba_await` poll** with `AuthError`, and a
+  poll answered after a sign-in, logout, `close()` or switch no longer returns its tokens.
+- **`oidc_exchange` refuses a token response without an `id_token`** (`OidcValidationError`, reason
+  `id_token_missing`) and returns none of its other tokens. It succeeded before, with no nonce,
+  signature or audience checked.
+- **A sign-in that completes after a later-started one has signed the client in throws `AuthError`**;
+  before, the last one to finish won.
+- **With the bundled transport, a sign-in answered `200` without a live session cookie throws
+  `AuthError`** and leaves the previous session in place.
+- **A request that carries `current_password` or a single-use proof is no longer refreshed and sent
+  again after a `401`**: the `401` is thrown, and a wrong password is counted once.
+- **`logout()` with the `authenticate_device()` credential sends nothing and succeeds**; before, it
+  threw on the server's `401`.
+
+### Added
+
+- Manifests can bind one role to a subject on several scopes (contract 1.75, §27.6.1; RS-1):
+  natural key `(subject, role, resource)`, plan entries per scope, `ChangeAction::Remove`,
+  `ManifestBindingChange`, create-before-remove, `tenant_scope` carried or refused. `plan` reads
+  every page of the lists it compares and refuses a binding on an ambiguous resource name.
+- Post-quantum key exchange (contract 1.75, §6.2 rules 7 and 8; PQ-1): the REST transport also
+  offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
+  them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by
+  default) lists `SecP384r1MLKEM1024` first.
+
+### Fixed
+
+- `revoke` works for a public client: with no secret configured it sends `client_id` alone.
+- `mfa_enroll`, `resend_own_verification` and `webauthn_register_start` refresh once on a `401` and
+  are sent again.
+- The reactor no longer drops a valid reply because a new wall-clock second started while the
+  handler ran, and it no longer answers a handler that overran its `timeout_ms` within one second.
+  The budget is measured on a monotonic clock from receipt.
+- A tenant switch made while `check_access` was starting can no longer store the new tenant's
+  decision under the old tenant's memo key.
+- A `401` that arrives after another call has already refreshed replays the request without a second
+  refresh (§9 rule 6(d)).
+- `plan` and `apply` no longer update, or bind a role to, a resource of the same name under
+  another parent. A binding on a declared resource is no longer refused because a namesake exists
+  elsewhere in the tree.
+- `Page::next_request()` continues at the page's offset plus the rows received. It stepped by the
+  requested limit, so a walk with a limit over 200 (the server's cap) skipped rows.
+  `PageRequest::next()` is unchanged and is right only for limits up to 200.
+- The group list no longer drops OpenSSL's other default classical groups (X448, P-521, ffdhe).
+- `post_quantum_kex_available()` is decided at run time alone: a binary built against OpenSSL
+  headers older than 3.5 no longer answers `false` when it runs on 3.5.
+
+### Security
+
+- A refresh still in flight can no longer put an earlier session's cookies back after a sign-in,
+  logout or close, and a late `401` or §16 retry is not repeated under another account (§9 rule 8).
+- `logout()` and `close()` clear every cookie, the CSRF token and any device token (§9 rule 9).
+- The session matrix (§9 rules 8 to 10, §17.1 rule 9): one cookie jar per session; a late logout
+  answer leaves a newer sign-in alone; an answer of an earlier session is never memoised; a manifest
+  `plan`/`apply`, a §16 retry and a device or CIBA poll stop when the session changes; `close()` no
+  longer races a call in progress on the transport.
+- After a federation SSO or handoff sign-in `has_session()` is true, so management calls and the
+  401 refresh work; every sign-in without a `user` object now takes the tenant and organization from
+  the access token instead of keeping the previous account's.
+- The curl callbacks no longer let an exception unwind through libcurl; the transfer is aborted and
+  reported as `NetworkError`.
+- A reactor nonce is kept through the last second at which its event is still fresh.
+- The `require_access` overload with a `UmaChallenger` mints no ticket when AXIAM could not be
+  reached (`authz_unavailable`).
+- A permission entry's `exp` is judged on `AuthenticatorOptions::now` (`AxiamUser::now`).
+
+- A guard now states its audience and refuses a UMA permission token (contract 1.75,
+  §10.1 rules 6 and 14, §11.2 rule 12). New: `AuthenticatorOptions::{expected_audiences,
+  accept_any_tenant_audience, accept_permission_tokens}`, `AxiamUser::{permissions,
+  permissions_leeway, is_permission_token(), is_permitted()}`.
+- An empty AMQP signing key no longer verifies messages anyone can sign (contract 1.75, §8
+  rule 1).
+- A captured SET is no longer accepted again after the replay window (contract 1.75, §32.7
+  steps 8 and 9; H-116): `iat` is range checked and the `jti` outlives it. `iat` may now be any
+  number from 0 to year 9999, fractions included. New: `ssf::kSetFutureSkew`, `ssf::kReplayMemoryMargin`.
+- A JWKS key whose `alg` member is not `EdDSA` (`""`, `null` and a non-string included) no longer
+  verifies anything, on the access, ID, logout and SET paths (contract 1.75, §12.4 rule 1;
+  CA-07). A key with no `alg` member still does, and an entry of an unknown type is ignored.
+- Every time claim of an access, ID, logout token and SET (`exp`, `nbf`, `iat`, and `exp` in a
+  permission entry) must be a number from 0 to year 9999, and is judged before any time is
+  compared. Fractions are accepted (RFC 7519) and rounded so that a token never lives longer:
+  `exp` down, `nbf` and `iat` up. A logout token's `nbf` is now honoured. Introspection reports an
+  unusable value as absent.
+- An ID token needs a non-empty string `sub`; one without is refused with `OidcValidationError`
+  (`invalid_signature`, the catch-all of the closed reason vocabulary).
+- A server number no 64-bit integer holds is never converted (undefined behaviour): a model decode
+  refuses it, and `expires_in` or a page `total` reads as absent.
+- The UMA examples now run: the resource server signs in as a service account and authenticates the
+  caller; the client passes a tenant UUID to the ticket grant.
+
+- `TokenAuthenticator` refuses a token whose `sub` is missing or empty, instead of returning an
+  identity with an empty `user_id`.
+- The cookie extractor now applies the CONTRACT §3a double-submit check. New overload
+  `TokenAuthenticator::token_from_cookie_header(cookie_header, method, csrf_header)`: it throws
+  `AuthzError` (403) when a method other than `GET`, `HEAD` or `OPTIONS` has no `X-CSRF-Token`
+  equal to the `axiam_csrf` cookie. **Upgrade note (breaking behaviour, same signature):** the
+  one-argument form now returns `std::nullopt` for every header, because it cannot tell a read from
+  a write. Cookie sessions must move to the new overload and map `AuthzError` to 403; bearer
+  requests are unaffected.
+  The one-argument form is now marked `[[deprecated]]`, so each remaining call is reported at compile
+  time (an error in a build that turns warnings into errors).
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed

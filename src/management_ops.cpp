@@ -518,6 +518,7 @@ std::vector<RoleUserAssignment> RolesApi::list_users(const std::string& role_id)
 void RolesApi::assign_to_user(const std::string& role_id, const AssignRoleToUserRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_user", "POST", "/api/v1/roles/{role_id}/users",
                                             values, query, payload);
@@ -544,6 +545,7 @@ std::vector<RoleGroupAssignment> RolesApi::list_groups(const std::string& role_i
 void RolesApi::assign_to_group(const std::string& role_id, const AssignRoleToGroupRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_group", "POST", "/api/v1/roles/{role_id}/groups",
                                             values, query, payload);
@@ -596,6 +598,7 @@ std::vector<RoleServiceAccountAssignment> RolesApi::list_service_accounts(const 
 void RolesApi::assign_to_service_account(const std::string& role_id, const AssignRoleToServiceAccountRequest& body) {
     const std::vector<PathValue> values{{"role_id", role_id}};
     const std::vector<QueryValue> query{};
+    checks::tenant_scope_not_empty(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     transport_->send("roles.assign_to_service_account", "POST", "/api/v1/roles/{role_id}/service-accounts",
                                             values, query, payload);
@@ -1348,6 +1351,14 @@ std::vector<RegistrationTokenResponse> Oauth2ClientsApi::list_registration_token
                                             values, query, payload);
 
     return Transport::decode<std::vector<RegistrationTokenResponse>>(response, "oauth2_clients.list_registration_tokens");
+}
+
+void Oauth2ClientsApi::revoke_registration_token(const std::string& token_id) {
+    const std::vector<PathValue> values{{"token_id", token_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    transport_->send("oauth2_clients.revoke_registration_token", "DELETE", "/api/v1/oauth2-clients/registration-tokens/{token_id}",
+                                            values, query, payload);
 }
 
 FederationApi::FederationApi(std::shared_ptr<Transport> transport, CallScope scope)
@@ -2675,7 +2686,7 @@ PlatformApi ManagementApi::platform() const {
 namespace axiam {
 
 // The one place the §27 surface is attached to a Client. Defined here rather than in client.cpp
-// so that translation unit keeps knowing nothing about the 206 generated operations.
+// so that translation unit keeps knowing nothing about the 207 generated operations.
 management::ManagementApi Client::management() {
     p_->ensure_open();
     management::CallScope scope;

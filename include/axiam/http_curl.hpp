@@ -44,6 +44,18 @@ public:
     /// so the cookie engine and TLS material are shared for the client's lifetime.
     static Transport make_transport(TlsConfig cfg);
 
+    /// Empty the cookie jar: every cookie, at every path. Client::logout() and
+    /// Client::close() call it (CONTRACT.md §9 rule 9).
+    void clear_cookies();
+
+    /// A cookie jar of its own, for HttpRequest::cookie_jar. It starts with the cookies of
+    /// `from` other than the session's (`axiam_access`, `axiam_refresh`, `axiam_csrf`): the
+    /// federation browser-binding cookie, for one, must survive a sign-in.
+    std::shared_ptr<void> make_cookie_jar(const std::shared_ptr<void>& from = {});
+
+    /// Whether `jar` holds an unexpired cookie of this name.
+    bool has_cookie(const std::shared_ptr<void>& jar, const std::string& name) const;
+
     /// CONTRACT.md §6.2 rule 4 (contract 1.70): whether a CurlTransport offers
     /// `X25519MLKEM768` -- first, with X25519, P-256 and P-384 behind it -- in this
     /// process. True only when the libcurl loaded at run time uses OpenSSL 3.5 or
@@ -55,9 +67,10 @@ public:
 
     /// CONTRACT.md §6.2 rule 5: the key-exchange group the most recent TLS
     /// handshake on this transport negotiated, as its `NamedGroup` name
-    /// (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, ...). Empty before the
-    /// first completed exchange, or where the stack cannot report it (a TLS
-    /// backend other than OpenSSL 3.0+). For diagnostics; not a secret.
+    /// (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`, ...). `"unknown"` where
+    /// the TLS library cannot name the group (a backend other than OpenSSL 3.0+
+    /// included). Empty only before the first TLS connection. For diagnostics;
+    /// not a secret.
     std::string negotiated_key_exchange_group() const;
 
 private:
@@ -77,8 +90,7 @@ private:
     // configured), so §6's TLS policy applies identically to both.
     HttpResponse transfer(void* curl_handle, const HttpRequest& req);
     HttpResponse perform_isolated(const HttpRequest& req);
-    void merge_into_shared_jar(const std::string& request_url,
-                               const std::vector<std::string>& set_cookies);
+    void merge_into_jar(const HttpRequest& req, const std::vector<std::string>& set_cookies);
 };
 
 /// Process-wide libcurl init/cleanup guard (idempotent).

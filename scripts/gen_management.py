@@ -107,6 +107,10 @@ EXPLICIT_NULL_FIELDS: set[tuple[str, str]] = {
 # `FederationConfigResponse.allow_sha1_signatures` "decodes as `false`" when absent.
 ABSENT_DEFAULTS: dict[tuple[str, str], str] = {
     ("FederationConfigResponse", "allow_sha1_signatures"): "false",
+    # Contract 1.75: a server up to 1.7.1 sends none of these.
+    ("FederationConfigResponse", "manages_accounts"): "false",
+    ("TokenExchangeTrustResponse", "allowed_client_ids"): "{}",
+    ("TokenExchangeTrustResponse", "single_use"): "false",
 }
 
 # Call-site documentation the contract makes an SDK repeat (§29.3, §30.3, §31.3,
@@ -247,6 +251,11 @@ CALL_SITE_NOTES: dict[str, str] = {
 # in src/management_checks.hpp taking the request body.
 PRECHECKS: dict[str, str] = {
     "saml.parse_sp_metadata": "parse_sp_metadata_exactly_one",
+    # §5.2.3 rule 1: an empty tenant_scope is refused, not dropped -- without the
+    # member the server assigns the role for every tenant.
+    "roles.assign_to_user": "tenant_scope_not_empty",
+    "roles.assign_to_group": "tenant_scope_not_empty",
+    "roles.assign_to_service_account": "tenant_scope_not_empty",
 }
 
 # Statements that make the generated conformance case's default body pass its
@@ -1019,6 +1028,15 @@ def declared(f: dict[str, Any]) -> str:
 # spec's own description wherever a model declares a member of that wire name.
 # §29.3 rule 2: "an SDK MUST say so where it documents the field" (contract 1.59 R-29).
 FIELD_NOTES: dict[str, str] = {
+    "restart_required": (
+        "It can be `true` beside a `trusted_anchors` number (another listener could not be "
+        "reloaded), so do not derive one from the other; `message` explains (§27.13 rule 3)."
+    ),
+    "external_id": (
+        "This attribute binds an account to its directory entry, so it must be one users cannot "
+        "write on their own entry (§30.3 rule 11). Keep the default (`entryUUID`, or "
+        "`objectGUID` on Active Directory) unless you know that of the other one."
+    ),
     "sp_signing_cert_pem": (
         "RSA (2048 bits or more) or ECDSA on P-256, P-384 or P-521; anything else is "
         "refused `400`. An **ECDSA certificate verifies HTTP-POST requests only**: the "
@@ -1032,7 +1050,7 @@ def field_doc(f: dict[str, Any]) -> str:
     base = _field_doc(f)
     if f.get("absent_default"):
         base += (f" A response that lacks it (a server older than the field) decodes as "
-                 f"`{f['absent_default']}` (CONTRACT.md \u00a727.15, contract 1.60).")
+                 f"`{f['absent_default']}`.")
     note = FIELD_NOTES.get(f["wire"])
     return f"{base} {note}" if note else base
 
@@ -1449,10 +1467,13 @@ def emit_from_json_member(f: dict[str, Any]) -> list[str]:
 
     if f.get("explicit_null"):
         # An explicit null is KEPT, distinct from an absent member.
+        value = (
+            "axiam::detail::require_int(*it)" if f["kind"] == "int" else f"it->get<{f['decl']}>()"
+        )
         return [
             f'    if (auto it = j.find("{w}"); it != j.end()) {{',
             f"        if (it->is_null()) value.{n}.emplace(std::nullopt);",
-            f"        else value.{n}.emplace(it->get<{f['decl']}>());",
+            f"        else value.{n}.emplace({value});",
             "    }",
         ]
 
@@ -1471,6 +1492,9 @@ def emit_from_json_member(f: dict[str, Any]) -> list[str]:
     elif kind == "enum":
         read = f'{snake(f["ref"])}_from_wire(j.at("{w}").get<std::string>())'
         opt_read = f'{snake(f["ref"])}_from_wire(it->get<std::string>())'
+    elif f["kind"] == "int":
+        read = f'axiam::detail::require_int(j.at("{w}"))'
+        opt_read = "axiam::detail::require_int(*it)"
     else:
         read = f'j.at("{w}").get<{f["decl"]}>()'
         opt_read = f'it->get<{f["decl"]}>()'
@@ -1517,6 +1541,7 @@ def emit_models_source() -> str:
     # §27.4 rule 2 uses for a client-side refusal.
     out.append('#include "axiam/errors.hpp"')
     out.append('#include "management_json.hpp"')
+    out.append('#include "numeric_date.hpp"')
     out.append("")
     out.append("namespace axiam::management {")
     out.append("")
@@ -1817,7 +1842,10 @@ def op_doc(namespace: str, opname: str, op: dict[str, Any]) -> str:
     elif kind == "none":
         lead += "\n\nReturns nothing; the server answers with an empty body."
 
-    if op["method"] == "DELETE":
+    if f"{namespace}.{opname}" == "oauth2_clients.revoke_registration_token":
+        lead += ("\n\nRevoking a second time succeeds. An unknown token throws NotFoundError and "
+                 "a used one ConflictError.")
+    elif op["method"] == "DELETE":
         lead += ("\n\nNOT idempotent (§27.4 rule 6): deleting something already deleted "
                  "throws NotFoundError rather than succeeding quietly.")
     if op["sensitive_response_fields"]:
@@ -1909,9 +1937,9 @@ def emit_api_header() -> str:
     out.extend(doc(
         "The page after this one -- same size and same term, advanced by exactly "
         "`limit`.\n\n"
-        "By the requested limit, not by how many items came back: §27.4 rule 4 stops "
-        "auto-paging on an EMPTY page, not a short one, and advancing by a short count "
-        "would re-request rows the caller has already seen.", "    "))
+        "This sees only the request, so it is right only for limits up to 200: AXIAM "
+        "returns at most 200 rows a page, and a larger limit would skip the rest. Walk "
+        "with `Page::next_request()`, which advances by the rows received.", "    "))
     out.append("    PageRequest next() const;")
     out.append("")
     out.extend(doc(
@@ -1950,11 +1978,19 @@ def emit_api_header() -> str:
     out.append("    auto end() const noexcept { return items.end(); }")
     out.append("")
     out.extend(doc(
-        "The request that would fetch the page after this one.\n\n"
+        "The request that would fetch the page after this one: this page's offset plus "
+        "the number of rows received, since the server may return fewer than `limit` "
+        "(AXIAM caps a page at 200). Stop walking on an empty page, or once "
+        "`request.offset + size()` has reached `total` -- some lists ignore the offset "
+        "and never answer an empty page.\n\n"
         "Carries this page's `search` term forward with it (§27.4 rule 4) -- that is "
         "`PageRequest::next()`'s job, so a walk written against `next_request()` filters "
         "every request of the walk rather than only its first.", "    "))
-    out.append("    PageRequest next_request() const { return request.next(); }")
+    out.append("    PageRequest next_request() const {")
+    out.append("        PageRequest next = request;")
+    out.append("        next.offset = request.offset + static_cast<std::int64_t>(items.size());")
+    out.append("        return next;")
+    out.append("    }")
     out.append("};")
     out.append("")
 
