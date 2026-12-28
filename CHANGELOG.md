@@ -6,10 +6,31 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Added
 
 - `OpaqueEnrollment::to_management_model()` gives the type `management::CreateUserRequest::opaque`
   takes; the two had to be converted by hand.
+
+- Manifests can bind one role to a subject on several scopes (contract 1.75, §27.6.1; RS-1):
+  natural key `(subject, role, resource)`, plan entries per scope, `ChangeAction::Remove`,
+  `ManifestBindingChange`, create-before-remove, `tenant_scope` carried or refused. `plan` reads
+  every page of the lists it compares and refuses a binding on an ambiguous resource name.
+- Post-quantum key exchange (contract 1.75, §6.2 rules 7 and 8; PQ-1): the REST transport also
+  offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
+  them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by
+  default) lists `SecP384r1MLKEM1024` first.
+
+- Convert an OPAQUE enrolment for user requests
+
+- Vendor the final contract 1.75; client_ip and registration-token revocation
+
+- Verify the v2 signature (H-131, CA-08)
+
+- Bind one role on several scopes, assign before removing (RS-1)
+
+- Offer the NIST hybrid groups and prefer_strongest_kex (PQ-1)
 
 ### Changed: an unnameable key-exchange group reads `"unknown"` (CONTRACT §6.2 rule 5)
 
@@ -32,6 +53,32 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - **`login_opaque` now returns the pending MFA setup** (`mfa_setup_required` and `setup_token`), as
   `login` does; before, it threw `AuthzError` (§23.2).
 
+### Changed
+
+- Bump softprops/action-gh-release
+
+- Timeouts a loaded machine does not reach, and checked test responses
+
+- re-vendor CONTRACT.md (1.75, §5.2.3 rule 1 clarified)
+
+- Server behaviour to know with AXIAM 1.8.0 (contract 1.75)
+
+- Name the server version as AXIAM 1.8.0 or later
+
+- Tolerate the link_offer of a refused sign-in (contract 1.75)
+
+- Split the placeholder key so the private-key scan passes
+
+- Describe what is sent once, device logout and public revocation
+
+- Say what an interrupted change of inherit leaves behind
+
+- Changelog and README for the session and verification fixes
+
+- Name the organization in the acting-tenant sign-in
+
+- Name the NIST hybrids in the key-exchange summary (PQ-1)
+
 ### Fixed
 
 - A challenge or a required MFA setup answered after a newer sign-in had been adopted is an
@@ -43,6 +90,105 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   once a newer sign-in has replaced the cookies; it throws `AuthError`.
 - A `Set-Cookie` with a very large `Max-Age` no longer overflows the expiry computation; the value
   is capped at 400 days.
+
+- The refusal of a second scope by an older server now names AXIAM 1.8.0 or later in the
+  apply report, as the documentation says.
+
+- `revoke` works for a public client: with no secret configured it sends `client_id` alone.
+- `mfa_enroll`, `resend_own_verification` and `webauthn_register_start` refresh once on a `401` and
+  are sent again.
+- The reactor no longer drops a valid reply because a new wall-clock second started while the
+  handler ran, and it no longer answers a handler that overran its `timeout_ms` within one second.
+  The budget is measured on a monotonic clock from receipt.
+- A tenant switch made while `check_access` was starting can no longer store the new tenant's
+  decision under the old tenant's memo key.
+- A `401` that arrives after another call has already refreshed replays the request without a second
+  refresh (§9 rule 6(d)).
+- `plan` and `apply` no longer update, or bind a role to, a resource of the same name under
+  another parent. A binding on a declared resource is no longer refused because a namesake exists
+  elsewhere in the tree.
+- `Page::next_request()` continues at the page's offset plus the rows received. It stepped by the
+  requested limit, so a walk with a limit over 200 (the server's cap) skipped rows.
+  `PageRequest::next()` is unchanged and is right only for limits up to 200.
+- The group list no longer drops OpenSSL's other default classical groups (X448, P-521, ffdhe).
+- `post_quantum_kex_available()` is decided at run time alone: a binary built against OpenSSL
+  headers older than 3.5 no longer answers `false` when it runs on 3.5.
+
+- Report a key-exchange group that cannot be named as "unknown"
+
+- Review findings (carried empty tenant scope, late-challenge test)
+
+- Refuse late answers and an empty tenant scope, empty the jar at logout
+
+- Only a 204 is success; a refused refresh is an error (contract 1.75)
+
+- Read the signature header by the contract's rules; 40 vectors (contract 1.75)
+
+- Count only AXIAM's own 404 as removed; review fixes
+
+- Treat a 404 on unassign as removed (S2-R6)
+
+- Let a public client revoke a token
+
+- Log out a device credential without a request
+
+- Refresh the account operations once on a 401
+
+- Send a password or a single-use proof once
+
+- Measure the reactor dispatch budget on a monotonic clock
+
+- Adopt a sign-in only if it is the latest and set a session cookie
+
+- Refuse a code exchange answered without an id_token
+
+- End a device or CIBA poll on every session change
+
+- Read the memo key tenant together with the session mark
+
+- Do not refresh a second time for a late 401
+
+- Identify a manifest resource by its name and its parent
+
+- Walk a paginated list by the rows received, not the limit asked for
+
+- Give each session its own state, and end it on any change
+
+- Keep a request in its own session, and end it on any logout
+
+- One audience with a metadata URL, and no check without a subject
+
+- Check sid and sub as sent, and a SET's nbf
+
+- Keep a reactor nonce through the last second it is fresh
+
+- Let no exception unwind through libcurl
+
+- Accept fractional times and round them against the token
+
+- Require an ID token sub, range check server integers
+
+- One range check for every time claim
+
+- Refuse two entities of one kind with one natural name (RS-1)
+
+- Send the organization on password sign-ins
+
+- Refuse an empty AMQP signing key (#1002)
+
+- Range check signed times on every token path
+
+- Refuse a SET outside the replay window (H-116)
+
+- Let the JWK decide the signature algorithm (CA-07)
+
+- Require a guard audience and refuse permission tokens (H-059)
+
+- Deprecate the cookie extractor that cannot check CSRF (H-043)
+
+- Apply the CSRF double-submit check in the cookie extractor (H-043)
+
+- Refuse a token with no subject in the authenticator (H-045)
 
 ### Added: the rest of contract 1.75
 
@@ -56,11 +202,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   contract 1.75): request structs and `TokenExchangeParams` gained members. Code that
   initialises a generated request struct positionally must be checked; designated or named
   member assignment needs no change.
-
-### Fixed
-
-- The refusal of a second scope by an older server now names AXIAM 1.8.0 or later in the
-  apply report, as the documentation says.
 
 ### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
 
@@ -176,39 +317,6 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   again after a `401`**: the `401` is thrown, and a wrong password is counted once.
 - **`logout()` with the `authenticate_device()` credential sends nothing and succeeds**; before, it
   threw on the server's `401`.
-
-### Added
-
-- Manifests can bind one role to a subject on several scopes (contract 1.75, §27.6.1; RS-1):
-  natural key `(subject, role, resource)`, plan entries per scope, `ChangeAction::Remove`,
-  `ManifestBindingChange`, create-before-remove, `tenant_scope` carried or refused. `plan` reads
-  every page of the lists it compares and refuses a binding on an ambiguous resource name.
-- Post-quantum key exchange (contract 1.75, §6.2 rules 7 and 8; PQ-1): the REST transport also
-  offers `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768` where OpenSSL 3.5 has
-  them, and `Client::Builder::prefer_strongest_kex` / `TlsConfig::prefer_strongest_kex` (off by
-  default) lists `SecP384r1MLKEM1024` first.
-
-### Fixed
-
-- `revoke` works for a public client: with no secret configured it sends `client_id` alone.
-- `mfa_enroll`, `resend_own_verification` and `webauthn_register_start` refresh once on a `401` and
-  are sent again.
-- The reactor no longer drops a valid reply because a new wall-clock second started while the
-  handler ran, and it no longer answers a handler that overran its `timeout_ms` within one second.
-  The budget is measured on a monotonic clock from receipt.
-- A tenant switch made while `check_access` was starting can no longer store the new tenant's
-  decision under the old tenant's memo key.
-- A `401` that arrives after another call has already refreshed replays the request without a second
-  refresh (§9 rule 6(d)).
-- `plan` and `apply` no longer update, or bind a role to, a resource of the same name under
-  another parent. A binding on a declared resource is no longer refused because a namesake exists
-  elsewhere in the tree.
-- `Page::next_request()` continues at the page's offset plus the rows received. It stepped by the
-  requested limit, so a walk with a limit over 200 (the server's cap) skipped rows.
-  `PageRequest::next()` is unchanged and is right only for limits up to 200.
-- The group list no longer drops OpenSSL's other default classical groups (X448, P-521, ffdhe).
-- `post_quantum_kex_available()` is decided at run time alone: a binary built against OpenSSL
-  headers older than 3.5 no longer answers `false` when it runs on 3.5.
 
 ### Security
 
