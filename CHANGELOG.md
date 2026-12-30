@@ -19,6 +19,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - A JWS part or JWK member with `=` padding is refused: JOSE base64url has none (RFC 7515 §2).
   This covers tokens, JWKS keys and security event tokens.
 
+### Fixed: OPAQUE wipes more of its own copies (H-095, CONTRACT §23.4 rule 8)
+
+- Finishing an exchange copied `KE3` or the registration record and released the copy unwiped;
+  it is now moved. The client wipes its `KE1`, registration request, `KE3` and serialized request
+  strings. Copies made by the transport, the JSON serializer while it grows, the library behind
+  the ABI and the caller are not reached.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added
