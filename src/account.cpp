@@ -259,7 +259,18 @@ void Client::request_password_reset(const PasswordResetRequest& request) {
 PasswordResetContext Client::password_reset_context(const Sensitive<std::string>& token) {
     p_->ensure_open();
     const std::string path = std::string(kResetContext) + "?token=" + percent_encode(detail::reveal(token));
-    const HttpResponse resp = p_->send_current("GET", path, "");
+    HttpResponse resp;
+    try {
+        resp = p_->send_current("GET", path, "");
+    } catch (const NetworkError& e) {
+        // §12.1 rule 3: the URL holds the reset token, and a transport may quote either.
+        const std::string what = e.what();
+        if (what.find("?token=") == std::string::npos &&
+            what.find(detail::reveal(token)) == std::string::npos) {
+            throw;
+        }
+        throw NetworkError("reset context: transport failure (its message named the request URL)");
+    }
     if (resp.status < 200 || resp.status >= 300) {
         // §25.4 rule 3: a 404 means unknown, expired OR already-consumed,
         // deliberately without distinguishing them; this SDK does not

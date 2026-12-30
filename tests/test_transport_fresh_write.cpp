@@ -151,14 +151,15 @@ struct DropWriteServer {
                     if (::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL) < 0) return;
                     continue;
                 }
-                if (head.find("/hang") != std::string::npos) continue;  // never answered
-                if (head.find("/half") != std::string::npos) {
+                if (head.find("hang") != std::string::npos) continue;  // never answered
+                if (head.find("half") != std::string::npos) {
                     const std::string resp = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n"
                                              "Connection: close\r\n\r\nshort";
                     ::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL);
                     return;
                 }
-                if (head.compare(0, 4, "GET ") == 0 && head.find("/export/") == std::string::npos) {
+                if (head.compare(0, 4, "GET ") == 0 && head.find("/export/") == std::string::npos &&
+                    head.find("?token=") == std::string::npos) {
                     gets.fetch_add(1);
                     const std::string body = R"({"keys":[]})";
                     const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -312,12 +313,20 @@ AXIAM_TEST("1.76: a single-use GET the server drops arrives exactly once; a shor
     TlsConfig quick;
     quick.request_timeout_ms = 300;
     const Transport impatient = CurlTransport::make_transport(quick);
+    // The three URLs that carry a secret: download_export, cancel_delete, reset context.
     const auto fails_without_the_url = [&](int port, const std::string& kind) {
-        HttpRequest r = get;
-        r.url = "http://127.0.0.1:" + std::to_string(port) + "/api/v1/account/export/" + kind;
-        const std::string error = impatient(r).transport_error;
-        return !error.empty() && error.find(kind) == std::string::npos &&
-               error.find("/export/") == std::string::npos;
+        for (const std::string path :
+             {"/api/v1/account/export/", "/api/v1/auth/account/delete/cancel?token=",
+              "/api/v1/auth/reset/context?token="}) {
+            HttpRequest r = get;
+            r.url = "http://127.0.0.1:" + std::to_string(port) + path + kind;
+            const std::string error = impatient(r).transport_error;
+            if (error.empty() || error.find(kind) != std::string::npos ||
+                error.find("/api/") != std::string::npos) {
+                return false;
+            }
+        }
+        return true;
     };
     AXIAM_CHECK(fails_without_the_url(server.port, "half"));
     AXIAM_CHECK(fails_without_the_url(server.port, "hang"));

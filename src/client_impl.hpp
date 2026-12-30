@@ -482,8 +482,11 @@ struct Client::Impl {
             // session cookie would run as the previous session's principal
             // instead of the device's.
             if (!s.device_access_token.empty()) {
-                req.headers["Authorization"] =
-                    "Bearer " + detail::reveal(s.device_access_token);
+                // §12.1 rule 3: a /.well-known/ document is public, so no bearer goes with it.
+                if (path.rfind("/.well-known/", 0) != 0) {
+                    req.headers["Authorization"] =
+                        "Bearer " + detail::reveal(s.device_access_token);
+                }
                 req.no_stored_cookies = true;
             }
         }

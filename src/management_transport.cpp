@@ -69,6 +69,24 @@ bool is_single_use(const std::string& operation, const std::optional<nlohmann::j
     return false;
 }
 
+/// Whether `text` shows the URL or the token of a call that carries one.
+bool names_secret(const std::string& text, const std::vector<PathValue>& values,
+                  const std::vector<QueryValue>& query) {
+    if (text.find("?token=") != std::string::npos || text.find("/export/") != std::string::npos) {
+        return true;
+    }
+    for (const auto& v : values) {
+        if (v.name == "token" && text.find(v.value) != std::string::npos) return true;
+    }
+    for (const auto& q : query) {
+        if (std::string(q.name) == "token" && q.value && !q.value->empty() &&
+            text.find(*q.value) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 PageRequest PageRequest::next() const {
@@ -206,7 +224,11 @@ HttpResponse Transport::exchange(const std::string& operation,
     // re-sending it just spends the caller's rate limit to be told the same thing again.
     // The GET of an export is single-use (`privacy.download_export`): a retry after a broken
     // transfer would report the 404 of a spent link in place of the cause (§27.8).
-    const bool retryable = http_method == "GET" && !raw;
+    // §16.2: two GETs spend a single-use token -- download_export (in the path) and
+    // cancel_delete (`?token=`). Neither is retried, and each goes on a fresh connection.
+    const bool spends_token =
+        http_method == "GET" && (raw || operation == "privacy.cancel_delete");
+    const bool retryable = http_method == "GET" && !spends_token;
     const int budget = (retryable && impl_->retry_enabled) ? 3 : 1;
 
     bool refreshed = false;
@@ -224,17 +246,15 @@ HttpResponse Transport::exchange(const std::string& operation,
         const std::uint64_t sent_with = sent_under.session->refreshes.load();
         try {
             HttpRequest req = impl_->build_checked(sent_under, http_method, path, payload);
-            if (raw) {
-                req.headers["Accept"] = "*/*";  // NDJSON too: nothing may refuse the media type
-                req.single_use = true;
-            }
+            if (raw) req.headers["Accept"] = "*/*";  // NDJSON too: no media type is refused
+            req.single_use = spends_token;
             resp = impl_->send_raw(req, sent_under.session.get());
             status = resp->status;
         } catch (const NetworkError& e) {
             thrown = std::current_exception();
-            // §27.8: the path of download_export is its token, which no error may hold, and a
-            // transport may quote the URL in its own message.
-            if (raw && std::string(e.what()).find("/export/") != std::string::npos) {
+            // §12.1 rule 3: the URL holds a token, which no error may show, and a transport
+            // may quote the URL, or the token, in its own message.
+            if (spends_token && names_secret(e.what(), values, query)) {
                 thrown = std::make_exception_ptr(NetworkError(
                     operation + ": transport failure (its message named the request URL)"));
             }

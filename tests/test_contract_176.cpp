@@ -147,6 +147,64 @@ AXIAM_TEST("1.76: download_export is never retried, and a 404 maps as usual") {
     AXIAM_CHECK(h.state->count_path("/account/export/") == 1);
 }
 
+// §16.2: cancel_delete spends a single-use token.
+AXIAM_TEST("1.76: cancel_delete is sent once, on a connection of its own") {
+    auto f = axtest::mgmt::signed_in_two(503, "{}", 200, "");
+    AXIAM_REQUIRE_THROWS_AS(f.client.privacy().cancel_delete("tok"), NetworkError);
+    AXIAM_CHECK(f.state->count_path("/account/delete/cancel") == 1);
+    AXIAM_CHECK(f.state->last().single_use);
+}
+
+// §12.1 rule 3 "A secret in a URL": a transport's own text quotes the URL.
+AXIAM_TEST("1.76: no error shows a token from a URL") {
+    auto f = signed_in(200, "");
+    f.state->router = [](const HttpRequest& req, axtest::FakeState&) {
+        HttpResponse resp;
+        resp.transport_error = "GET " + req.url + ": transfer closed";
+        return resp;
+    };
+    const std::string token = axtest::random_secret("tk.");
+    const auto error_of = [](auto&& call) {
+        try {
+            call();
+        } catch (const NetworkError& e) {
+            return std::string(e.what()) + " " + e.cause();
+        }
+        return std::string();
+    };
+    for (const std::string& what :
+         {error_of([&] { f.client.privacy().cancel_delete(token); }),
+          error_of([&] { f.client.password_reset_context(Sensitive<std::string>(token)); })}) {
+        AXIAM_CHECK(!what.empty());
+        AXIAM_CHECK(what.find(token) == std::string::npos);
+        AXIAM_CHECK(what.find("?token=") == std::string::npos);
+    }
+}
+
+// §12.1 rule 3 "Discovery": a public document, so no bearer goes with the request.
+AXIAM_TEST("1.76: discovery carries no bearer") {
+    auto st = std::make_shared<axtest::FakeState>();
+    st->router = [](const HttpRequest& req, axtest::FakeState&) {
+        if (req.url.find("/auth/device") != std::string::npos) {
+            return axtest::json_response(
+                200, R"({"access_token":"d","token_type":"Bearer","expires_in":900})");
+        }
+        return axtest::json_response(404, "{}");
+    };
+    Client c = Client::builder()
+                   .base_url("https://iam.example.com")
+                   .tenant_slug("acme")
+                   .with_client_cert("-----BEGIN X-----", "-----BEGIN Y-----")
+                   .transport(axtest::make_fake(st))
+                   .build();
+    c.authenticate_device();
+    AXIAM_REQUIRE_THROWS_AS(c.oidc_discover(), AxiamError);
+    AXIAM_CHECK(st->last().headers.count("Authorization") == 0);
+    AXIAM_REQUIRE_THROWS_AS(c.uma_discover(), AxiamError);
+    AXIAM_CHECK(st->last().url.find("/.well-known/") != std::string::npos);
+    AXIAM_CHECK(st->last().headers.count("Authorization") == 0);
+}
+
 AXIAM_TEST("1.76: the template lists are bare arrays and keep unknown kind and source") {
     const json view = {{"kind", "a_later_kind"},   {"source", "a_later_source"},
                        {"subject", "s"},           {"html_body", "<p>h</p>"},

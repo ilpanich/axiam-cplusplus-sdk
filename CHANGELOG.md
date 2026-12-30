@@ -40,6 +40,14 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
   it refused. The scheme is now named only when it is `amqp`, `http` or `https`.
 
+### Fixed: single-use tokens in URLs, and discovery (CONTRACT §12.1, §16.2)
+
+- `privacy().cancel_delete()` is no longer retried and goes on a fresh connection: a retry
+  reported a used token although the first request had worked.
+- The error of `cancel_delete`, `download_export` and `password_reset_context` no longer repeats
+  a custom transport's text when that names the URL or the token.
+- No bearer token goes with a request for a `/.well-known/` document.
+
 ### Fixed: a broker port that is not a number is refused (CONTRACT §8b)
 
 - **Upgrade note:** `amqps_endpoint()` read the port with `atoi`, so `amqps://host:99x`
