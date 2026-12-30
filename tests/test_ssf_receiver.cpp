@@ -1062,3 +1062,17 @@ AXIAM_TEST("1.75 L8: a SET with a future nbf is refused beyond 300 s") {
     body["nbf"] = kNowIat + 200;  // within the allowance, and the refusal burned no jti
     AXIAM_CHECK(receiver.verify_set(set_for(rig.key, body)).jti == "jti-nbf");
 }
+
+namespace {
+
+AXIAM_TEST("ssf: an empty or dot stream id is refused with no wire call (1.76)") {
+    Rig rig;
+    auto client = rig.client();
+    ssf::SsfReceiver receiver(client, rig.config());
+    for (const char* id : {"", ".", ".."}) {
+        AXIAM_REQUIRE_THROWS_AS(receiver.poll(id), std::invalid_argument);
+    }
+    AXIAM_CHECK(rig.st->count() == 0);
+}
+
+}  // namespace

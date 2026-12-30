@@ -180,6 +180,10 @@ struct Client::Impl {
         logged_out = false;
     }
 
+    /// §12.1 (contract 1.76): ends the adopted device token when its `sub` is `account_id`.
+    /// What needs a session then fails with no request, until the next sign-in.
+    void drop_account_token(const std::string& account_id);
+
     // CONTRACT.md §9 rules 8 and 9 (contract 1.75). `signed_in`: a call has
     // completed a session on this client. `logged_out`: logout() ended it, and no
     // later call has completed one. Both guarded by state_mtx.

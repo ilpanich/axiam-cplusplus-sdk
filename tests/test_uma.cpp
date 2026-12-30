@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -597,4 +598,19 @@ AXIAM_TEST("uma: a failed exchange never echoes the ticket or claim token") {
         seen = true;
     }
     AXIAM_REQUIRE(seen);
+}
+
+AXIAM_TEST("uma: an empty or dot resource id is refused with no wire call (1.76)") {
+    auto st = std::make_shared<axtest::FakeState>();
+    auto r = std::make_shared<Replies>();
+    auto client = make_client(st, r);
+    const axiam::Sensitive<std::string> pat(kPat);
+
+    for (const char* id : {"", ".", ".."}) {
+        AXIAM_REQUIRE_THROWS_AS(client.uma_read_resource(pat, id), std::invalid_argument);
+        AXIAM_REQUIRE_THROWS_AS(client.uma_update_resource(pat, id, "n", std::nullopt, {"view"}),
+                                std::invalid_argument);
+        AXIAM_REQUIRE_THROWS_AS(client.uma_delete_resource(pat, id), std::invalid_argument);
+    }
+    AXIAM_REQUIRE(st->count() == 0);
 }

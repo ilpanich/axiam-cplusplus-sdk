@@ -32,6 +32,12 @@ inline std::string percent_encode(const std::string& in) {
     return out;
 }
 
+/// Whether `value` cannot be sent as one path segment: empty, or a dot segment, which the
+/// HTTP stack resolves (`%2E` included), so the request would reach another route.
+inline bool is_bad_segment(const std::string& value) {
+    return value.empty() || value == "." || value == "..";
+}
+
 /// Looks like a UUID: 8-4-4-4-12 hex, either case. A tenant SLUG is not one, and
 /// §12.3 rule 4 forbids substituting it.
 inline bool looks_like_uuid(const std::string& s) {

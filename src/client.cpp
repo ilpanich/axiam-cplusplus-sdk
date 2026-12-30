@@ -72,6 +72,14 @@ std::optional<std::string> jwt_claim(const std::string& jwt, const std::string& 
     return j[claim].get<std::string>();
 }
 
+/// A UMA resource id goes into the path: refused before discovery, so nothing is sent.
+void require_resource_id(const char* operation, const std::string& id) {
+    if (detail::is_bad_segment(id)) {
+        throw std::invalid_argument(std::string(operation) +
+                                    ": the resource id must not be empty, \".\" or \"..\"");
+    }
+}
+
 /// §6 / SEC-073: refuse a plaintext base URL at construction.
 ///
 /// The base URL is concatenated verbatim into every request, so an `http://`
@@ -1113,6 +1121,28 @@ std::vector<AccessDecision> Client::batch_check(const std::vector<AccessCheck>& 
     return out;
 }
 
+void Client::Impl::drop_account_token(const std::string& account_id) {
+    // A new session, as logout() puts in place: a late answer writes into the old one only.
+    const std::shared_ptr<detail::Session> fresh = make_session(nullptr);
+    std::lock_guard<std::mutex> lock(state_mtx);
+    if (current->device_access_token.empty()) return;
+    const auto sub = jwt_claim(detail::reveal(current->device_access_token), "sub");
+    const auto lower = [](std::string s) {
+        for (char& c : s) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return s;
+    };
+    if (!sub || lower(*sub) != lower(account_id)) return;
+    current = fresh;
+    ++ends;
+    release_device_credential_locked();
+    signed_in = false;
+    logged_out = true;
+    record_identity_locked(std::nullopt, std::nullopt, std::nullopt);
+    if (memo) memo->clear();
+}
+
 DeviceAuth Client::authenticate_device() {
     p_->ensure_open();
     // Rule 7: reachable only on a client built with a certificate identity
@@ -1444,6 +1474,7 @@ UmaResourceSet Client::uma_register_resource(const Sensitive<std::string>& pat,
 
 UmaResourceSet Client::uma_read_resource(const Sensitive<std::string>& pat,
                                          const std::string& id) {
+    require_resource_id("uma_read_resource", id);
     const UmaConfiguration cfg = uma_discover();
     HttpResponse resp = p_->uma_protection_request(
         "GET", cfg.resource_registration_endpoint + "/" + percent_encode(id), pat, "");
@@ -1454,6 +1485,7 @@ UmaResourceSet Client::uma_update_resource(const Sensitive<std::string>& pat,
                                            const std::string& id, const std::string& name,
                                            std::optional<std::string> type,
                                            std::vector<std::string> resource_scopes) {
+    require_resource_id("uma_update_resource", id);
     const UmaConfiguration cfg = uma_discover();
     // §20.2 rule 8: exactly the scopes given, with no read first.
     HttpResponse resp = p_->uma_protection_request(
@@ -1463,6 +1495,7 @@ UmaResourceSet Client::uma_update_resource(const Sensitive<std::string>& pat,
 }
 
 void Client::uma_delete_resource(const Sensitive<std::string>& pat, const std::string& id) {
+    require_resource_id("uma_delete_resource", id);
     const UmaConfiguration cfg = uma_discover();
     p_->uma_protection_request("DELETE",
                                cfg.resource_registration_endpoint + "/" + percent_encode(id),

@@ -29,6 +29,7 @@ SetDirectoryConfig DirectoryConfig::to_input() const {
     out.group_member_attribute = group_member_attribute;
     out.group_nesting_depth = group_nesting_depth;
     out.jit_provisioning = jit_provisioning;
+    out.link_deletion_grace_days = link_deletion_grace_days;
     out.sync_interval_secs = sync_interval_secs;
     out.trust_anchors_pem = trust_anchors_pem;
     out.user_attribute_map = user_attribute_map;

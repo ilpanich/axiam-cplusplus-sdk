@@ -515,6 +515,13 @@ struct adl_serializer<axiam::management::SetDirectoryConfig> {
     }
 };
 template <>
+struct adl_serializer<axiam::management::SetEmailTemplateRequest> {
+    static axiam::management::SetEmailTemplateRequest from_json(const json& j);
+    static void to_json(json& j, const axiam::management::SetEmailTemplateRequest& value) {
+        axiam::management::to_json(j, value);
+    }
+};
+template <>
 struct adl_serializer<axiam::management::SsfStreamInput> {
     static axiam::management::SsfStreamInput from_json(const json& j);
     static void to_json(json& j, const axiam::management::SsfStreamInput& value) {

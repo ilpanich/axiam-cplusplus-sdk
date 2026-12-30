@@ -906,6 +906,9 @@ RotateSecretResponse ServiceAccountsApi::rotate_secret(const std::string& sa_id)
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("service_accounts.rotate_secret", "POST", "/api/v1/service-accounts/{sa_id}/rotate-secret",
                                             values, query, payload);
+    // §12.1: the rotation ends this account's device token. Dropped before the answer
+    // is parsed: the server has rotated whatever it says.
+    transport_->drop_account_token(sa_id);
 
     return Transport::decode<RotateSecretResponse>(response, "service_accounts.rotate_secret");
 }

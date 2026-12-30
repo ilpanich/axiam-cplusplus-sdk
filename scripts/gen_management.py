@@ -283,11 +283,15 @@ REQUIRED_CTOR: dict[str, str] = {
     "ReplaceNetworkSegmentRequest": "\u00a736.8 test 3",
     "ReplaceNetworkReplyProfileRequest": "\u00a736.8 test 3",
     "ReplaceNetworkPolicyRequest": "\u00a736.8 test 3",
+    # Contract 1.76: the template PUT replaces all three texts.
+    "SetEmailTemplateRequest": "\u00a727.18",
 }
 
 
 def ctor_basis(name: str) -> str:
     """Which contract revision asked for this REQUIRED_CTOR input."""
+    if REQUIRED_CTOR[name].startswith("\u00a727"):
+        return "contract 1.76"
     return "contract 1.62" if REQUIRED_CTOR[name].startswith("\u00a736") else "contract 1.59 R-27"
 
 
@@ -2271,6 +2275,10 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
         return out
 
     out.append(call)
+    if canonical == "service_accounts.rotate_secret":
+        out.append("    // §12.1: the rotation ends this account's device token. Dropped before the answer")
+        out.append("    // is parsed: the server has rotated whatever it says.")
+        out.append("    transport_->drop_account_token(sa_id);")
     out.append("")
     model = model_type(schema.lstrip("[]"))
     if kind == "page":

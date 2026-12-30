@@ -5167,11 +5167,21 @@ private:
 /// The texts of a replacement template.
 struct SetEmailTemplateRequest {
     /// The server's `html_body` field.
-    std::string html_body;
+    std::string html_body{};
     /// The server's `subject` field.
-    std::string subject;
+    std::string subject{};
     /// The server's `text_body` field.
-    std::string text_body;
+    std::string text_body{};
+
+    /// Every required member -- `subject`, `html_body`, `text_body` -- in the contract's order.
+    /// This type **cannot be built without them** (CONTRACT.md §27.18, contract 1.76): there is
+    /// no public default constructor. Set the optional members afterwards.
+    SetEmailTemplateRequest(std::string subject, std::string html_body, std::string text_body);
+
+private:
+    // Default construction is for a model that embeds this one by value and is filled by its
+    // decoder; nothing else can reach it.
+    SetEmailTemplateRequest() = default;
 };
 
 /// Body for `PUT .../ca-certificates/{id}/mtls-trust-anchor`.

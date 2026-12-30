@@ -1978,6 +1978,9 @@ ScimTargetInput::ScimTargetInput(std::string name, std::string base_url, ScimTar
 SetDirectoryConfig::SetDirectoryConfig(bool enabled, DirectoryKind kind, std::string url, bool start_tls, std::string bind_dn, std::string base_dn, std::string user_filter)
     : base_dn(std::move(base_dn)), bind_dn(std::move(bind_dn)), enabled(enabled), kind(kind), start_tls(start_tls), url(std::move(url)), user_filter(std::move(user_filter)) {}
 
+SetEmailTemplateRequest::SetEmailTemplateRequest(std::string subject, std::string html_body, std::string text_body)
+    : html_body(std::move(html_body)), subject(std::move(subject)), text_body(std::move(text_body)) {}
+
 SsfStreamInput::SsfStreamInput(std::string receiver_client_id, std::string audience, SsfDeliveryMethod delivery_method, std::vector<SsfEventType> events_allowed)
     : audience(std::move(audience)), delivery_method(delivery_method), events_allowed(std::move(events_allowed)), receiver_client_id(std::move(receiver_client_id)) {}
 
@@ -7759,6 +7762,13 @@ axiam::management::ScimTargetInput nlohmann::adl_serializer<axiam::management::S
 axiam::management::SetDirectoryConfig nlohmann::adl_serializer<axiam::management::SetDirectoryConfig>::from_json(
     const nlohmann::json& j) {
     axiam::management::SetDirectoryConfig value({}, {}, {}, {}, {}, {}, {});
+    axiam::management::from_json(j, value);
+    return value;
+}
+
+axiam::management::SetEmailTemplateRequest nlohmann::adl_serializer<axiam::management::SetEmailTemplateRequest>::from_json(
+    const nlohmann::json& j) {
+    axiam::management::SetEmailTemplateRequest value({}, {}, {});
     axiam::management::from_json(j, value);
     return value;
 }

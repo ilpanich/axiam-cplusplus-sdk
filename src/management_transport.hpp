@@ -81,6 +81,10 @@ public:
                         const std::vector<QueryValue>& query,
                         const std::optional<nlohmann::json>& body) const;
 
+    /// CONTRACT.md §12.1: forget the device token this client holds when `account_id` is the
+    /// account it was minted for. Rotating that account's secret ends it.
+    void drop_account_token(const std::string& account_id) const;
+
     /// Decode a response body into `T`, reporting a malformed one as an SDK error.
     ///
     /// nlohmann throws its own exception type when a field openapi.json marks required is

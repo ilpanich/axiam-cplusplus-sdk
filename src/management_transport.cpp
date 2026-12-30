@@ -137,6 +137,14 @@ nlohmann::json Transport::send(const std::string& operation,
                                const std::optional<nlohmann::json>& body) const {
     // The session this request belongs to: the operation's, or the one in place now. Checked
     // first, so a pinned operation overtaken by close() fails with the authentication error.
+    // Before anything else: a refused path value sends nothing.
+    for (const auto& v : values) {
+        if (::axiam::detail::is_bad_segment(v.value)) {
+            throw std::invalid_argument(operation + ": the path value `" + v.name +
+                                        "` must not be empty, \".\" or \"..\"");
+        }
+    }
+
     const Client::Impl::Mark sent_under = pin_ ? *pin_ : impl_->mark();
     impl_->ensure_same_session(sent_under);
     impl_->ensure_open();
@@ -249,6 +257,10 @@ nlohmann::json Transport::send(const std::string& operation,
         }
         raise_management_status(operation, *resp);
     }
+}
+
+void Transport::drop_account_token(const std::string& account_id) const {
+    impl_->drop_account_token(account_id);
 }
 
 std::string Transport::encode_segment(const std::string& value) { return percent_encode(value); }

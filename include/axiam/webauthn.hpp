@@ -76,6 +76,9 @@ struct WebauthnCredential {
     /// RFC 3339 timestamp, or absent for a credential never used. Absent is not
     /// the empty string: one means "never", the other means "at the epoch".
     std::optional<std::string> last_used_at;
+    /// The signature algorithm, by name (`ES256`, `RS256`, ...), as reported by AXIAM 1.9.0
+    /// or later (contract 1.76). An open set; absent while unrecorded.
+    std::optional<std::string> algorithm = std::nullopt;
 };
 
 /// A completed authentication ceremony (§24.3).

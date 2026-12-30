@@ -67,6 +67,7 @@ add_executable(axiam_cpp_tests
   # Contract 1.75.
   test_contract_175.cpp
   test_contract_175_vendor.cpp
+  test_contract_176.cpp
   # Contract 1.75 §9 rules 8 and 9 on the bundled transport and its real cookie jar.
   test_session_rules.cpp
   # The session matrix, one test per row.

@@ -1067,3 +1067,19 @@ AXIAM_TEST("1.75: introspection drops a time no clock can hold") {
     AXIAM_CHECK(!r.expires_at.has_value());
     AXIAM_CHECK(!r.issued_at.has_value());
 }
+
+AXIAM_TEST("§12.1 discovery without the signing-algorithm members parses (1.76)") {
+    Fixture f;
+    f.replies->discovery = R"({
+      "issuer":"https://id.example.com",
+      "authorization_endpoint":"https://iam.example.com/oauth2/authorize",
+      "token_endpoint":"https://iam.example.com/oauth2/token",
+      "jwks_uri":"https://iam.example.com/oauth2/jwks"
+    })";
+    auto client = make_client(f);
+    const auto cfg = client.oidc_discover();
+    AXIAM_CHECK(cfg.id_token_signing_alg_values_supported.empty());
+    AXIAM_CHECK(cfg.token_endpoint_auth_signing_alg_values_supported.empty());
+    AXIAM_CHECK(cfg.revocation_endpoint_auth_signing_alg_values_supported.empty());
+    AXIAM_CHECK(cfg.introspection_endpoint_auth_signing_alg_values_supported.empty());
+}

@@ -1,0 +1,157 @@
+// Contract 1.76 (§34.20): the client-side clauses, and the decoding of the new members.
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "assert.hpp"
+#include "axiam/management.hpp"
+#include "management_test_util.hpp"
+#include "secret_util.hpp"
+
+using namespace axiam;
+using namespace axiam::management;
+using axtest::mgmt::path_of;
+using axtest::mgmt::query_of;
+using axtest::mgmt::signed_in;
+using json = nlohmann::json;
+
+namespace {
+
+const char* kId = "33333333-3333-3333-3333-333333333333";
+
+// §27.18(f): the three texts are required, so the body cannot be built without them.
+static_assert(!std::is_default_constructible_v<SetEmailTemplateRequest>,
+              "SetEmailTemplateRequest is a replacement: all three texts are required");
+
+json service_account() {
+    return {{"id", kId},           {"tenant_id", kId},
+            {"name", "device"},    {"client_id", "svc-1"},
+            {"status", "Active"},  {"created_at", "2026-01-01T00:00:00Z"},
+            {"updated_at", "2026-01-01T00:00:00Z"}};
+}
+
+json lock_report() {
+    return {{"id", kId},
+            {"tenant_id", kId},
+            {"user_id", kId},
+            {"change_id", kId},
+            {"old_email", "old@example.test"},
+            {"new_email", "new@example.test"},
+            {"changed_at", "2026-01-01T00:00:00Z"},
+            {"reported_at", "2026-01-02T00:00:00Z"},
+            {"status", "open"},
+            {"previous_address_restored", false},
+            {"lock_incomplete", false}};
+}
+
+json directory_config() {
+    return {{"id", kId},
+            {"tenant_id", kId},
+            {"enabled", true},
+            {"kind", "ldap"},
+            {"url", "ldaps://ldap.example.test"},
+            {"start_tls", false},
+            {"bind_dn", "cn=svc"},
+            {"base_dn", "dc=example"},
+            {"user_filter", "(uid={username})"},
+            {"user_attribute_map", {{"username", "uid"}, {"email", "mail"}, {"display_name", "cn"}, {"external_id", "entryUUID"}}},
+            {"group_member_attribute", "memberOf"},
+            {"group_nesting_depth", 3},
+            {"group_mappings", json::array()},
+            {"sync_interval_secs", 3600},
+            {"jit_provisioning", true},
+            {"trust_anchors_pem", json::array()},
+            {"created_at", "2026-01-01T00:00:00Z"},
+            {"updated_at", "2026-01-01T00:00:00Z"}};
+}
+
+}  // namespace
+
+AXIAM_TEST("1.76: an empty or dot path value is refused with no request") {
+    for (const char* value : {"", ".", ".."}) {
+        auto f = signed_in(200, service_account().dump());
+        const std::size_t before = f.state->count();
+        AXIAM_REQUIRE_THROWS_AS(f.client.service_accounts().get(value), std::invalid_argument);
+        AXIAM_REQUIRE_THROWS_AS(f.client.email_templates().get_org(value), std::invalid_argument);
+        AXIAM_CHECK(f.state->count() == before);
+    }
+}
+
+AXIAM_TEST("1.76: reserved characters in a path value stay in one segment") {
+    auto f = signed_in(200, service_account().dump());
+    f.client.service_accounts().get("a/../b?c#d");
+    AXIAM_CHECK(path_of(f.state->last().url) == "/api/v1/service-accounts/a%2F..%2Fb%3Fc%23d");
+    AXIAM_CHECK(query_of(f.state->last().url).empty());
+}
+
+AXIAM_TEST("1.76: the template lists are bare arrays and keep unknown kind and source") {
+    const json view = {{"kind", "a_later_kind"},   {"source", "a_later_source"},
+                       {"subject", "s"},           {"html_body", "<p>h</p>"},
+                       {"text_body", "t"},         {"placeholders", json::array()},
+                       {"required_placeholders", json::array()}};
+    auto f = signed_in(200, json::array({view}).dump());
+    const auto list = f.client.email_templates().list_org();
+    AXIAM_REQUIRE(list.size() == 1);
+    AXIAM_CHECK(list[0].kind == TemplateKind::Unknown);
+    AXIAM_CHECK(list[0].source == TemplateSource::Unknown);
+    AXIAM_CHECK(!list[0].updated_at.has_value());
+}
+
+AXIAM_TEST("1.76: the consent client read omits an unset redirect_uri") {
+    const json info = {{"client_id", "c"},
+                       {"name", "n"},
+                       {"redirect_origins", json::array({"https://app.example.test"})},
+                       {"verified", false}};
+    auto f = signed_in(200, info.dump());
+    f.client.privacy().get_oidc_consent_client("c");
+    AXIAM_CHECK(query_of(f.state->last().url) == "client_id=c");
+}
+
+AXIAM_TEST("1.76: a lock report decodes with and without address_history") {
+    auto f = signed_in(200, lock_report().dump());
+    AXIAM_CHECK(!f.client.users().get_lock_report(kId).address_history.has_value());
+
+    json with = lock_report();
+    with["address_history"] = json::array({{{"changed_at", "2026-01-01T00:00:00Z"},
+                                            {"old_email", "a@example.test"},
+                                            {"new_email", "b@example.test"}}});
+    auto g = signed_in(200, with.dump());
+    const auto report = g.client.users().get_lock_report(kId);
+    AXIAM_REQUIRE(report.address_history.has_value());
+    AXIAM_CHECK(report.address_history->size() == 1);
+    AXIAM_CHECK((*report.address_history)[0].old_email == "a@example.test");
+}
+
+AXIAM_TEST("1.76: to_input() carries link_deletion_grace_days, zero included") {
+    json config = directory_config();
+    auto f = signed_in(200, config.dump());
+    AXIAM_CHECK(!f.client.directory().get().to_input().link_deletion_grace_days.has_value());
+
+    config["link_deletion_grace_days"] = 0;
+    auto g = signed_in(200, config.dump());
+    const auto input = g.client.directory().get().to_input();
+    AXIAM_REQUIRE(input.link_deletion_grace_days.has_value());
+    AXIAM_CHECK(*input.link_deletion_grace_days == 0);
+}
+
+AXIAM_TEST("1.76: an update of link_deletion_grace_days alone sends only that member") {
+    auto f = signed_in(200, directory_config().dump());
+    UpdateDirectoryConfig body;
+    body.link_deletion_grace_days = 0;
+    f.client.directory().update(body);
+    AXIAM_CHECK(json::parse(f.state->last().body) == json({{"link_deletion_grace_days", 0}}));
+}
+
+AXIAM_TEST("1.76: tokens_valid_after is optional") {
+    auto f = signed_in(200, service_account().dump());
+    AXIAM_CHECK(!f.client.service_accounts().get(kId).tokens_valid_after.has_value());
+
+    json with = service_account();
+    with["tokens_valid_after"] = "2026-02-01T00:00:00Z";
+    auto g = signed_in(200, with.dump());
+    AXIAM_CHECK(g.client.service_accounts().get(kId).tokens_valid_after ==
+                std::string("2026-02-01T00:00:00Z"));
+}

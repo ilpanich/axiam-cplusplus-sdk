@@ -12,6 +12,7 @@
 #include "jose.hpp"
 #include "management_transport.hpp"
 #include "numeric_date.hpp"
+#include "uri_text.hpp"
 #include "url_origin.hpp"
 
 namespace axiam::ssf {
@@ -432,6 +433,10 @@ SsfPollResult SsfReceiver::poll(const std::string& stream_id, const SsfPollOptio
         throw AuthError(
             "ssf.poll needs an access_token_provider: a client-credentials token carrying "
             "ssf.manage (CONTRACT.md §32.7)");
+    }
+
+    if (detail::is_bad_segment(stream_id)) {
+        throw std::invalid_argument("ssf.poll: the stream id must not be empty, \".\" or \"..\"");
     }
 
     nlohmann::json body = nlohmann::json::object();

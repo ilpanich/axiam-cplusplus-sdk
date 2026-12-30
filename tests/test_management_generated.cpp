@@ -1373,7 +1373,7 @@ AXIAM_TEST("management email_templates.get_org reaches its route") {
 AXIAM_TEST("management email_templates.set_org reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
         R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
-    SetEmailTemplateRequest body{};
+    SetEmailTemplateRequest body({}, {}, {});
     const auto result = fixture.client.management().email_templates().set_org("11111111-1111-4111-8111-111111111111", body);
     (void) result;
 
@@ -1412,7 +1412,7 @@ AXIAM_TEST("management email_templates.get_tenant reaches its route") {
 AXIAM_TEST("management email_templates.set_tenant reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
         R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
-    SetEmailTemplateRequest body{};
+    SetEmailTemplateRequest body({}, {}, {});
     const auto result = fixture.client.management().email_templates().set_tenant("11111111-1111-4111-8111-111111111111", "11111111-1111-4111-8111-111111111111", body);
     (void) result;
 
