@@ -49,6 +49,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   strings. Copies made by the transport, the JSON serializer while it grows, the library behind
   the ABI and the caller are not reached.
 
+### Documentation
+
+- README and examples: AXIAM (1.9.0) asks the person before it signs them out without a valid `id_token_hint` for the current session.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

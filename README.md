@@ -1688,6 +1688,19 @@ const auto exchanged = client.token_exchange(params);
 
 The operator guide is `docs/api/federated-token-exchange.md`.
 
+### Sign-out (§12.7)
+
+```cpp
+// No network I/O; `doc` is the discovery document. Empty when it has no end_session_endpoint.
+const auto url = axiam::logout_url(doc, tokens.id_token->expose(),
+                                   post_logout_redirect_uri, state);  // both optional
+// Redirect the browser to *url. Do not log it: it embeds the ID token.
+```
+
+Without a valid `id_token_hint` for the browser's current session, AXIAM (1.9.0) asks
+the person "Do you want to sign out?". They may stay signed in, so your
+`post_logout_redirect_uri` is not certain to be called.
+
 ## §24 WebAuthn / passkeys
 
 The six relying-party wire operations plus [§24.6a](CONTRACT.md)'s JSON bridge.
