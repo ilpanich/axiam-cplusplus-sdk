@@ -590,6 +590,21 @@ ReactorHandler ReactorRouter::build() const {
 // §8b rules 1–5
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// A port is a whole number from 1 to 65535; 0 for anything else.
+int port_number(const std::string& text) {
+    long port = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return 0;
+        port = port * 10 + (c - '0');
+        if (port > 65535) return 0;
+    }
+    return static_cast<int>(port);
+}
+
+}  // namespace
+
 AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
                              std::string client_cert_pem, std::string client_key_pem) {
     // Rule 3, checked first because it is about the caller's arguments rather
@@ -658,8 +673,8 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
             throw AuthError("amqps_endpoint: unterminated IPv6 host (CONTRACT.md §8b)");
         }
         endpoint.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == ':') {
-            endpoint.port = std::atoi(authority.c_str() + close + 2);
+        if (close + 1 < authority.size()) {
+            endpoint.port = authority[close + 1] == ':' ? port_number(authority.substr(close + 2)) : 0;
         }
     } else {
         const std::size_t colon = authority.rfind(':');
@@ -667,10 +682,10 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
             endpoint.host = authority;
         } else {
             endpoint.host = authority.substr(0, colon);
-            endpoint.port = std::atoi(authority.c_str() + colon + 1);
+            endpoint.port = port_number(authority.substr(colon + 1));
         }
     }
-    if (endpoint.host.empty() || endpoint.port <= 0 || endpoint.port > 65535) {
+    if (endpoint.host.empty() || endpoint.port == 0) {
         throw AuthError("amqps_endpoint: the URL names no usable broker endpoint "
                         "(CONTRACT.md §8b)");
     }

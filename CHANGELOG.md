@@ -40,6 +40,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
   it refused. The scheme is now named only when it is `amqp`, `http` or `https`.
 
+### Fixed: a broker port that is not a number is refused (CONTRACT §8b)
+
+- **Upgrade note:** `amqps_endpoint()` read the port with `atoi`, so `amqps://host:99x`
+  connected to port 99. A port that is not a whole number from 1 to 65535, an empty one and
+  text after a bracketed IPv6 host are now refused.
+
 ### Changed: the client-side clauses of contract 1.76
 
 - `service_accounts().rotate_secret()` drops the device-login token the client holds when it belongs
