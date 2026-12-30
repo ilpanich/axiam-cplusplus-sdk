@@ -297,10 +297,15 @@ public:
     ///
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`.
     ///
-    /// Returns nothing; the server answers with an empty body.
+    /// Returns the response body byte for byte (§27.8), whatever its media type. It holds
+    /// personal data: keep it out of logs. The request timeout covers the transfer: a large
+    /// export can need a longer one (Client::Builder::request_timeout()).
+    ///
+    /// The whole audit trail is held in memory; for a very large one, make the request directly
+    /// and stream it to disk.
     ///
     /// @param tenant_id The `{tenant_id}` path parameter.
-    void export_audit(const std::string& tenant_id);
+    std::string export_audit(const std::string& tenant_id);
 
 private:
     std::shared_ptr<Transport> transport_;
@@ -2872,10 +2877,15 @@ public:
     ///
     /// `GET /api/v1/account/export/{token}`.
     ///
-    /// Returns nothing; the server answers with an empty body.
+    /// Returns the response body byte for byte (§27.8), whatever its media type. It holds
+    /// personal data: keep it out of logs. The request timeout covers the transfer: a large
+    /// export can need a longer one (Client::Builder::request_timeout()).
+    ///
+    /// The download link works once, so this call is never retried (§16): store the result, and
+    /// request a new export if the answer was lost.
     ///
     /// @param token The `{token}` path parameter.
-    void download_export(const std::string& token);
+    std::string download_export(const std::string& token);
 
     /// `POST /api/v1/account/delete`
     ///

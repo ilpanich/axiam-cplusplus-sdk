@@ -24,6 +24,22 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `SetDirectoryConfig`, `UpdateDirectoryConfig`, `ServiceAccount`, `ServiceAccountResponse` and
   `WebauthnCredential` grew. Members assigned by name need no change.
 
+### Changed: the two exports return their content (CONTRACT §27.8 "Raw bodies")
+
+- `privacy().download_export()` and `tenants().export_audit()` return the body as a
+  `std::string`, byte for byte. Before, both threw it away, which lost the personal export (its
+  link works once).
+- `download_export` is never retried (§16), and its `GET` goes on a fresh connection
+  (`HttpRequest::single_use`, appended last). A `401` now refreshes once and sends it again, as
+  for any operation; before, it was not replayed.
+- **Upgrade note:** the two return types changed, so rebuild; the SONAME is the one this
+  unreleased version already has.
+
+### Fixed: a refused broker URL is no longer repeated in the error
+
+- `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
+  it refused.
+
 ### Changed: the client-side clauses of contract 1.76
 
 - `service_accounts().rotate_secret()` drops the device-login token the client holds when it belongs

@@ -33,6 +33,7 @@
 #include <ctime>
 
 #include "assert.hpp"
+#include "secret_util.hpp"
 #include "axiam/errors.hpp"
 #include "axiam/reactor.hpp"
 
@@ -966,6 +967,25 @@ AXIAM_TEST("amqps guard: every other scheme is refused too") {
 
 AXIAM_TEST("amqps guard: the scheme comparison is case-insensitive") {
     AXIAM_REQUIRE_NOTHROW(axiam::amqps_endpoint("AMQPS://broker.internal"));
+}
+
+// §8b (contract 1.76): the URL may carry a password, so no refusal repeats it.
+AXIAM_TEST("amqps guard: a refused URL is never repeated in the error") {
+    const std::string password = axtest::random_secret("pw.");
+    const std::string userinfo = "user:" + password + "@";
+    for (const std::string& url :
+         {"amqp://" + userinfo + "broker", "amqps:" + userinfo + "broker",
+          "amqps://" + userinfo, "amqps://" + userinfo + "[::1",
+          "amqps://" + userinfo + "broker:0"}) {
+        std::string what;
+        try {
+            axiam::amqps_endpoint(url);
+        } catch (const axiam::AuthError& e) {
+            what = e.what();
+        }
+        AXIAM_CHECK(!what.empty());
+        AXIAM_CHECK(what.find(password) == std::string::npos);
+    }
 }
 
 AXIAM_TEST("amqps guard: half a client identity fails closed") {

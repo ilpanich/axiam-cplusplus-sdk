@@ -103,8 +103,8 @@ AXIAM_TEST("management tenants.delete reaches its route") {
 }
 
 AXIAM_TEST("management tenants.export_audit reaches its route") {
-    auto fixture = axtest::mgmt::signed_in(204, "");
-    fixture.client.management().tenants().export_audit("11111111-1111-4111-8111-111111111111");
+    auto fixture = axtest::mgmt::signed_in(200, "line\n");
+    AXIAM_CHECK(fixture.client.management().tenants().export_audit("11111111-1111-4111-8111-111111111111") == "line\n");
 
     AXIAM_CHECK(fixture.state->last().method == "POST");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/tenants/11111111-1111-4111-8111-111111111111/audit-export");
@@ -2057,8 +2057,8 @@ AXIAM_TEST("management privacy.request_export reaches its route") {
 }
 
 AXIAM_TEST("management privacy.download_export reaches its route") {
-    auto fixture = axtest::mgmt::signed_in(204, "");
-    fixture.client.management().privacy().download_export("11111111-1111-4111-8111-111111111111");
+    auto fixture = axtest::mgmt::signed_in(200, "line\n");
+    AXIAM_CHECK(fixture.client.management().privacy().download_export("11111111-1111-4111-8111-111111111111") == "line\n");
 
     AXIAM_CHECK(fixture.state->last().method == "GET");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account/export/11111111-1111-4111-8111-111111111111");

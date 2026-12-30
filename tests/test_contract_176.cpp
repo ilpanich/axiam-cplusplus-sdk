@@ -106,6 +106,47 @@ AXIAM_TEST("1.76: the three text path parameters reach the wire") {
     AXIAM_CHECK(path_of(h.state->last().url) == "/api/v1/account/export/" + token + "%2Ba%2Fb");
 }
 
+// §27.8 "Raw bodies": the two exports return what the server sent.
+AXIAM_TEST("1.76: the exports return their body byte for byte") {
+    const std::string sent("{\"n\":\"\xc3\xa9\"}\n\0{}\n", 14);
+    auto f = signed_in(200, sent);
+    AXIAM_CHECK(f.client.privacy().download_export("tok") == sent);
+    AXIAM_CHECK(f.state->last().headers.at("Accept") == "*/*");
+    auto g = signed_in(200, sent);
+    AXIAM_CHECK(g.client.tenants().export_audit(kId) == sent);
+    auto h = signed_in(200, "");
+    AXIAM_CHECK(h.client.tenants().export_audit(kId).empty());
+}
+
+AXIAM_TEST("1.76: download_export is never retried, and a 404 maps as usual") {
+    auto f = axtest::mgmt::signed_in_two(503, "{}", 200, "late");
+    AXIAM_REQUIRE_THROWS_AS(f.client.privacy().download_export("tok"), NetworkError);
+    AXIAM_CHECK(f.state->count_path("/account/export/") == 1);
+
+    auto g = signed_in(200, "");
+    // HTTP libraries quote the URL in their errors; the path of this one is the token.
+    g.state->router = [](const HttpRequest& req, axtest::FakeState&) {
+        HttpResponse resp;
+        resp.transport_error = "GET " + req.url + ": transfer closed";
+        return resp;
+    };
+    const std::string token = axtest::random_secret("exp.");
+    std::string what;
+    try {
+        g.client.privacy().download_export(token);
+    } catch (const NetworkError& e) {
+        what = e.what();
+    }
+    AXIAM_CHECK(!what.empty());
+    AXIAM_CHECK(what.find(token) == std::string::npos);
+    AXIAM_CHECK(what.find("/account/export/") == std::string::npos);
+    AXIAM_CHECK(g.state->count_path("/account/export/") == 1);
+
+    auto h = signed_in(404, R"({"error":"not_found","message":"no such export"})");
+    AXIAM_REQUIRE_THROWS_AS(h.client.privacy().download_export("tok"), NotFoundError);
+    AXIAM_CHECK(h.state->count_path("/account/export/") == 1);
+}
+
 AXIAM_TEST("1.76: the template lists are bare arrays and keep unknown kind and source") {
     const json view = {{"kind", "a_later_kind"},   {"source", "a_later_source"},
                        {"subject", "s"},           {"html_body", "<p>h</p>"},

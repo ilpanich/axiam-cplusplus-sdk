@@ -76,6 +76,11 @@ struct HttpRequest {
     /// logout or close() cannot touch the newer session's cookies. A transport of your own
     /// may ignore it and keeps its cookies as it always did.
     std::shared_ptr<void> cookie_jar;
+
+    /// True for a `GET` that must not be delivered twice (`privacy.download_export`, whose
+    /// link works once): the bundled CurlTransport sends it on a fresh connection, as it does
+    /// a write (see `replayable`). Appended last.
+    bool single_use = false;
 };
 
 /// An HTTP response, or a transport failure. When `transport_error` is non-empty

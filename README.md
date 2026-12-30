@@ -2341,6 +2341,29 @@ use. The server returns them once
 and stores nothing, so if you do not persist one when it goes past, nobody can
 recover it.
 
+### The two exports (§27.8 "Raw bodies")
+
+`privacy().download_export()` and `tenants().export_audit()` return the response body byte for
+byte in a `std::string`: the personal export (JSON) and the tenant's audit trail (NDJSON). Both
+hold personal data.
+
+```cpp
+// The download link works once: it is never retried. Store the result; if the answer was lost,
+// request a new export.
+const std::string personal = client.management().privacy().download_export(token);
+std::ofstream("export.json", std::ios::binary) << personal;
+
+// The whole trail is held in memory; for a very large one, make the request yourself and
+// stream it to disk.
+const std::string trail = client.management().tenants().export_audit(tenant_id);
+std::ofstream("audit.ndjson", std::ios::binary) << trail;
+```
+
+The request timeout covers the transfer, so a large export can need a longer one
+(`request_timeout()` on the builder).
+
+A transport of your own should send a request with `single_use` set on a fresh connection.
+
 ### Declarative manifests (§27.6/§27.7)
 
 The imperative surface is fine for one change and a poor way to describe a

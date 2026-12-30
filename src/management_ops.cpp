@@ -131,12 +131,11 @@ void TenantsApi::delete_(const std::string& tenant_id) {
                                             values, query, payload);
 }
 
-void TenantsApi::export_audit(const std::string& tenant_id) {
+std::string TenantsApi::export_audit(const std::string& tenant_id) {
     const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
-    const std::optional<nlohmann::json> payload = std::nullopt;
-    transport_->send("tenants.export_audit", "POST", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export",
-                                            values, query, payload);
+    return transport_->send_bytes("tenants.export_audit", "POST", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export",
+                                  values, query);
 }
 
 UsersApi::UsersApi(std::shared_ptr<Transport> transport, CallScope scope)
@@ -2551,12 +2550,11 @@ void PrivacyApi::request_export() {
                                             values, query, payload);
 }
 
-void PrivacyApi::download_export(const std::string& token) {
+std::string PrivacyApi::download_export(const std::string& token) {
     const std::vector<PathValue> values{{"token", token}};
     const std::vector<QueryValue> query{};
-    const std::optional<nlohmann::json> payload = std::nullopt;
-    transport_->send("privacy.download_export", "GET", "/api/v1/account/export/{token}",
-                                            values, query, payload);
+    return transport_->send_bytes("privacy.download_export", "GET", "/api/v1/account/export/{token}",
+                                  values, query);
 }
 
 void PrivacyApi::request_delete() {

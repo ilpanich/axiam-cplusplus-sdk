@@ -81,6 +81,15 @@ public:
                         const std::vector<QueryValue>& query,
                         const std::optional<nlohmann::json>& body) const;
 
+    /// send() for an operation whose answer is data for the caller, not a model (§27.8 "Raw
+    /// bodies"): the body exactly as received. A GET sent this way is single-use: it is never
+    /// retried and never put on a pooled connection.
+    std::string send_bytes(const std::string& operation,
+                           const std::string& http_method,
+                           const std::string& path_template,
+                           const std::vector<PathValue>& values,
+                           const std::vector<QueryValue>& query) const;
+
     /// CONTRACT.md §12.1: forget the device token this client holds when `account_id` is the
     /// account it was minted for. Rotating that account's secret ends it.
     void drop_account_token(const std::string& account_id) const;
@@ -134,6 +143,16 @@ public:
     /// parse it), everything else §2's own mapping.
     [[noreturn]] static void raise_management_status(const std::string& operation,
                                                      const HttpResponse& resp);
+
+private:
+    /// The one request loop of send() and send_bytes(): the 2xx response.
+    HttpResponse exchange(const std::string& operation,
+                          const std::string& http_method,
+                          const std::string& path_template,
+                          const std::vector<PathValue>& values,
+                          const std::vector<QueryValue>& query,
+                          const std::optional<nlohmann::json>& body,
+                          bool raw) const;
 
 private:
     std::shared_ptr<Client::Impl> impl_;

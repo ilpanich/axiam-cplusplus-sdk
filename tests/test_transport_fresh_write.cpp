@@ -29,6 +29,7 @@
 
 #include "assert.hpp"
 #include "axiam/client.hpp"
+#include "axiam/http_curl.hpp"
 #include "fake_transport.hpp"
 
 using namespace axiam;
@@ -132,7 +133,14 @@ struct DropWriteServer {
                     pending.append(buf, static_cast<size_t>(m));
                 }
                 pending.erase(0, end + 4 + want);
-                if (head.compare(0, 4, "GET ") == 0) {
+                if (head.find("/hang") != std::string::npos) continue;  // never answered
+                if (head.find("/half") != std::string::npos) {
+                    const std::string resp = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n"
+                                             "Connection: close\r\n\r\nshort";
+                    ::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL);
+                    return;
+                }
+                if (head.compare(0, 4, "GET ") == 0 && head.find("/export/") == std::string::npos) {
                     gets.fetch_add(1);
                     const std::string body = R"({"keys":[]})";
                     const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -264,6 +272,42 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
 
     c.logout();
     AXIAM_CHECK(!st->last().replayable);
+}
+
+// §27.8 (contract 1.76): the GET of an export is single-use, and a short body is an error.
+AXIAM_TEST("1.76: a single-use GET the server drops arrives exactly once; a short body is an error") {
+    DropWriteServer server;
+    AXIAM_REQUIRE(server.start());
+    const Transport send = CurlTransport::make_transport(TlsConfig{});
+    HttpRequest req;
+    req.method = "GET";
+    req.url = "http://127.0.0.1:" + std::to_string(server.port) + "/jwks";
+    AXIAM_CHECK(send(req).status == 200);  // a pooled connection to re-send over
+
+    HttpRequest get = req;
+    get.url = "http://127.0.0.1:" + std::to_string(server.port) + "/api/v1/account/export/t";
+    get.single_use = true;
+    AXIAM_CHECK(!send(get).transport_error.empty());
+
+    // §27.8: a broken transfer, a timeout and a refused connection are errors, and no text of
+    // libcurl names the URL, whose path is the token.
+    TlsConfig quick;
+    quick.request_timeout_ms = 300;
+    const Transport impatient = CurlTransport::make_transport(quick);
+    const auto fails_without_the_url = [&](int port, const std::string& kind) {
+        HttpRequest r = get;
+        r.url = "http://127.0.0.1:" + std::to_string(port) + "/api/v1/account/export/" + kind;
+        const std::string error = impatient(r).transport_error;
+        return !error.empty() && error.find(kind) == std::string::npos &&
+               error.find("/export/") == std::string::npos;
+    };
+    AXIAM_CHECK(fails_without_the_url(server.port, "half"));
+    AXIAM_CHECK(fails_without_the_url(server.port, "hang"));
+
+    const int port = server.port;
+    server.shutdown();
+    AXIAM_CHECK(fails_without_the_url(port, "refused"));
+    AXIAM_CHECK(server.writes.load() == 1);
 }
 
 AXIAM_TEST("§34.19 (as): a redirected sign-in is not followed") {

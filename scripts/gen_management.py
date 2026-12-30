@@ -117,6 +117,12 @@ ABSENT_DEFAULTS: dict[tuple[str, str], str] = {
 # §32.2), appended to the generated operation's Doxygen block. Keyed by the
 # registry's namespace-qualified operation name.
 CALL_SITE_NOTES: dict[str, str] = {
+    "privacy.download_export": (
+        "The download link works once, so this call is never retried (§16): store the result, and "
+        "request a new export if the answer was lost."),
+    "tenants.export_audit": (
+        "The whole audit trail is held in memory; for a very large one, make the request directly "
+        "and stream it to disk."),
     "directory.set": (
         "**Moving the connection requires the secret again** (§30.3 rule 2): a `set` "
         "that changes `url`, `start_tls`, `bind_dn` or `trust_anchors_pem` without "
@@ -1816,6 +1822,10 @@ def response_cpp(op: dict[str, Any]) -> str:
     """The operation's return type."""
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]
+    if kind not in ("none", "object", "array", "page", "bytes"):
+        raise SystemExit(f"{op['path']}: unknown response kind {kind!r}")
+    if kind == "bytes":
+        return "std::string"
     if kind == "none" or not schema:
         return "void"
     model = model_type(schema.lstrip("[]"))
@@ -1845,6 +1855,10 @@ def op_doc(namespace: str, opname: str, op: dict[str, Any]) -> str:
                  "so the result is a plain vector and never a Page (§27.4 rule 4).")
     elif kind == "none":
         lead += "\n\nReturns nothing; the server answers with an empty body."
+    elif kind == "bytes":
+        lead += ("\n\nReturns the response body byte for byte (§27.8), whatever its media type. It "
+                 "holds personal data: keep it out of logs. The request timeout covers the transfer: a "
+                 "large export can need a longer one (Client::Builder::request_timeout()).")
 
     if f"{namespace}.{opname}" == "oauth2_clients.revoke_registration_token":
         lead += ("\n\nRevoking a second time succeeds. An unknown token throws NotFoundError and "
@@ -2269,6 +2283,14 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
 
     call = (f'    const auto response = transport_->send("{canonical}", "{op["method"]}", '
             f'"{op["path"]}",\n                                            values, query, payload);')
+    if kind == "bytes":
+        if body_param or step_up:
+            raise SystemExit(f"{canonical}: a raw answer to a request body is not supported")
+        out.pop()  # the unused payload
+        out.append(f'    return transport_->send_bytes("{canonical}", "{op["method"]}", '
+                   f'"{op["path"]}",\n                                  values, query);')
+        out.append("}")
+        return out
     if kind == "none" or not schema:
         out.append(call.replace("const auto response = ", "", 1))
         out.append("}")
@@ -2545,7 +2567,10 @@ def emit_test() -> str:
             name = f"management {namespace}.{opname} reaches its route"
 
             out.append(f'AXIAM_TEST("{name}") {{')
-            if body is None:
+            raw = op["response"]["kind"] == "bytes"
+            if raw:
+                out.append('    auto fixture = axtest::mgmt::signed_in(200, "line\\n");')
+            elif body is None:
                 out.append("    auto fixture = axtest::mgmt::signed_in(204, \"\");")
             else:
                 out.append("    auto fixture = axtest::mgmt::signed_in(200,")
@@ -2573,7 +2598,9 @@ def emit_test() -> str:
                     args.append("body")
             call = (f"fixture.client.management().{method(namespace)}()."
                     f"{method(opname)}(" + ", ".join(args) + ")")
-            if op["response"]["kind"] == "none" or not op["response"]["schema"]:
+            if raw:
+                out.append(f'    AXIAM_CHECK({call} == "line\\n");')
+            elif op["response"]["kind"] == "none" or not op["response"]["schema"]:
                 out.append(f"    {call};")
             else:
                 out.append(f"    const auto result = {call};")

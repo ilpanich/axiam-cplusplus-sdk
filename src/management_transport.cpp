@@ -58,8 +58,7 @@ const std::string& first_nonempty(const std::optional<std::string>& a,
 /// Whether the call carries something that must not be presented twice (§5.2 rule 4): the
 /// caller's password, a second-factor or ceremony proof, or a one-time token.
 bool is_single_use(const std::string& operation, const std::optional<nlohmann::json>& body) {
-    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete" ||
-        operation == "privacy.download_export") {
+    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete") {
         return true;
     }
     if (!body || !body->is_object()) return false;
@@ -135,6 +134,33 @@ nlohmann::json Transport::send(const std::string& operation,
                                const std::vector<PathValue>& values,
                                const std::vector<QueryValue>& query,
                                const std::optional<nlohmann::json>& body) const {
+    const HttpResponse resp =
+        exchange(operation, http_method, path_template, values, query, body, false);
+    if (resp.status == 204 || resp.body.empty()) return nlohmann::json();
+    try {
+        return nlohmann::json::parse(resp.body);
+    } catch (const nlohmann::json::exception&) {
+        throw NetworkError(operation + ": expected a JSON object or array in the response body");
+    }
+}
+
+std::string Transport::send_bytes(const std::string& operation,
+                                  const std::string& http_method,
+                                  const std::string& path_template,
+                                  const std::vector<PathValue>& values,
+                                  const std::vector<QueryValue>& query) const {
+    return std::move(exchange(operation, http_method, path_template, values, query,
+                              std::nullopt, true)
+                         .body);
+}
+
+HttpResponse Transport::exchange(const std::string& operation,
+                                 const std::string& http_method,
+                                 const std::string& path_template,
+                                 const std::vector<PathValue>& values,
+                                 const std::vector<QueryValue>& query,
+                                 const std::optional<nlohmann::json>& body,
+                                 bool raw) const {
     // The session this request belongs to: the operation's, or the one in place now. Checked
     // first, so a pinned operation overtaken by close() fails with the authentication error.
     // Before anything else: a refused path value sends nothing.
@@ -178,7 +204,9 @@ nlohmann::json Transport::send(const std::string& operation,
     // been applied server-side, and no client can tell from a transport failure. A 4xx
     // other than 408 and 429 is never replayed either: it is a decisive answer, and
     // re-sending it just spends the caller's rate limit to be told the same thing again.
-    const bool retryable = http_method == "GET";
+    // The GET of an export is single-use (`privacy.download_export`): a retry after a broken
+    // transfer would report the 404 of a spent link in place of the cause (§27.8).
+    const bool retryable = http_method == "GET" && !raw;
     const int budget = (retryable && impl_->retry_enabled) ? 3 : 1;
 
     bool refreshed = false;
@@ -195,12 +223,21 @@ nlohmann::json Transport::send(const std::string& operation,
         std::optional<long> status;
         const std::uint64_t sent_with = sent_under.session->refreshes.load();
         try {
-            resp = impl_->send_raw(
-                impl_->build_checked(sent_under, http_method, path, payload),
-                sent_under.session.get());
+            HttpRequest req = impl_->build_checked(sent_under, http_method, path, payload);
+            if (raw) {
+                req.headers["Accept"] = "*/*";  // NDJSON too: nothing may refuse the media type
+                req.single_use = true;
+            }
+            resp = impl_->send_raw(req, sent_under.session.get());
             status = resp->status;
-        } catch (const NetworkError&) {
+        } catch (const NetworkError& e) {
             thrown = std::current_exception();
+            // §27.8: the path of download_export is its token, which no error may hold, and a
+            // transport may quote the URL in its own message.
+            if (raw && std::string(e.what()).find("/export/") != std::string::npos) {
+                thrown = std::make_exception_ptr(NetworkError(
+                    operation + ": transport failure (its message named the request URL)"));
+            }
         }
 
         const bool ok = status && *status >= 200 && *status < 300;
@@ -209,15 +246,7 @@ nlohmann::json Transport::send(const std::string& operation,
                                         std::chrono::steady_clock::now() - started),
                                     ok ? Outcome::kSuccess : Outcome::kFailure});
 
-        if (ok) {
-            if (resp->status == 204 || resp->body.empty()) return nlohmann::json();
-            try {
-                return nlohmann::json::parse(resp->body);
-            } catch (const nlohmann::json::exception&) {
-                throw NetworkError(operation +
-                                   ": expected a JSON object or array in the response body");
-            }
-        }
+        if (ok) return std::move(*resp);
 
         // §16.3 (contract 1.59 R-30): a transport failure, 408, 429 and 5xx -- the
         // classification every other §16 path in this SDK uses -- and the server's

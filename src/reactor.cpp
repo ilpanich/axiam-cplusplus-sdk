@@ -613,8 +613,9 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
         // Rule 5's posture applied to parsing: a URL this cannot read is not a
         // URL it can vouch for, so it fails closed rather than being passed on
         // for a socket to interpret.
-        throw AuthError("amqps_endpoint: '" + url +
-                        "' is not a URL. The broker URL must be amqps:// (CONTRACT.md §8b rule 1)");
+        // No message here repeats the URL: it can hold the broker password.
+        throw AuthError("amqps_endpoint: not a URL. The broker URL must be amqps:// "
+                        "(CONTRACT.md §8b rule 1)");
     }
     std::string scheme = url.substr(0, sep);
     std::transform(scheme.begin(), scheme.end(), scheme.begin(),
@@ -640,7 +641,7 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
         if (!path.empty()) vhost = path;
     }
     if (authority.empty()) {
-        throw AuthError("amqps_endpoint: '" + url + "' names no broker host (CONTRACT.md §8b)");
+        throw AuthError("amqps_endpoint: the URL names no broker host (CONTRACT.md §8b)");
     }
 
     AmqpsEndpoint endpoint;
@@ -650,8 +651,7 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
     if (!authority.empty() && authority.front() == '[') {
         const std::size_t close = authority.find(']');
         if (close == std::string::npos) {
-            throw AuthError("amqps_endpoint: '" + url +
-                            "' has an unterminated IPv6 host (CONTRACT.md §8b)");
+            throw AuthError("amqps_endpoint: unterminated IPv6 host (CONTRACT.md §8b)");
         }
         endpoint.host = authority.substr(1, close - 1);
         if (close + 1 < authority.size() && authority[close + 1] == ':') {
@@ -667,8 +667,8 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
         }
     }
     if (endpoint.host.empty() || endpoint.port <= 0 || endpoint.port > 65535) {
-        throw AuthError("amqps_endpoint: '" + url + "' names no usable broker endpoint "
-                                                    "(CONTRACT.md §8b)");
+        throw AuthError("amqps_endpoint: the URL names no usable broker endpoint "
+                        "(CONTRACT.md §8b)");
     }
 
     endpoint.virtual_host = vhost;
