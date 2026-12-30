@@ -1871,6 +1871,8 @@ def op_doc(namespace: str, opname: str, op: dict[str, Any]) -> str:
         lead += (f"\n\nThe response carries a ONE-TIME secret ({fields}): the server will "
                  "not return it again, so a caller that does not persist it here cannot "
                  "recover it (§27.5).")
+    if not op.get("authenticated", True):
+        lead += "\n\nNeeds no session: without one it is sent with no credential."
     note = CALL_SITE_NOTES.get(f"{namespace}.{opname}")
     if note:
         lead += "\n\n" + note
@@ -2281,8 +2283,11 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
     else:
         out.append("    const std::optional<nlohmann::json> payload = std::nullopt;")
 
+    public = "" if op.get("authenticated", True) else ", /*needs_session=*/false"
+    if public and kind == "bytes":
+        raise SystemExit(f"{canonical}: a raw answer without a session is not supported")
     call = (f'    const auto response = transport_->send("{canonical}", "{op["method"]}", '
-            f'"{op["path"]}",\n                                            values, query, payload);')
+            f'"{op["path"]}",\n                                            values, query, payload{public});')
     if kind == "bytes":
         if body_param or step_up:
             raise SystemExit(f"{canonical}: a raw answer to a request body is not supported")

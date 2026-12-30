@@ -2192,6 +2192,10 @@ sign path, in both directions. Worked example, including a transport skeleton:
 
 ## §27 Management API
 
+Three operations need no session: `platform().health()`, `platform().ready()` and
+`privacy().cancel_delete()`, so the owner of an account marked for deletion, who cannot sign in,
+can cancel it. Without a session they are sent with no credential.
+
 216 operations across 30 namespaces, reached through namespace handles that sit
 directly on the client — the form §27.3's C++ row specifies:
 

@@ -40,6 +40,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 - `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
   it refused. The scheme is now named only when it is `amqp`, `http` or `https`.
 
+### Fixed: three operations need no session (CONTRACT §27.4 rule 1)
+
+- `privacy().cancel_delete()`, `platform().health()` and `platform().ready()` threw `AuthError`
+  when the client had no session, so the owner of an account marked for deletion, who cannot sign
+  in, could not cancel. They are sent now, with no credential.
+
 ### Fixed: single-use tokens in URLs, and discovery (CONTRACT §12.1, §16.2)
 
 - `privacy().cancel_delete()` is no longer retried and goes on a fresh connection: a retry

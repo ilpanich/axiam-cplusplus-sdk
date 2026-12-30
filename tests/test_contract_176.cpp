@@ -273,3 +273,55 @@ AXIAM_TEST("1.76: tokens_valid_after is optional") {
     AXIAM_CHECK(g.client.service_accounts().get(kId).tokens_valid_after ==
                 std::string("2026-02-01T00:00:00Z"));
 }
+
+// §27.4 rule 1: platform.health, platform.ready and privacy.cancel_delete are
+// `authenticated: false` and need no session.
+AXIAM_TEST("1.76: health, ready and cancel_delete need no session") {
+    for (const bool logged_out : {false, true}) {
+        for (int which = 0; which < 3; ++which) {
+            auto f = logged_out ? signed_in(200, "") : axtest::mgmt::anonymous();
+            if (logged_out) {
+                f.state->router = [](const HttpRequest&, axtest::FakeState&) {
+                    return axtest::json_response(204, "");
+                };
+                f.client.logout();
+            }
+            auto status = std::make_shared<long>(200);
+            f.state->router = [status](const HttpRequest&, axtest::FakeState&) {
+                return axtest::json_response(*status,
+                                             R"({"status":"ok","profile":"full","database":"ok"})");
+            };
+            const auto call = [&] {
+                if (which == 0) f.client.platform().health();
+                if (which == 1) f.client.platform().ready();
+                if (which == 2) f.client.privacy().cancel_delete("tok");
+            };
+            const auto sent = [&] { return f.state->count_path(""); };
+            int before = sent();
+            call();
+            AXIAM_CHECK(sent() == before + 1);
+            const auto request = f.state->last();
+            AXIAM_CHECK(request.headers.count("Authorization") == 0);
+            AXIAM_CHECK(request.headers.count("X-CSRF-Token") == 0);
+            AXIAM_CHECK(request.no_stored_cookies);
+            // A 401 starts no refresh.
+            *status = 401;
+            before = sent();
+            AXIAM_REQUIRE_THROWS_AS(call(), AuthError);
+            AXIAM_CHECK(sent() == before + 1);
+            // health and ready keep their retry; cancel_delete is sent once.
+            *status = 503;
+            before = sent();
+            AXIAM_REQUIRE_THROWS_AS(call(), NetworkError);
+            AXIAM_CHECK(sent() == before + (which == 2 ? 1 : 3));
+            // Every other operation is still refused, with no request.
+            before = sent();
+            AXIAM_REQUIRE_THROWS_AS(f.client.privacy().request_export(), AuthError);
+            AXIAM_CHECK(sent() == before);
+            // A closed client still refuses.
+            f.client.close();
+            AXIAM_REQUIRE_THROWS_AS(call(), NetworkError);
+            AXIAM_CHECK(sent() == before);
+        }
+    }
+}

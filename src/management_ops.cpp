@@ -2570,7 +2570,7 @@ void PrivacyApi::cancel_delete(const std::string& token) {
     const std::vector<QueryValue> query{{"token", token}};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("privacy.cancel_delete", "GET", "/api/v1/auth/account/delete/cancel",
-                                            values, query, payload);
+                                            values, query, payload, /*needs_session=*/false);
 }
 
 std::vector<ConsentView> PrivacyApi::list_consents() {
@@ -2633,7 +2633,7 @@ HealthResponse PlatformApi::health() {
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("platform.health", "GET", "/health",
-                                            values, query, payload);
+                                            values, query, payload, /*needs_session=*/false);
 
     return Transport::decode<HealthResponse>(response, "platform.health");
 }
@@ -2643,7 +2643,7 @@ ReadyResponse PlatformApi::ready() {
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("platform.ready", "GET", "/ready",
-                                            values, query, payload);
+                                            values, query, payload, /*needs_session=*/false);
 
     return Transport::decode<ReadyResponse>(response, "platform.ready");
 }

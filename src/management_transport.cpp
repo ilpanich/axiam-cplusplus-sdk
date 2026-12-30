@@ -151,9 +151,10 @@ nlohmann::json Transport::send(const std::string& operation,
                                const std::string& path_template,
                                const std::vector<PathValue>& values,
                                const std::vector<QueryValue>& query,
-                               const std::optional<nlohmann::json>& body) const {
-    const HttpResponse resp =
-        exchange(operation, http_method, path_template, values, query, body, false);
+                               const std::optional<nlohmann::json>& body,
+                               bool needs_session) const {
+    const HttpResponse resp = exchange(operation, http_method, path_template, values, query,
+                                       body, false, needs_session);
     if (resp.status == 204 || resp.body.empty()) return nlohmann::json();
     try {
         return nlohmann::json::parse(resp.body);
@@ -168,7 +169,7 @@ std::string Transport::send_bytes(const std::string& operation,
                                   const std::vector<PathValue>& values,
                                   const std::vector<QueryValue>& query) const {
     return std::move(exchange(operation, http_method, path_template, values, query,
-                              std::nullopt, true)
+                              std::nullopt, true, true)
                          .body);
 }
 
@@ -178,7 +179,8 @@ HttpResponse Transport::exchange(const std::string& operation,
                                  const std::vector<PathValue>& values,
                                  const std::vector<QueryValue>& query,
                                  const std::optional<nlohmann::json>& body,
-                                 bool raw) const {
+                                 bool raw,
+                                 bool needs_session) const {
     // The session this request belongs to: the operation's, or the one in place now. Checked
     // first, so a pinned operation overtaken by close() fails with the authentication error.
     // Before anything else: a refused path value sends nothing.
@@ -206,9 +208,13 @@ HttpResponse Transport::exchange(const std::string& operation,
     // build_request() (client_impl.hpp) presents that credential as
     // `Authorization: Bearer` on exactly this request. Same condition
     // Client::has_session() already uses.
+    // An operation that needs no session is sent without one too, and then with no credential
+    // at all. With a session it is an operation like any other.
+    bool anonymous = false;
     {
         std::lock_guard<std::mutex> lock(impl_->state_mtx);
-        if (!impl_->session && !impl_->device_session) {
+        anonymous = !needs_session && !impl_->session && !impl_->device_session;
+        if (needs_session && !impl_->session && !impl_->device_session) {
             throw AuthError(operation +
                             ": no active session -- management operations require an "
                             "authenticated caller (CONTRACT.md §27.4 rule 1)");
@@ -248,7 +254,15 @@ HttpResponse Transport::exchange(const std::string& operation,
             HttpRequest req = impl_->build_checked(sent_under, http_method, path, payload);
             if (raw) req.headers["Accept"] = "*/*";  // NDJSON too: no media type is refused
             req.single_use = spends_token;
-            resp = impl_->send_raw(req, sent_under.session.get());
+            if (anonymous) {
+                // No stored cookie goes out, none that comes back is kept.
+                req.sessionless = true;
+                req.no_stored_cookies = true;
+                req.cookie_jar.reset();
+                req.headers.erase("Authorization");
+                req.headers.erase("X-CSRF-Token");
+            }
+            resp = impl_->send_raw(req, anonymous ? nullptr : sent_under.session.get());
             status = resp->status;
         } catch (const NetworkError& e) {
             thrown = std::current_exception();
@@ -291,7 +305,7 @@ HttpResponse Transport::exchange(const std::string& operation,
         // it, so sending a write again repeats nothing. §6.1 rule 6: a device token has no
         // refresh token.
         // §5.2 rule 4: a password or a single-use proof is not presented twice.
-        if (resp->status == 401 && !refreshed && !is_single_use(operation, body)) {
+        if (resp->status == 401 && !anonymous && !refreshed && !is_single_use(operation, body)) {
             impl_->ensure_same_session(sent_under);
             bool have_session;
             {

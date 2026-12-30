@@ -2900,6 +2900,8 @@ public:
     ///
     /// Returns nothing; the server answers with an empty body.
     ///
+    /// Needs no session: without one it is sent with no credential.
+    ///
     /// @param token The required `token` query parameter.
     void cancel_delete(const std::string& token);
 
@@ -2969,11 +2971,15 @@ public:
     /// `GET /health` — liveness probe. Always returns 200.
     ///
     /// `GET /health`.
+    ///
+    /// Needs no session: without one it is sent with no credential.
     HealthResponse health();
 
     /// `GET /ready` — readiness probe. Checks DB connectivity.
     ///
     /// `GET /ready`.
+    ///
+    /// Needs no session: without one it is sent with no credential.
     ReadyResponse ready();
 
     /// `GET /api/v1/mds/status`
