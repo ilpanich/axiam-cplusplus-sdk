@@ -12,6 +12,13 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
 
+### Fixed: stricter base64url decoding (H-050)
+
+- `base64url_decode` stopped at the first `=` and ignored what followed it. It now accepts no
+  padding or correct padding at the end, and refuses anything else.
+- A JWS part or JWK member with `=` padding is refused: JOSE base64url has none (RFC 7515 §2).
+  This covers tokens, JWKS keys and security event tokens.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

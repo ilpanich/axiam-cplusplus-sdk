@@ -17,6 +17,7 @@
 #include "axiam/http_curl.hpp"
 #include "axiam/jwks.hpp"
 #include "client_impl.hpp"
+#include "jose.hpp"
 #include "decision_memo.hpp"
 #include "refresh_guard.hpp"
 #include "retry.hpp"
@@ -64,7 +65,7 @@ std::optional<std::string> jwt_claim(const std::string& jwt, const std::string& 
     if (dot1 == std::string::npos) return std::nullopt;
     const auto dot2 = jwt.find('.', dot1 + 1);
     if (dot2 == std::string::npos) return std::nullopt;
-    const auto payload = base64url_decode(jwt.substr(dot1 + 1, dot2 - dot1 - 1));
+    const auto payload = detail::jose::decode_b64url(jwt.substr(dot1 + 1, dot2 - dot1 - 1));
     if (!payload) return std::nullopt;
     auto j = json::parse(*payload, nullptr, false);
     if (j.is_discarded() || !j.contains(claim) || !j[claim].is_string()) return std::nullopt;

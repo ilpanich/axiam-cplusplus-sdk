@@ -186,7 +186,7 @@ struct SsfReceiver::State {
                     string_member(k, "crv") != "Ed25519" || !detail::jose::jwk_alg_accepted(k)) {
                     continue;
                 }
-                const auto raw = base64url_decode(string_member(k, "x"));
+                const auto raw = detail::jose::decode_b64url(string_member(k, "x"));
                 if (raw && raw->size() == 32) fresh[string_member(k, "kid")] = *raw;
             }
         }
@@ -247,7 +247,7 @@ namespace {
 
 /// A base64url segment that decodes to a JSON object.
 std::optional<nlohmann::json> json_object_of(const std::string& part) {
-    const auto bytes = base64url_decode(part);
+    const auto bytes = detail::jose::decode_b64url(part);
     if (!bytes) return std::nullopt;
     auto j = nlohmann::json::parse(*bytes, nullptr, false);
     if (!j.is_object()) return std::nullopt;
@@ -275,7 +275,7 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     const std::string signing_input = set.substr(0, dot2);
     const auto header = json_object_of(set.substr(0, dot1));
     const auto claims = json_object_of(set.substr(dot1 + 1, dot2 - dot1 - 1));
-    const auto signature = base64url_decode(set.substr(dot2 + 1));
+    const auto signature = detail::jose::decode_b64url(set.substr(dot2 + 1));
     if (!header || !claims || !signature) {
         refuse(SetFailureReason::kMalformed, "a part is not base64url-encoded JSON");
     }
