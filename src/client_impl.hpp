@@ -309,7 +309,7 @@ struct Client::Impl {
     void ensure_not_logged_out() {
         std::lock_guard<std::mutex> lock(state_mtx);
         if (logged_out) {
-            throw AuthError("no active session: this client logged out — call login() again");
+            throw AuthError("no active session: this client logged out or its token was ended — sign in again");
         }
     }
 

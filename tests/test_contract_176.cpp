@@ -87,6 +87,25 @@ AXIAM_TEST("1.76: reserved characters in a path value stay in one segment") {
     AXIAM_CHECK(query_of(f.state->last().url).empty());
 }
 
+// §27.4 rule 2, "Three are text": these three parameters are not UUIDs.
+AXIAM_TEST("1.76: the three text path parameters reach the wire") {
+    auto f = signed_in(204, "");
+    f.client.users().delete_mfa_method(kId, "totp");
+    AXIAM_CHECK(path_of(f.state->last().url) ==
+                "/api/v1/users/" + std::string(kId) + "/mfa-methods/totp");
+
+    auto g = signed_in(204, "");
+    g.client.privacy().withdraw_scope_consent("https://app.example.test/client?v=1");
+    AXIAM_CHECK(path_of(g.state->last().url).find(
+                    "/https%3A%2F%2Fapp.example.test%2Fclient%3Fv%3D1") != std::string::npos);
+    AXIAM_CHECK(query_of(g.state->last().url).empty());
+
+    auto h = signed_in(200, "");
+    const std::string token = axtest::random_secret("exp.");
+    h.client.privacy().download_export(token + "+a/b");
+    AXIAM_CHECK(path_of(h.state->last().url) == "/api/v1/account/export/" + token + "%2Ba%2Fb");
+}
+
 AXIAM_TEST("1.76: the template lists are bare arrays and keep unknown kind and source") {
     const json view = {{"kind", "a_later_kind"},   {"source", "a_later_source"},
                        {"subject", "s"},           {"html_body", "<p>h</p>"},
