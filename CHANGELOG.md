@@ -10,7 +10,30 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  That re-vendor changed neither the SDK's API nor `CONTRACT.md`; the one below replaces both.
+
+### Added: the management surface of contract 1.76 (AXIAM 1.9.0)
+
+- Re-vendored `CONTRACT.md` (1.76), `openapi.json` and `management-registry.json`: 216 operations in
+  30 namespaces. New are `email_templates()` (eight operations) and
+  `privacy().get_oidc_consent_client()`; they need AXIAM 1.9.0 or later.
+- New optional members: `tokens_valid_after`, `AccountLockReport::address_history` (personal data),
+  `link_deletion_grace_days`, and `algorithm` on the passkey models, `WebauthnCredential` included.
+- **Upgrade note, rebuild required** (SONAME `libaxiam_cpp.so.9`): `AccountLockReport`,
+  `ComplianceReportEntry`, `CredentialResponse`, `MfaMethodResponse`, `DirectoryConfig`,
+  `SetDirectoryConfig`, `UpdateDirectoryConfig`, `ServiceAccount`, `ServiceAccountResponse` and
+  `WebauthnCredential` grew. Members assigned by name need no change.
+
+### Changed: the client-side clauses of contract 1.76
+
+- `service_accounts().rotate_secret()` drops the device-login token the client holds when it belongs
+  to the rotated account (CONTRACT §12.1). The rotation ends that token; before, the client went on
+  sending it.
+- A management path value of `""`, `"."` or `".."` throws `std::invalid_argument` before the request,
+  as do such a UMA resource id and SSF stream id. `"."` and `".."` are dot segments, which the HTTP
+  stack resolves, so the request could reach another route.
+- `SetEmailTemplateRequest` has no default constructor: all three texts are required.
+- `DirectoryConfig::to_input()` carries `link_deletion_grace_days`.
 
 ### Fixed: stricter base64url decoding (H-050)
 

@@ -12,12 +12,12 @@ checks, JWKS verification, and framework-agnostic route guards.
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.75 (§34.19), with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
+**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.76 (§34.20), with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
 
 Manifest pruning: not offered in any namespace (§27.10) — a manifest's `apply` never deletes, so a
 resource omitted from it is left alone, `network` included.
 
-Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **207 operations across 29 namespaces**.
+Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **216 operations across 30 namespaces** (207 across 29 before contract 1.76).
 
 Contract 1.59 (§34, the cross-SDK review of those ports) changes no wire shape; this SDK
 implements its clarifications and follow-up F-59-11: `ssf.poll` never keeps a `jti` it does
@@ -67,6 +67,13 @@ TLS state, and reports what it does through `axiam::post_quantum_kex_available()
 `Client::post_quantum_kex_available()` (`{ rest }`) and `Client::negotiated_key_exchange_group()`. There is no
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
 [Post-quantum key exchange](#post-quantum-key-exchange-contract-170-§62).
+
+Contract 1.76 (§34.20; AXIAM 1.9.0): the new operations (`email_templates()`, eight, and
+`privacy().get_oidc_consent_client()`) and the new optional members need **AXIAM 1.9.0 or later**.
+A device-login token is dropped when this client rotates that account's secret (§12.1). A management
+path value, UMA resource id or SSF stream id of `""`, `"."` or `".."` throws `std::invalid_argument`
+before anything is sent. `SetEmailTemplateRequest` cannot be built without its three texts. Nothing
+here can cancel a manifest `apply`, so the §27.6.1 cancellation rule has nothing to do.
 
 Contract 1.74 (§34.18, security audit 2026-12-16 remediation) is implemented for what this SDK ships: (a) the optional
 `current_password` step-up (`Sensitive<std::string>`, §5.2 rule 4) on `users.update`, `users.delete_mfa_method`,
@@ -743,7 +750,9 @@ is one option on the single `Client::Builder`, and a compile-time gate would
 mean splitting `Client` into two types, a break no other part of 1.51 asks for. There is **no refresh token** for this credential (a server
 decision, D-6 of the dogfooding remediation plan): a later `401` on it is
 surfaced as `AuthError` with **no** refresh attempt, and the caller
-re-authenticates by calling `authenticate_device()` again. A `429` (the
+re-authenticates by calling `authenticate_device()` again. `service_accounts().rotate_secret()` for
+the account that token belongs to ends it (contract 1.76), so the client drops it: the next call that
+needs a session throws `AuthError` with no request, until you sign in again. A `429` (the
 per-client-IP rate limit) is `NetworkError`, not `AuthError`, and is never
 retried by this call.
 
@@ -2170,7 +2179,7 @@ sign path, in both directions. Worked example, including a transport skeleton:
 
 ## §27 Management API
 
-207 operations across 29 namespaces, reached through namespace handles that sit
+216 operations across 30 namespaces, reached through namespace handles that sit
 directly on the client — the form §27.3's C++ row specifies:
 
 ```cpp
@@ -2206,7 +2215,7 @@ makes committed generated code trustworthy rather than merely convenient.
 **It sits on the SDK's existing request path** (§27.8), not beside it. Every
 operation inherits §5's tenant/org headers, §6's TLS floor, §9's single-flight
 refresh, §16's retry policy and §19's telemetry by construction. An SDK whose
-management layer opened its own connection would have 206 endpoints outside its
+management layer opened its own connection would have 216 endpoints outside its
 own refresh guard; the suite asserts against that by driving the fake transport
 at the bottom of a real client, so a §27.8 violation fails the tests rather than
 passing them.
@@ -2222,7 +2231,7 @@ return fewer rows than asked for and still have more. A bare JSON array response
 is not a page and is never modelled as one; those operations return
 `std::vector`.
 
-**Searching a list (§27.4 rule 4).** All twenty paginated operations take an
+**Searching a list (§27.4 rule 4).** All 27 paginated operations take an
 optional free-text term, matched case-insensitively by the **server** against the
 identifying fields of whatever is being listed — a name or username, plus the
 record id, so a UUID pasted out of a log line finds its row. `total` then counts
