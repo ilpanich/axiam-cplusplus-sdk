@@ -2472,6 +2472,10 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   Only a change of `inherit` alone, on the same scope, unassigns before it assigns. **If the
   process ends between the two calls, the subject holds neither binding until the next `apply`.**
   If the role has a `deny` grant, losing it for that time widens the subject's access.
+  **Never run two `plan` / `apply` calls at once on one client, or against one tenant** (§27.6.1);
+  the SDK does not make them wait for each other. The second can read the gap of that change and
+  plan a `Create` without the binding's `tenant_scope`, which widens the role. For the same reason,
+  after a change whose assign and restore both failed, run `plan` and look before you apply again.
   A manifest does not state `tenant_scope`: an `Update` keeps the assignment's own, and a
   `Create` for a subject that already holds the role copies theirs when they all agree and
   refuses (`ManifestError`, before any write) when they differ. A `Create` for a subject that
