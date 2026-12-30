@@ -621,8 +621,12 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
     std::transform(scheme.begin(), scheme.end(), scheme.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (scheme != "amqps") {
-        throw AuthError("amqps_endpoint: scheme '" + scheme +
-                        "' is refused; the broker URL must be amqps:// and there is no plaintext "
+        // Only a known scheme is named: whatever else stands before "://" may be a password.
+        const std::string named = (scheme == "amqp" || scheme == "http" || scheme == "https")
+                                      ? "scheme '" + scheme + "' is refused"
+                                      : std::string("the scheme is refused");
+        throw AuthError("amqps_endpoint: " + named +
+                        "; the broker URL must be amqps:// and there is no plaintext "
                         "fallback and no loopback exception (CONTRACT.md §8b rules 1, 5 and 8)");
     }
 

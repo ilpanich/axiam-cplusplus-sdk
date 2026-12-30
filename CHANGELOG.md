@@ -38,7 +38,7 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 ### Fixed: a refused broker URL is no longer repeated in the error
 
 - `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
-  it refused.
+  it refused. The scheme is now named only when it is `amqp`, `http` or `https`.
 
 ### Changed: the client-side clauses of contract 1.76
 

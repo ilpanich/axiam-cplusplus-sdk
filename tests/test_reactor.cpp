@@ -16,6 +16,8 @@
 //  3. Freshness is two-sided. A future timestamp is not "extra fresh"; it is the
 //     shape of a captured message held for later.
 
+#include <cctype>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -971,12 +973,16 @@ AXIAM_TEST("amqps guard: the scheme comparison is case-insensitive") {
 
 // §8b (contract 1.76): the URL may carry a password, so no refusal repeats it.
 AXIAM_TEST("amqps guard: a refused URL is never repeated in the error") {
-    const std::string password = axtest::random_secret("pw.");
+    std::string password = axtest::random_secret("pw.");
+    std::transform(password.begin(), password.end(), password.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const std::string userinfo = "user:" + password + "@";
     for (const std::string& url :
          {"amqp://" + userinfo + "broker", "amqps:" + userinfo + "broker",
           "amqps://" + userinfo, "amqps://" + userinfo + "[::1",
-          "amqps://" + userinfo + "broker:0"}) {
+          "amqps://" + userinfo + "broker:0",
+          // no "//" after the user name: the password stands where a scheme would
+          "u:" + password + "://broker", password + "://broker"}) {
         std::string what;
         try {
             axiam::amqps_endpoint(url);
