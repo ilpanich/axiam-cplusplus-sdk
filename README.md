@@ -87,7 +87,7 @@ Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) 
 `KeyAlgorithm::Unknown` (whose text is not kept, exactly like `CertificateType`, §27.13 rule 2) rather than failing the response;
 (c) request builders take both new values, and a decoded `Unknown` is refused locally with `std::invalid_argument` before any
 request (§34.4 R-22); (d) and (e) hold over the libcurl + OpenSSL transport, see [TLS & mTLS](#tls--mtls-§6--§61). The two
-enumerators sit ahead of `Unknown`, which renumbers it, so that release took the ABI to 7; it is 8 now (`libaxiam_cpp.so.8`). For a `Server` certificate a
+enumerators sit ahead of `Unknown`, which renumbers it, so that release took the ABI to 7; it is 9 now (`libaxiam_cpp.so.9`). For a `Server` certificate a
 browser will validate, issue `EcdsaP384` (or `Rsa4096`): browsers refuse an Ed25519 certificate and a P-521 TLS leaf.
 
 Contract 1.64 (§34.8) is the **1.1.2** release and ports one rule: a `429 rate_limit_exceeded` on a
@@ -158,7 +158,7 @@ the AXIAM platform releases, also add members, and the ABI bump below covers the
 The shared library's `SOVERSION` is its ABI version and moves independently of that SemVer: a
 public type that grows (as `ApplyReport`, `PlannedChange`, `ManifestEntity` and `ConflictError`
 did in 1.1.0, `PageRequest` in 1.1.1, and `OAuthProtocolError` and `NetworkReplyProfile` in 1.1.2, and the generated management structs of contract 1.65, and `AuditLogEntry` and `JwtVerification` in 1.4.0) bumps it, so
-the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, the next one (which grows `AuthenticatorOptions`, `AxiamUser`, `TlsConfig` and `PlannedChange`) installs `libaxiam_cpp.so.8`, and a binary built
+the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, the next one (which grows `AuthenticatorOptions`, `AxiamUser`, `TlsConfig` and `PlannedChange`) installs `libaxiam_cpp.so.8`, the contract-1.76 one (grown management models and `WebauthnCredential`) installs `libaxiam_cpp.so.9`, and a binary built
 against an earlier ABI must be rebuilt rather than loaded against it.
 
 Sections are named individually rather than folded into ranges: widening a

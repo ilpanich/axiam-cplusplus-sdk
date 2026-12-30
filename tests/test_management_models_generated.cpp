@@ -22,9 +22,24 @@ namespace {
 // error in template argument list") points at the use site rather than the directive.
 using namespace axiam::management;
 
+AXIAM_TEST("management model AddressChange round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"})json");
+
+    const auto value = wire.get<AddressChange>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<AddressChange>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model AccountLockReport round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
+        R"json({"address_history": [{"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"}], "change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
 
     const auto value = wire.get<AccountLockReport>();
     const nlohmann::json encoded = value;
@@ -249,7 +264,7 @@ AXIAM_TEST("management model CimdPolicy round-trips without losing a field") {
 
 AXIAM_TEST("management model ComplianceReportEntry round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"aaguid": "11111111-1111-4111-8111-111111111111", "authenticator_name": "example", "compliant": true, "credential_id": "11111111-1111-4111-8111-111111111111", "name": "example", "reason": "example", "user_id": "11111111-1111-4111-8111-111111111111"})json");
+        R"json({"aaguid": "11111111-1111-4111-8111-111111111111", "algorithm": "example", "authenticator_name": "example", "compliant": true, "credential_id": "11111111-1111-4111-8111-111111111111", "name": "example", "reason": "example", "user_id": "11111111-1111-4111-8111-111111111111"})json");
 
     const auto value = wire.get<ComplianceReportEntry>();
     const nlohmann::json encoded = value;
@@ -259,6 +274,21 @@ AXIAM_TEST("management model ComplianceReportEntry round-trips without losing a 
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<ComplianceReportEntry>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model ConsentClientInfo round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"client_id": "example", "name": "example", "redirect_origins": ["example"], "verified": true})json");
+
+    const auto value = wire.get<ConsentClientInfo>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<ConsentClientInfo>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -774,7 +804,7 @@ AXIAM_TEST("management model UserAttributeMap round-trips without losing a field
 
 AXIAM_TEST("management model DirectoryConfig round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
 
     const auto value = wire.get<DirectoryConfig>();
     const nlohmann::json encoded = value;
@@ -859,6 +889,21 @@ AXIAM_TEST("management model EmailConfigOverride round-trips without losing a fi
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<EmailConfigOverride>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model EmailTemplateView round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
+
+    const auto value = wire.get<EmailTemplateView>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<EmailTemplateView>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -1209,7 +1254,7 @@ AXIAM_TEST("management model MdsStatusResponse round-trips without losing a fiel
 
 AXIAM_TEST("management model MfaMethodResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"created_at": "example", "last_used_at": "example", "method_id": "example", "method_type": "Totp", "name": "example"})json");
+        R"json({"algorithm": "example", "created_at": "example", "last_used_at": "example", "method_id": "example", "method_type": "Totp", "name": "example"})json");
 
     const auto value = wire.get<MfaMethodResponse>();
     const nlohmann::json encoded = value;
@@ -1749,7 +1794,7 @@ AXIAM_TEST("management model RoleGroupAssignment round-trips without losing a fi
 
 AXIAM_TEST("management model ServiceAccountResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"})json");
 
     const auto value = wire.get<ServiceAccountResponse>();
     const nlohmann::json encoded = value;
@@ -1764,7 +1809,7 @@ AXIAM_TEST("management model ServiceAccountResponse round-trips without losing a
 
 AXIAM_TEST("management model RoleServiceAccountAssignment round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "service_account": {"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"]})json");
+        R"json({"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "service_account": {"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"]})json");
 
     const auto value = wire.get<RoleServiceAccountAssignment>();
     const nlohmann::json encoded = value;
@@ -2109,7 +2154,7 @@ AXIAM_TEST("management model SessionResponse round-trips without losing a field"
 
 AXIAM_TEST("management model SetDirectoryConfig round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"base_dn": "example", "bind_dn": "example", "bind_secret": "example", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "trust_anchors_pem": ["example"], "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "bind_secret": "example", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "trust_anchors_pem": ["example"], "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
 
     const auto value = wire.get<SetDirectoryConfig>();
     const nlohmann::json encoded = value;
@@ -2119,6 +2164,21 @@ AXIAM_TEST("management model SetDirectoryConfig round-trips without losing a fie
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<SetDirectoryConfig>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model SetEmailTemplateRequest round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"html_body": "example", "subject": "example", "text_body": "example"})json");
+
+    const auto value = wire.get<SetEmailTemplateRequest>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<SetEmailTemplateRequest>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -2319,7 +2379,7 @@ AXIAM_TEST("management model UnlockRequest round-trips without losing a field") 
 
 AXIAM_TEST("management model UnlockResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
+        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"address_history": [{"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"}], "change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
 
     const auto value = wire.get<UnlockResponse>();
     const nlohmann::json encoded = value;
@@ -2334,7 +2394,7 @@ AXIAM_TEST("management model UnlockResponse round-trips without losing a field")
 
 AXIAM_TEST("management model UpdateDirectoryConfig round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"base_dn": "example", "bind_dn": "example", "bind_secret": "example", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "trust_anchors_pem": ["example"], "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "bind_secret": "example", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "trust_anchors_pem": ["example"], "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
 
     const auto value = wire.get<UpdateDirectoryConfig>();
     const nlohmann::json encoded = value;
@@ -3761,6 +3821,91 @@ AXIAM_TEST("management enum SsfSubjectFormat maps every value both ways") {
     AXIAM_CHECK(j.get<SsfSubjectFormat>() == SsfSubjectFormat::IssSub);
 }
 
+AXIAM_TEST("management enum TemplateKind maps every value both ways") {
+    AXIAM_CHECK(to_wire(TemplateKind::Activation) == "activation");
+    AXIAM_CHECK(template_kind_from_wire("activation") == TemplateKind::Activation);
+    AXIAM_CHECK(to_wire(TemplateKind::PasswordReset) == "password_reset");
+    AXIAM_CHECK(template_kind_from_wire("password_reset") == TemplateKind::PasswordReset);
+    AXIAM_CHECK(to_wire(TemplateKind::MfaSetupReminder) == "mfa_setup_reminder");
+    AXIAM_CHECK(template_kind_from_wire("mfa_setup_reminder") == TemplateKind::MfaSetupReminder);
+    AXIAM_CHECK(to_wire(TemplateKind::AdminNotification) == "admin_notification");
+    AXIAM_CHECK(template_kind_from_wire("admin_notification") == TemplateKind::AdminNotification);
+    AXIAM_CHECK(to_wire(TemplateKind::DeletionScheduled) == "deletion_scheduled");
+    AXIAM_CHECK(template_kind_from_wire("deletion_scheduled") == TemplateKind::DeletionScheduled);
+    AXIAM_CHECK(to_wire(TemplateKind::ExportReady) == "export_ready");
+    AXIAM_CHECK(template_kind_from_wire("export_ready") == TemplateKind::ExportReady);
+    AXIAM_CHECK(to_wire(TemplateKind::CibaApproval) == "ciba_approval");
+    AXIAM_CHECK(template_kind_from_wire("ciba_approval") == TemplateKind::CibaApproval);
+    AXIAM_CHECK(to_wire(TemplateKind::EmailChangeNotice) == "email_change_notice");
+    AXIAM_CHECK(template_kind_from_wire("email_change_notice") == TemplateKind::EmailChangeNotice);
+    AXIAM_CHECK(to_wire(TemplateKind::FederationLinked) == "federation_linked");
+    AXIAM_CHECK(template_kind_from_wire("federation_linked") == TemplateKind::FederationLinked);
+    AXIAM_CHECK(to_wire(TemplateKind::FederationLinkInvitation) == "federation_link_invitation");
+    AXIAM_CHECK(template_kind_from_wire("federation_link_invitation") == TemplateKind::FederationLinkInvitation);
+    AXIAM_CHECK(to_wire(TemplateKind::FederationUnlinked) == "federation_unlinked");
+    AXIAM_CHECK(template_kind_from_wire("federation_unlinked") == TemplateKind::FederationUnlinked);
+    AXIAM_CHECK(to_wire(TemplateKind::PasswordChanged) == "password_changed");
+    AXIAM_CHECK(template_kind_from_wire("password_changed") == TemplateKind::PasswordChanged);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(template_kind_from_wire("__not_a_template_kind__") == TemplateKind::Unknown);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::Activation);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::PasswordReset);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::MfaSetupReminder);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::AdminNotification);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::DeletionScheduled);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::ExportReady);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::CibaApproval);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::EmailChangeNotice);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::FederationLinked);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::FederationLinkInvitation);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::FederationUnlinked);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::PasswordChanged);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(TemplateKind::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(TemplateKind::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = TemplateKind::Activation;
+    AXIAM_CHECK(j.get<std::string>() == "activation");
+    AXIAM_CHECK(j.get<TemplateKind>() == TemplateKind::Activation);
+}
+
+AXIAM_TEST("management enum TemplateSource maps every value both ways") {
+    AXIAM_CHECK(to_wire(TemplateSource::Tenant) == "tenant");
+    AXIAM_CHECK(template_source_from_wire("tenant") == TemplateSource::Tenant);
+    AXIAM_CHECK(to_wire(TemplateSource::Organization) == "organization");
+    AXIAM_CHECK(template_source_from_wire("organization") == TemplateSource::Organization);
+    AXIAM_CHECK(to_wire(TemplateSource::Builtin) == "builtin");
+    AXIAM_CHECK(template_source_from_wire("builtin") == TemplateSource::Builtin);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(template_source_from_wire("__not_a_template_source__") == TemplateSource::Unknown);
+    AXIAM_CHECK(TemplateSource::Unknown != TemplateSource::Tenant);
+    AXIAM_CHECK(TemplateSource::Unknown != TemplateSource::Organization);
+    AXIAM_CHECK(TemplateSource::Unknown != TemplateSource::Builtin);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(TemplateSource::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(TemplateSource::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = TemplateSource::Tenant;
+    AXIAM_CHECK(j.get<std::string>() == "tenant");
+    AXIAM_CHECK(j.get<TemplateSource>() == TemplateSource::Tenant);
+}
+
 AXIAM_TEST("management enum TenantKind maps every value both ways") {
     AXIAM_CHECK(to_wire(TenantKind::Standard) == "standard");
     AXIAM_CHECK(tenant_kind_from_wire("standard") == TenantKind::Standard);
@@ -4115,8 +4260,8 @@ AXIAM_TEST("management scopes: re-scoping returns a new handle (§27.4 rule 3)")
 }
 
 AXIAM_TEST("management service_accounts: re-scoping returns a new handle (§27.4 rule 3)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
     auto mgmt = fixture.client.management();
     auto handle = mgmt.service_accounts();
 
@@ -4292,9 +4437,28 @@ AXIAM_TEST("management email_config: re-scoping returns a new handle (§27.4 rul
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-config");
 }
 
+AXIAM_TEST("management email_templates: re-scoping returns a new handle (§27.4 rule 3)") {
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json",
+                                              200, R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json");
+    auto mgmt = fixture.client.management();
+    auto handle = mgmt.email_templates();
+
+    // The re-scoped handle is a DIFFERENT object. On a management surface a handle that mutated
+    // in place would not merely read the wrong tenant -- an unrelated code path re-scoping a
+    // shared handle would WRITE to it.
+    auto elsewhere = handle.in_org("22222222-2222-4222-8222-222222222222").for_tenant("33333333-3333-4333-8333-333333333333");
+    (void) elsewhere.list_org();
+    // This route substitutes at least one of the two.
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/22222222-2222-4222-8222-222222222222/email-templates");
+
+    // The original still points where it did.
+    (void) handle.list_org();
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates");
+}
+
 AXIAM_TEST("management directory: re-scoping returns a new handle (§27.4 rule 3)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json",
-                                              200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json",
+                                              200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
     auto mgmt = fixture.client.management();
     auto handle = mgmt.directory();
 
@@ -4664,8 +4828,8 @@ AXIAM_TEST("management scopes: client.scopes() and management().scopes() are equ
 }
 
 AXIAM_TEST("management service_accounts: client.service_accounts() and management().service_accounts() are equivalent (§27.2 rule 4)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
 
     // §27.2 rule 4: "where an SDK offers both, the two MUST return equivalent handles".
     // Equivalent means the same request, not merely the same type -- so this compares the
@@ -4816,9 +4980,26 @@ AXIAM_TEST("management email_config: client.email_config() and management().emai
     AXIAM_CHECK(direct_path == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-config");
 }
 
+AXIAM_TEST("management email_templates: client.email_templates() and management().email_templates() are equivalent (§27.2 rule 4)") {
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json",
+                                              200, R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json");
+
+    // §27.2 rule 4: "where an SDK offers both, the two MUST return equivalent handles".
+    // Equivalent means the same request, not merely the same type -- so this compares the
+    // method and path each actually put on the wire.
+    (void) fixture.client.email_templates().list_org();
+    const auto direct_method = fixture.state->last().method;
+    const auto direct_path = axtest::mgmt::path_of(fixture.state->last().url);
+
+    (void) fixture.client.management().email_templates().list_org();
+    AXIAM_CHECK(fixture.state->last().method == direct_method);
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == direct_path);
+    AXIAM_CHECK(direct_path == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates");
+}
+
 AXIAM_TEST("management directory: client.directory() and management().directory() are equivalent (§27.2 rule 4)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json",
-                                              200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json",
+                                              200, R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
 
     // §27.2 rule 4: "where an SDK offers both, the two MUST return equivalent handles".
     // Equivalent means the same request, not merely the same type -- so this compares the
@@ -5020,7 +5201,7 @@ AXIAM_TEST("management platform: client.platform() and management().platform() a
     AXIAM_CHECK(direct_path == "/health");
 }
 
-// §27.9: 172 models, 46 enums and 29 namespaces are covered above. Counted from the test
+// §27.9: 176 models, 48 enums and 30 namespaces are covered above. Counted from the test
 // registry rather than restated as a literal on both sides -- a case dropped by a bad
 // regeneration would still satisfy a tautology, and fails this instead.
 AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
@@ -5039,10 +5220,10 @@ AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
             ++equivalents;
         }
     }
-    AXIAM_CHECK(round_trips == 172);
-    AXIAM_CHECK(enum_maps == 46);
-    AXIAM_CHECK(rescopes == 29);
-    AXIAM_CHECK(equivalents == 29);
+    AXIAM_CHECK(round_trips == 176);
+    AXIAM_CHECK(enum_maps == 48);
+    AXIAM_CHECK(rescopes == 30);
+    AXIAM_CHECK(equivalents == 30);
 }
 
 }  // namespace

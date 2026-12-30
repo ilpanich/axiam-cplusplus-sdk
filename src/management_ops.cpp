@@ -1628,6 +1628,101 @@ EmailTestResult EmailConfigApi::test_tenant() {
     return Transport::decode<EmailTestResult>(response, "email_config.test_tenant");
 }
 
+EmailTemplatesApi::EmailTemplatesApi(std::shared_ptr<Transport> transport, CallScope scope)
+    : transport_(std::move(transport)), scope_(std::move(scope)) {}
+
+// A COPY, not a mutation. §27.4 rule 3: an administrator holding a handle to their own tenant
+// should not find it repointed at someone else's because an unrelated code path re-scoped a
+// shared object -- and on a management surface that failure mode writes to the wrong tenant
+// rather than merely reading.
+EmailTemplatesApi EmailTemplatesApi::in_org(std::string org) const {
+    CallScope next = scope_;
+    next.org_id = std::move(org);
+    return EmailTemplatesApi(transport_, std::move(next));
+}
+
+EmailTemplatesApi EmailTemplatesApi::for_tenant(std::string tenant) const {
+    CallScope next = scope_;
+    next.tenant_id = std::move(tenant);
+    return EmailTemplatesApi(transport_, std::move(next));
+}
+
+std::vector<EmailTemplateView> EmailTemplatesApi::list_org() {
+    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("email_templates.list_org", "GET", "/api/v1/organizations/{org_id}/email-templates",
+                                            values, query, payload);
+
+    return Transport::decode<std::vector<EmailTemplateView>>(response, "email_templates.list_org");
+}
+
+EmailTemplateView EmailTemplatesApi::get_org(const std::string& kind) {
+    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("email_templates.get_org", "GET", "/api/v1/organizations/{org_id}/email-templates/{kind}",
+                                            values, query, payload);
+
+    return Transport::decode<EmailTemplateView>(response, "email_templates.get_org");
+}
+
+EmailTemplateView EmailTemplatesApi::set_org(const std::string& kind, const SetEmailTemplateRequest& body) {
+    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = nlohmann::json(body);
+    const auto response = transport_->send("email_templates.set_org", "PUT", "/api/v1/organizations/{org_id}/email-templates/{kind}",
+                                            values, query, payload);
+
+    return Transport::decode<EmailTemplateView>(response, "email_templates.set_org");
+}
+
+void EmailTemplatesApi::delete_org(const std::string& kind) {
+    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    transport_->send("email_templates.delete_org", "DELETE", "/api/v1/organizations/{org_id}/email-templates/{kind}",
+                                            values, query, payload);
+}
+
+std::vector<EmailTemplateView> EmailTemplatesApi::list_tenant(const std::string& tenant_id) {
+    const std::vector<PathValue> values{{"tenant_id", tenant_id}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("email_templates.list_tenant", "GET", "/api/v1/tenants/{tenant_id}/email-templates",
+                                            values, query, payload);
+
+    return Transport::decode<std::vector<EmailTemplateView>>(response, "email_templates.list_tenant");
+}
+
+EmailTemplateView EmailTemplatesApi::get_tenant(const std::string& tenant_id, const std::string& kind) {
+    const std::vector<PathValue> values{{"tenant_id", tenant_id}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("email_templates.get_tenant", "GET", "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+                                            values, query, payload);
+
+    return Transport::decode<EmailTemplateView>(response, "email_templates.get_tenant");
+}
+
+EmailTemplateView EmailTemplatesApi::set_tenant(const std::string& tenant_id, const std::string& kind, const SetEmailTemplateRequest& body) {
+    const std::vector<PathValue> values{{"tenant_id", tenant_id}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = nlohmann::json(body);
+    const auto response = transport_->send("email_templates.set_tenant", "PUT", "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+                                            values, query, payload);
+
+    return Transport::decode<EmailTemplateView>(response, "email_templates.set_tenant");
+}
+
+void EmailTemplatesApi::delete_tenant(const std::string& tenant_id, const std::string& kind) {
+    const std::vector<PathValue> values{{"tenant_id", tenant_id}, {"kind", kind}};
+    const std::vector<QueryValue> query{};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    transport_->send("email_templates.delete_tenant", "DELETE", "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+                                            values, query, payload);
+}
+
 DirectoryApi::DirectoryApi(std::shared_ptr<Transport> transport, CallScope scope)
     : transport_(std::move(transport)), scope_(std::move(scope)) {}
 
@@ -2487,6 +2582,16 @@ std::vector<ConsentView> PrivacyApi::list_consents() {
     return Transport::decode<std::vector<ConsentView>>(response, "privacy.list_consents");
 }
 
+ConsentClientInfo PrivacyApi::get_oidc_consent_client(const std::string& client_id, const std::optional<std::string>& redirect_uri) {
+    const std::vector<PathValue> values{};
+    const std::vector<QueryValue> query{{"client_id", client_id}, {"redirect_uri", redirect_uri}};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("privacy.get_oidc_consent_client", "GET", "/api/v1/account/consents/oidc-client",
+                                            values, query, payload);
+
+    return Transport::decode<ConsentClientInfo>(response, "privacy.get_oidc_consent_client");
+}
+
 void PrivacyApi::grant_scope_consent(const GrantScopeConsent& body) {
     const std::vector<PathValue> values{};
     const std::vector<QueryValue> query{};
@@ -2633,6 +2738,10 @@ EmailConfigApi ManagementApi::email_config() const {
     return EmailConfigApi(transport_, scope_);
 }
 
+EmailTemplatesApi ManagementApi::email_templates() const {
+    return EmailTemplatesApi(transport_, scope_);
+}
+
 DirectoryApi ManagementApi::directory() const {
     return DirectoryApi(transport_, scope_);
 }
@@ -2686,7 +2795,7 @@ PlatformApi ManagementApi::platform() const {
 namespace axiam {
 
 // The one place the §27 surface is attached to a Client. Defined here rather than in client.cpp
-// so that translation unit keeps knowing nothing about the 207 generated operations.
+// so that translation unit keeps knowing nothing about the 216 generated operations.
 management::ManagementApi Client::management() {
     p_->ensure_open();
     management::CallScope scope;
@@ -2764,6 +2873,10 @@ management::NotificationRulesApi Client::notification_rules() {
 
 management::EmailConfigApi Client::email_config() {
     return management().email_config();
+}
+
+management::EmailTemplatesApi Client::email_templates() {
+    return management().email_templates();
 }
 
 management::DirectoryApi Client::directory() {

@@ -215,14 +215,14 @@ AXIAM_TEST("§36.8 (1): no method reaches POST /api/v1/network/decide, and the r
     for (auto it = ops.begin(); it != ops.end(); ++it) {
         AXIAM_CHECK(it.value().at("path").get<std::string>().find("decide") == std::string::npos);
     }
-    // 207 operations across 29 namespaces (§34.6 (l), (s)).
+    // 216 operations across 30 namespaces (§34.6 (l), (s); contract 1.76).
     std::size_t total = 0;
     for (const auto& ns : registry.at("namespaces")) total += ns.at("operations").size();
-    AXIAM_CHECK(total == 207 && registry.at("namespaces").size() == 29);
+    AXIAM_CHECK(total == 216 && registry.at("namespaces").size() == 30);
 }
 
-AXIAM_TEST("§36.8 (1): the eleven replace_* and sparse counts of §27.4 rule 5 are the registry's") {
-    // §34.6 (o): the registry holds eleven `replace` operations, the three network PUTs among
+AXIAM_TEST("§36.8 (1): the thirteen replace_* and sparse counts of §27.4 rule 5 are the registry's") {
+    // §34.6 (o): the registry holds thirteen `replace` operations, the three network PUTs among
     // them; this SDK generates the full-body input of each (REQUIRED_CTOR for the network ones).
     const auto registry = json::parse(read_repo_file("management-registry.json"));
     std::size_t replace = 0;
@@ -237,7 +237,7 @@ AXIAM_TEST("§36.8 (1): the eleven replace_* and sparse counts of §27.4 rule 5 
             }
         }
     }
-    AXIAM_CHECK(replace == 11);
+    AXIAM_CHECK(replace == 13);
     AXIAM_CHECK(network_replace ==
                 std::set<std::string>({"replace_policy", "replace_profile", "replace_segment"}));
 }

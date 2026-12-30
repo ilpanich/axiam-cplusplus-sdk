@@ -1588,6 +1588,104 @@ void from_json(const nlohmann::json& j, SsfSubjectFormat& value) {
     value = ssf_subject_format_from_wire(j.get<std::string>());
 }
 
+std::string to_wire(TemplateKind value) {
+    switch (value) {
+        case TemplateKind::Activation: return "activation";
+        case TemplateKind::PasswordReset: return "password_reset";
+        case TemplateKind::MfaSetupReminder: return "mfa_setup_reminder";
+        case TemplateKind::AdminNotification: return "admin_notification";
+        case TemplateKind::DeletionScheduled: return "deletion_scheduled";
+        case TemplateKind::ExportReady: return "export_ready";
+        case TemplateKind::CibaApproval: return "ciba_approval";
+        case TemplateKind::EmailChangeNotice: return "email_change_notice";
+        case TemplateKind::FederationLinked: return "federation_linked";
+        case TemplateKind::FederationLinkInvitation: return "federation_link_invitation";
+        case TemplateKind::FederationUnlinked: return "federation_unlinked";
+        case TemplateKind::PasswordChanged: return "password_changed";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case TemplateKind::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "activation";
+}
+
+TemplateKind template_kind_from_wire(const std::string& value) {
+    if (value == "activation") return TemplateKind::Activation;
+    if (value == "password_reset") return TemplateKind::PasswordReset;
+    if (value == "mfa_setup_reminder") return TemplateKind::MfaSetupReminder;
+    if (value == "admin_notification") return TemplateKind::AdminNotification;
+    if (value == "deletion_scheduled") return TemplateKind::DeletionScheduled;
+    if (value == "export_ready") return TemplateKind::ExportReady;
+    if (value == "ciba_approval") return TemplateKind::CibaApproval;
+    if (value == "email_change_notice") return TemplateKind::EmailChangeNotice;
+    if (value == "federation_linked") return TemplateKind::FederationLinked;
+    if (value == "federation_link_invitation") return TemplateKind::FederationLinkInvitation;
+    if (value == "federation_unlinked") return TemplateKind::FederationUnlinked;
+    if (value == "password_changed") return TemplateKind::PasswordChanged;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return TemplateKind::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(TemplateKind value) {
+    if (value == TemplateKind::Unknown) {
+        throw std::invalid_argument("TemplateKind: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const TemplateKind& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, TemplateKind& value) {
+    value = template_kind_from_wire(j.get<std::string>());
+}
+
+std::string to_wire(TemplateSource value) {
+    switch (value) {
+        case TemplateSource::Tenant: return "tenant";
+        case TemplateSource::Organization: return "organization";
+        case TemplateSource::Builtin: return "builtin";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case TemplateSource::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "tenant";
+}
+
+TemplateSource template_source_from_wire(const std::string& value) {
+    if (value == "tenant") return TemplateSource::Tenant;
+    if (value == "organization") return TemplateSource::Organization;
+    if (value == "builtin") return TemplateSource::Builtin;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return TemplateSource::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(TemplateSource value) {
+    if (value == TemplateSource::Unknown) {
+        throw std::invalid_argument("TemplateSource: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const TemplateSource& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, TemplateSource& value) {
+    value = template_source_from_wire(j.get<std::string>());
+}
+
 std::string to_wire(TenantKind value) {
     switch (value) {
         case TenantKind::Standard: return "standard";
@@ -1883,8 +1981,24 @@ SetDirectoryConfig::SetDirectoryConfig(bool enabled, DirectoryKind kind, std::st
 SsfStreamInput::SsfStreamInput(std::string receiver_client_id, std::string audience, SsfDeliveryMethod delivery_method, std::vector<SsfEventType> events_allowed)
     : audience(std::move(audience)), delivery_method(delivery_method), events_allowed(std::move(events_allowed)), receiver_client_id(std::move(receiver_client_id)) {}
 
+void to_json(nlohmann::json& j, const AddressChange& value) {
+    j = nlohmann::json::object();
+    j["changed_at"] = value.changed_at;
+    j["new_email"] = value.new_email;
+    j["old_email"] = value.old_email;
+}
+
+void from_json(const nlohmann::json& j, AddressChange& value) {
+    value.changed_at = j.at("changed_at").get<std::string>();
+    value.new_email = j.at("new_email").get<std::string>();
+    value.old_email = j.at("old_email").get<std::string>();
+}
+
 void to_json(nlohmann::json& j, const AccountLockReport& value) {
     j = nlohmann::json::object();
+    if (value.address_history) {
+        j["address_history"] = *value.address_history;
+    }
     j["change_id"] = value.change_id;
     j["changed_at"] = value.changed_at;
     if (value.current_email) {
@@ -1917,6 +2031,9 @@ void to_json(nlohmann::json& j, const AccountLockReport& value) {
 }
 
 void from_json(const nlohmann::json& j, AccountLockReport& value) {
+    if (auto it = j.find("address_history"); it != j.end() && !it->is_null()) {
+        value.address_history = it->get<std::vector<AddressChange>>();
+    }
     value.change_id = j.at("change_id").get<std::string>();
     value.changed_at = j.at("changed_at").get<std::string>();
     if (auto it = j.find("current_email"); it != j.end() && !it->is_null()) {
@@ -2337,6 +2454,9 @@ void to_json(nlohmann::json& j, const ComplianceReportEntry& value) {
     if (value.aaguid) {
         j["aaguid"] = *value.aaguid;
     }
+    if (value.algorithm) {
+        j["algorithm"] = *value.algorithm;
+    }
     if (value.authenticator_name) {
         j["authenticator_name"] = *value.authenticator_name;
     }
@@ -2353,6 +2473,9 @@ void from_json(const nlohmann::json& j, ComplianceReportEntry& value) {
     if (auto it = j.find("aaguid"); it != j.end() && !it->is_null()) {
         value.aaguid = it->get<std::string>();
     }
+    if (auto it = j.find("algorithm"); it != j.end() && !it->is_null()) {
+        value.algorithm = it->get<std::string>();
+    }
     if (auto it = j.find("authenticator_name"); it != j.end() && !it->is_null()) {
         value.authenticator_name = it->get<std::string>();
     }
@@ -2363,6 +2486,21 @@ void from_json(const nlohmann::json& j, ComplianceReportEntry& value) {
         value.reason = it->get<std::string>();
     }
     value.user_id = j.at("user_id").get<std::string>();
+}
+
+void to_json(nlohmann::json& j, const ConsentClientInfo& value) {
+    j = nlohmann::json::object();
+    j["client_id"] = value.client_id;
+    j["name"] = value.name;
+    j["redirect_origins"] = value.redirect_origins;
+    j["verified"] = value.verified;
+}
+
+void from_json(const nlohmann::json& j, ConsentClientInfo& value) {
+    value.client_id = j.at("client_id").get<std::string>();
+    value.name = j.at("name").get<std::string>();
+    value.redirect_origins = j.at("redirect_origins").get<std::vector<std::string>>();
+    value.verified = j.at("verified").get<bool>();
 }
 
 void to_json(nlohmann::json& j, const ConsentView& value) {
@@ -3367,6 +3505,9 @@ void to_json(nlohmann::json& j, const DirectoryConfig& value) {
     j["id"] = value.id;
     j["jit_provisioning"] = value.jit_provisioning;
     j["kind"] = send_wire(value.kind);
+    if (value.link_deletion_grace_days) {
+        j["link_deletion_grace_days"] = *value.link_deletion_grace_days;
+    }
     j["start_tls"] = value.start_tls;
     j["sync_interval_secs"] = value.sync_interval_secs;
     j["tenant_id"] = value.tenant_id;
@@ -3394,6 +3535,9 @@ void from_json(const nlohmann::json& j, DirectoryConfig& value) {
     value.id = j.at("id").get<std::string>();
     value.jit_provisioning = j.at("jit_provisioning").get<bool>();
     value.kind = directory_kind_from_wire(j.at("kind").get<std::string>());
+    if (auto it = j.find("link_deletion_grace_days"); it != j.end() && !it->is_null()) {
+        value.link_deletion_grace_days = axiam::detail::require_int(*it);
+    }
     value.start_tls = j.at("start_tls").get<bool>();
     value.sync_interval_secs = axiam::detail::require_int(j.at("sync_interval_secs"));
     value.tenant_id = j.at("tenant_id").get<std::string>();
@@ -3528,6 +3672,33 @@ void from_json(const nlohmann::json& j, EmailConfigOverride& value) {
     }
     if (auto it = j.find("reply_to"); it != j.end() && !it->is_null()) {
         value.reply_to = it->get<std::string>();
+    }
+}
+
+void to_json(nlohmann::json& j, const EmailTemplateView& value) {
+    j = nlohmann::json::object();
+    j["html_body"] = value.html_body;
+    j["kind"] = send_wire(value.kind);
+    j["placeholders"] = value.placeholders;
+    j["required_placeholders"] = value.required_placeholders;
+    j["source"] = send_wire(value.source);
+    j["subject"] = value.subject;
+    j["text_body"] = value.text_body;
+    if (value.updated_at) {
+        j["updated_at"] = *value.updated_at;
+    }
+}
+
+void from_json(const nlohmann::json& j, EmailTemplateView& value) {
+    value.html_body = j.at("html_body").get<std::string>();
+    value.kind = template_kind_from_wire(j.at("kind").get<std::string>());
+    value.placeholders = j.at("placeholders").get<std::vector<std::string>>();
+    value.required_placeholders = j.at("required_placeholders").get<std::vector<std::string>>();
+    value.source = template_source_from_wire(j.at("source").get<std::string>());
+    value.subject = j.at("subject").get<std::string>();
+    value.text_body = j.at("text_body").get<std::string>();
+    if (auto it = j.find("updated_at"); it != j.end() && !it->is_null()) {
+        value.updated_at = it->get<std::string>();
     }
 }
 
@@ -4110,6 +4281,9 @@ void from_json(const nlohmann::json& j, MdsStatusResponse& value) {
 
 void to_json(nlohmann::json& j, const MfaMethodResponse& value) {
     j = nlohmann::json::object();
+    if (value.algorithm) {
+        j["algorithm"] = *value.algorithm;
+    }
     j["created_at"] = value.created_at;
     if (value.last_used_at) {
         j["last_used_at"] = *value.last_used_at;
@@ -4120,6 +4294,9 @@ void to_json(nlohmann::json& j, const MfaMethodResponse& value) {
 }
 
 void from_json(const nlohmann::json& j, MfaMethodResponse& value) {
+    if (auto it = j.find("algorithm"); it != j.end() && !it->is_null()) {
+        value.algorithm = it->get<std::string>();
+    }
     value.created_at = j.at("created_at").get<std::string>();
     if (auto it = j.find("last_used_at"); it != j.end() && !it->is_null()) {
         value.last_used_at = it->get<std::string>();
@@ -5043,6 +5220,9 @@ void to_json(nlohmann::json& j, const ServiceAccountResponse& value) {
     j["name"] = value.name;
     j["status"] = send_wire(value.status);
     j["tenant_id"] = value.tenant_id;
+    if (value.tokens_valid_after) {
+        j["tokens_valid_after"] = *value.tokens_valid_after;
+    }
     j["updated_at"] = value.updated_at;
 }
 
@@ -5056,6 +5236,9 @@ void from_json(const nlohmann::json& j, ServiceAccountResponse& value) {
     value.name = j.at("name").get<std::string>();
     value.status = user_status_from_wire(j.at("status").get<std::string>());
     value.tenant_id = j.at("tenant_id").get<std::string>();
+    if (auto it = j.find("tokens_valid_after"); it != j.end() && !it->is_null()) {
+        value.tokens_valid_after = it->get<std::string>();
+    }
     value.updated_at = j.at("updated_at").get<std::string>();
 }
 
@@ -5813,6 +5996,9 @@ void to_json(nlohmann::json& j, const SetDirectoryConfig& value) {
         j["jit_provisioning"] = *value.jit_provisioning;
     }
     j["kind"] = send_wire(value.kind);
+    if (value.link_deletion_grace_days) {
+        j["link_deletion_grace_days"] = *value.link_deletion_grace_days;
+    }
     j["start_tls"] = value.start_tls;
     if (value.sync_interval_secs) {
         j["sync_interval_secs"] = *value.sync_interval_secs;
@@ -5853,6 +6039,9 @@ void from_json(const nlohmann::json& j, SetDirectoryConfig& value) {
         value.jit_provisioning = it->get<bool>();
     }
     value.kind = directory_kind_from_wire(j.at("kind").get<std::string>());
+    if (auto it = j.find("link_deletion_grace_days"); it != j.end() && !it->is_null()) {
+        value.link_deletion_grace_days = axiam::detail::require_int(*it);
+    }
     value.start_tls = j.at("start_tls").get<bool>();
     if (auto it = j.find("sync_interval_secs"); it != j.end() && !it->is_null()) {
         value.sync_interval_secs = axiam::detail::require_int(*it);
@@ -5865,6 +6054,19 @@ void from_json(const nlohmann::json& j, SetDirectoryConfig& value) {
         value.user_attribute_map = it->get<UserAttributeMap>();
     }
     value.user_filter = j.at("user_filter").get<std::string>();
+}
+
+void to_json(nlohmann::json& j, const SetEmailTemplateRequest& value) {
+    j = nlohmann::json::object();
+    j["html_body"] = value.html_body;
+    j["subject"] = value.subject;
+    j["text_body"] = value.text_body;
+}
+
+void from_json(const nlohmann::json& j, SetEmailTemplateRequest& value) {
+    value.html_body = j.at("html_body").get<std::string>();
+    value.subject = j.at("subject").get<std::string>();
+    value.text_body = j.at("text_body").get<std::string>();
 }
 
 void to_json(nlohmann::json& j, const SetMtlsTrustAnchor& value) {
@@ -6607,6 +6809,9 @@ void to_json(nlohmann::json& j, const UpdateDirectoryConfig& value) {
     if (value.kind) {
         j["kind"] = send_wire(*value.kind);
     }
+    if (value.link_deletion_grace_days) {
+        j["link_deletion_grace_days"] = *value.link_deletion_grace_days;
+    }
     if (value.start_tls) {
         j["start_tls"] = *value.start_tls;
     }
@@ -6662,6 +6867,9 @@ void from_json(const nlohmann::json& j, UpdateDirectoryConfig& value) {
     }
     if (auto it = j.find("kind"); it != j.end() && !it->is_null()) {
         value.kind = directory_kind_from_wire(it->get<std::string>());
+    }
+    if (auto it = j.find("link_deletion_grace_days"); it != j.end() && !it->is_null()) {
+        value.link_deletion_grace_days = axiam::detail::require_int(*it);
     }
     if (auto it = j.find("start_tls"); it != j.end() && !it->is_null()) {
         value.start_tls = it->get<bool>();

@@ -116,10 +116,11 @@ endif()
 # AHEAD of KeyAlgorithm::Unknown, which renumbers Unknown -- a binary built against the old header would
 # have its Unknown read as EcdsaP384 -- so it was 7; contract 1.75 grew AuthenticatorOptions, AxiamUser,
 # TlsConfig and PlannedChange, so it is 8; its final spec, not released after 8 was set, also grew
-# TokenExchangeParams and generated models). The file is
+# TokenExchangeParams and generated models; contract 1.76, after the 1.8.0 release, grew generated
+# models and WebauthnCredential, so it is 9). The file is
 # libaxiam_cpp.so.${PROJECT_VERSION} with SONAME
 # libaxiam_cpp.so.${AXIAM_SOVERSION}; tests/CMakeLists.txt (abi_soname) pins it.
-set(AXIAM_SOVERSION 8)
+set(AXIAM_SOVERSION 9)
 
 set_target_properties(axiam_cpp PROPERTIES
   VERSION ${PROJECT_VERSION}
