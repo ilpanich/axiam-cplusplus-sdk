@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Changed
+
+- Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
+  `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
+  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added
