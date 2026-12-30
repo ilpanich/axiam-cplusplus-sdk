@@ -50,9 +50,9 @@ const std::string& first_nonempty(const std::optional<std::string>& a,
     if (a && !a->empty()) return *a;
     if (b && !b->empty()) return *b;
     if (c && !c->empty()) return *c;
-    throw AxiamError(std::string("this operation needs ") + what +
-                     ": construct the client with one, or scope the handle with "
-                     "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
+    throw NetworkError(std::string("this operation needs ") + what +
+                       ": construct the client with one, or scope the handle with "
+                       "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
 }
 
 /// Whether the call carries something that must not be presented twice (§5.2 rule 4): the

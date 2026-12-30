@@ -49,6 +49,11 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
   strings. Copies made by the transport, the JSON serializer while it grows, the library behind
   the ABI and the caller are not reached.
 
+### Fixed: a missing organization or tenant id is a `NetworkError`
+
+- A management call without the organization or tenant id it needs throws `NetworkError`, as
+  CONTRACT.md §27.4 rule 3 asks, not its base class `AxiamError`.
+
 ### Documentation
 
 - README and examples: AXIAM (1.9.0) asks the person before it signs them out without a valid `id_token_hint` for the current session.
