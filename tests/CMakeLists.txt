@@ -67,6 +67,7 @@ add_executable(axiam_cpp_tests
   # Contract 1.75.
   test_contract_175.cpp
   test_contract_175_vendor.cpp
+  test_contract_176.cpp
   # Contract 1.75 §9 rules 8 and 9 on the bundled transport and its real cookie jar.
   test_session_rules.cpp
   # The session matrix, one test per row.
@@ -231,9 +232,18 @@ if(UNIX AND NOT APPLE)
   set_tests_properties(opaque_sdk_dir_relative_launch PROPERTIES TIMEOUT 60)
 endif()
 
+# H-095: OPAQUE leaves no copy of KE3 or of the registration record in released memory. Its
+# own binary, since it replaces the global operator delete (and needs glibc to size a block).
+if(UNIX AND NOT APPLE)
+  add_executable(axiam_opaque_wipe_test test_opaque_wipe.cpp)
+  target_link_libraries(axiam_opaque_wipe_test PRIVATE axiam_cpp OpenSSL::Crypto)
+  add_test(NAME opaque_wipe COMMAND axiam_opaque_wipe_test)
+  set_tests_properties(opaque_wipe PROPERTIES TIMEOUT 60)
+endif()
+
 # C162-02, C165-03: the ABI version. A public type the caller holds grew in 1.1.0, in 1.1.1, in 1.1.2, with
 # contract 1.65 (the generated management structs) and in 1.4.0 (`AuditLogEntry`, `JwtVerification`), and contract 1.71
-# renumbered `KeyAlgorithm::Unknown`, and contract 1.75 (`AuthenticatorOptions`, `AxiamUser`, `PlannedChange`), so the shared library is libaxiam_cpp.so.8 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
+# renumbered `KeyAlgorithm::Unknown`, and contract 1.75 (`AuthenticatorOptions`, `AxiamUser`, `PlannedChange`) and contract 1.76 (generated models, `WebauthnCredential`), so the shared library is libaxiam_cpp.so.9 while the package stays 1.x (CMakeLists.txt, AXIAM_SOVERSION). Only a
 # shared ELF build has a SONAME to read.
 if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE)
   find_program(AXIAM_READELF readelf)

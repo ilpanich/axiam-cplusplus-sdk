@@ -12,12 +12,12 @@ checks, JWKS verification, and framework-agnostic route guards.
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.75 (§34.19), with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
+**This SDK conforms to CONTRACT.md §1–§7, §9–§13, §14, §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37 at contract 1.76 (§34.20), with §32.7 and §33.2 signed (including §6.1 mTLS and its §6.1 rules 6–10 `authenticate_device()` (token adoption, the certificate-bound `cnf` note, and the reachability gate), §5.2 rule 1's acting-tenant helper (`with_acting_tenant` / `acting_tenant`), §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login path — which binds `libaxiam_opaque_ffi` at run time, see below — §24's eight wire operations with §24.6a's JSON bridge, but not §24.6b's ceremony helper, which has no authenticator to link on these targets — §27.6.1's manifest additions (resource `metadata`, the two-shape role binding, `service_accounts`) at the flat-entity tier this SDK ships (see [Declarative manifests](#declarative-manifests-§27-6§27-7) — no `users`, no `scopes`, no role → permission grants) and §27.6.2's `network` namespace — and §28's REST surface: `serve_protected_resource_metadata` is not a function here, per §28.3's C++ carve-out, and §28.5 rule 8's gRPC/AMQP challenge form does not apply, since this SDK's guard covers neither transport). §1.1.1's `validate_token` / `introspect_token` and §10.3's sender-constrained gRPC reads are declined, per §1.1.1 rule 7: this SDK ships no gRPC transport at all (§8 is also out of scope, unchanged from before 1.51), so both are documented deferrals rather than a REST substitution.**
 
 Manifest pruning: not offered in any namespace (§27.10) — a manifest's `apply` never deletes, so a
 resource omitted from it is left alone, `network` included.
 
-Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **207 operations across 29 namespaces**.
+Contract 1.53–1.58 ships here **without a carve-out**: [§28.12](#2812-rfc-7592-client-configuration)'s RFC 7592 client configuration; the four management namespaces [`saml` (§29), `directory` (§30), `scim_targets` (§31) and `ssf` (§32)](#directory-saml-ssf-and-scim-targets-29--32); the [SSF receiver helper (§32.7)](#ssf-receiver-327) and [CIBA (§33)](#ciba-33) — both MAY for C++ — including the signed request form under all three algorithms (PS256, ES256, EdDSA) over the OpenSSL this SDK already links; and §21.3.1's seventh `mtls_endpoint_aliases` member. The management surface is **216 operations across 30 namespaces** (207 across 29 before contract 1.76).
 
 Contract 1.59 (§34, the cross-SDK review of those ports) changes no wire shape; this SDK
 implements its clarifications and follow-up F-59-11: `ssf.poll` never keeps a `jti` it does
@@ -68,6 +68,13 @@ TLS state, and reports what it does through `axiam::post_quantum_kex_available()
 gRPC or AMQP transport to configure. Floors and behaviour below them: see
 [Post-quantum key exchange](#post-quantum-key-exchange-contract-170-§62).
 
+Contract 1.76 (§34.20; AXIAM 1.9.0): the new operations (`email_templates()`, eight, and
+`privacy().get_oidc_consent_client()`) and the new optional members need **AXIAM 1.9.0 or later**.
+A device-login token is dropped when this client rotates that account's secret (§12.1). A management
+path value, UMA resource id or SSF stream id of `""`, `"."` or `".."` throws `std::invalid_argument`
+before anything is sent. `SetEmailTemplateRequest` cannot be built without its three texts. Nothing
+here can cancel a manifest `apply`, so the §27.6.1 cancellation rule has nothing to do.
+
 Contract 1.74 (§34.18, security audit 2026-12-16 remediation) is implemented for what this SDK ships: (a) the optional
 `current_password` step-up (`Sensitive<std::string>`, §5.2 rule 4) on `users.update`, `users.delete_mfa_method`,
 `users.reset_mfa`, `mfa_confirm()` and `webauthn_register_finish()`, sent only when given and never re-sent after a
@@ -87,7 +94,7 @@ Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is implemented in full: (a) 
 `KeyAlgorithm::Unknown` (whose text is not kept, exactly like `CertificateType`, §27.13 rule 2) rather than failing the response;
 (c) request builders take both new values, and a decoded `Unknown` is refused locally with `std::invalid_argument` before any
 request (§34.4 R-22); (d) and (e) hold over the libcurl + OpenSSL transport, see [TLS & mTLS](#tls--mtls-§6--§61). The two
-enumerators sit ahead of `Unknown`, which renumbers it, so that release took the ABI to 7; it is 8 now (`libaxiam_cpp.so.8`). For a `Server` certificate a
+enumerators sit ahead of `Unknown`, which renumbers it, so that release took the ABI to 7; it is 9 now (`libaxiam_cpp.so.9`). For a `Server` certificate a
 browser will validate, issue `EcdsaP384` (or `Rsa4096`): browsers refuse an Ed25519 certificate and a P-521 TLS leaf.
 
 Contract 1.64 (§34.8) is the **1.1.2** release and ports one rule: a `429 rate_limit_exceeded` on a
@@ -158,7 +165,7 @@ the AXIAM platform releases, also add members, and the ABI bump below covers the
 The shared library's `SOVERSION` is its ABI version and moves independently of that SemVer: a
 public type that grows (as `ApplyReport`, `PlannedChange`, `ManifestEntity` and `ConflictError`
 did in 1.1.0, `PageRequest` in 1.1.1, and `OAuthProtocolError` and `NetworkReplyProfile` in 1.1.2, and the generated management structs of contract 1.65, and `AuditLogEntry` and `JwtVerification` in 1.4.0) bumps it, so
-the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, the next one (which grows `AuthenticatorOptions`, `AxiamUser`, `TlsConfig` and `PlannedChange`) installs `libaxiam_cpp.so.8`, and a binary built
+the contract-1.65 release installs `libaxiam_cpp.so.5`, 1.4.0 installs `libaxiam_cpp.so.6`, the contract-1.71 release (which renumbers `KeyAlgorithm::Unknown`) installs `libaxiam_cpp.so.7`, the next one (which grows `AuthenticatorOptions`, `AxiamUser`, `TlsConfig` and `PlannedChange`) installs `libaxiam_cpp.so.8`, the contract-1.76 one (grown management models and `WebauthnCredential`) installs `libaxiam_cpp.so.9`, and a binary built
 against an earlier ABI must be rebuilt rather than loaded against it.
 
 Sections are named individually rather than folded into ranges: widening a
@@ -743,7 +750,9 @@ is one option on the single `Client::Builder`, and a compile-time gate would
 mean splitting `Client` into two types, a break no other part of 1.51 asks for. There is **no refresh token** for this credential (a server
 decision, D-6 of the dogfooding remediation plan): a later `401` on it is
 surfaced as `AuthError` with **no** refresh attempt, and the caller
-re-authenticates by calling `authenticate_device()` again. A `429` (the
+re-authenticates by calling `authenticate_device()` again. `service_accounts().rotate_secret()` for
+the account that token belongs to ends it (contract 1.76), so the client drops it: the next call that
+needs a session throws `AuthError` with no request, until you sign in again. A `429` (the
 per-client-IP rate limit) is `NetworkError`, not `AuthError`, and is never
 retried by this call.
 
@@ -1679,6 +1688,19 @@ const auto exchanged = client.token_exchange(params);
 
 The operator guide is `docs/api/federated-token-exchange.md`.
 
+### Sign-out (§12.7)
+
+```cpp
+// No network I/O; `doc` is the discovery document. Empty when it has no end_session_endpoint.
+const auto url = axiam::logout_url(doc, tokens.id_token->expose(),
+                                   post_logout_redirect_uri, state);  // both optional
+// Redirect the browser to *url. Do not log it: it embeds the ID token.
+```
+
+Without a valid `id_token_hint` for the browser's current session, AXIAM (1.9.0) asks
+the person "Do you want to sign out?". They may stay signed in, so your
+`post_logout_redirect_uri` is not certain to be called.
+
 ## §24 WebAuthn / passkeys
 
 The six relying-party wire operations plus [§24.6a](CONTRACT.md)'s JSON bridge.
@@ -2170,7 +2192,11 @@ sign path, in both directions. Worked example, including a transport skeleton:
 
 ## §27 Management API
 
-207 operations across 29 namespaces, reached through namespace handles that sit
+Three operations need no session: `platform().health()`, `platform().ready()` and
+`privacy().cancel_delete()`, so the owner of an account marked for deletion, who cannot sign in,
+can cancel it. Without a session they are sent with no credential.
+
+216 operations across 30 namespaces, reached through namespace handles that sit
 directly on the client — the form §27.3's C++ row specifies:
 
 ```cpp
@@ -2206,7 +2232,7 @@ makes committed generated code trustworthy rather than merely convenient.
 **It sits on the SDK's existing request path** (§27.8), not beside it. Every
 operation inherits §5's tenant/org headers, §6's TLS floor, §9's single-flight
 refresh, §16's retry policy and §19's telemetry by construction. An SDK whose
-management layer opened its own connection would have 206 endpoints outside its
+management layer opened its own connection would have 216 endpoints outside its
 own refresh guard; the suite asserts against that by driving the fake transport
 at the bottom of a real client, so a §27.8 violation fails the tests rather than
 passing them.
@@ -2222,7 +2248,7 @@ return fewer rows than asked for and still have more. A bare JSON array response
 is not a page and is never modelled as one; those operations return
 `std::vector`.
 
-**Searching a list (§27.4 rule 4).** All twenty paginated operations take an
+**Searching a list (§27.4 rule 4).** All 27 paginated operations take an
 optional free-text term, matched case-insensitively by the **server** against the
 identifying fields of whatever is being listed — a name or username, plus the
 record id, so a UUID pasted out of a log line finds its row. `total` then counts
@@ -2318,6 +2344,29 @@ still reach the wire. Getting the bytes out is deliberate and narrow:
 use. The server returns them once
 and stores nothing, so if you do not persist one when it goes past, nobody can
 recover it.
+
+### The two exports (§27.8 "Raw bodies")
+
+`privacy().download_export()` and `tenants().export_audit()` return the response body byte for
+byte in a `std::string`: the personal export (JSON) and the tenant's audit trail (NDJSON). Both
+hold personal data.
+
+```cpp
+// The download link works once: it is never retried. Store the result; if the answer was lost,
+// request a new export.
+const std::string personal = client.management().privacy().download_export(token);
+std::ofstream("export.json", std::ios::binary) << personal;
+
+// The whole trail is held in memory; for a very large one, make the request yourself and
+// stream it to disk.
+const std::string trail = client.management().tenants().export_audit(tenant_id);
+std::ofstream("audit.ndjson", std::ios::binary) << trail;
+```
+
+The request timeout covers the transfer, so a large export can need a longer one
+(`request_timeout()` on the builder).
+
+A transport of your own should send a request with `single_use` set on a fresh connection.
 
 ### Declarative manifests (§27.6/§27.7)
 
@@ -2450,6 +2499,10 @@ device.roles = {{"editor_role", std::nullopt, std::nullopt}};
   Only a change of `inherit` alone, on the same scope, unassigns before it assigns. **If the
   process ends between the two calls, the subject holds neither binding until the next `apply`.**
   If the role has a `deny` grant, losing it for that time widens the subject's access.
+  **Never run two `plan` / `apply` calls at once on one client, or against one tenant** (§27.6.1);
+  the SDK does not make them wait for each other. The second can read the gap of that change and
+  plan a `Create` without the binding's `tenant_scope`, which widens the role. For the same reason,
+  after a change whose assign and restore both failed, run `plan` and look before you apply again.
   A manifest does not state `tenant_scope`: an `Update` keeps the assignment's own, and a
   `Create` for a subject that already holds the role copies theirs when they all agree and
   refuses (`ManifestError`, before any write) when they differ. A `Create` for a subject that

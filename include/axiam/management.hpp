@@ -297,10 +297,15 @@ public:
     ///
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`.
     ///
-    /// Returns nothing; the server answers with an empty body.
+    /// Returns the response body byte for byte (§27.8), whatever its media type. It holds
+    /// personal data: keep it out of logs. The request timeout covers the transfer: a large
+    /// export can need a longer one (Client::Builder::request_timeout()).
+    ///
+    /// The whole audit trail is held in memory; for a very large one, make the request directly
+    /// and stream it to disk.
     ///
     /// @param tenant_id The `{tenant_id}` path parameter.
-    void export_audit(const std::string& tenant_id);
+    std::string export_audit(const std::string& tenant_id);
 
 private:
     std::shared_ptr<Transport> transport_;
@@ -1854,6 +1859,108 @@ private:
     CallScope scope_;
 };
 
+/// The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each kind,
+/// and its replacement at organization level or per tenant.
+///
+/// The `email_templates` namespace handle (§27.2), reached as
+/// `client.management().email_templates()`. §27.3's C++ row is
+/// `client.service_accounts().rotate_secret(id)` -- a method returning a handle, snake_case --
+/// and that is what this is.
+///
+/// Every method goes through the one shared transport, so §3 CSRF, the §4 cookie jar, the §5
+/// tenant header, §6 TLS, §16 retry and §19 telemetry apply without this class doing anything
+/// to opt in (§27.8).
+class EmailTemplatesApi {
+public:
+    EmailTemplatesApi(std::shared_ptr<Transport> transport, CallScope scope);
+
+    /// A COPY of this handle scoped to `org_id` (§27.4 rule 3). Returns a new handle; the one
+    /// you called it on is untouched.
+    EmailTemplatesApi in_org(std::string org_id) const;
+
+    /// A COPY of this handle scoped to `tenant_id` (§27.4 rule 3). See in_org().
+    EmailTemplatesApi for_tenant(std::string tenant_id) const;
+
+    /// `GET /api/v1/organizations/{org_id}/email-templates`
+    ///
+    /// `GET /api/v1/organizations/{org_id}/email-templates`.
+    ///
+    /// Returns the server's complete list. This endpoint is NOT paginated, so the result is a
+    /// plain vector and never a Page (§27.4 rule 4).
+    std::vector<EmailTemplateView> list_org();
+
+    /// `GET /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// `GET /api/v1/organizations/{org_id}/email-templates/{kind}`.
+    ///
+    /// @param kind The `{kind}` path parameter.
+    EmailTemplateView get_org(const std::string& kind);
+
+    /// `PUT /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// `PUT /api/v1/organizations/{org_id}/email-templates/{kind}`.
+    ///
+    /// @param kind The `{kind}` path parameter.
+    /// @param body The request body.
+    EmailTemplateView set_org(const std::string& kind, const SetEmailTemplateRequest& body);
+
+    /// `DELETE /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// `DELETE /api/v1/organizations/{org_id}/email-templates/{kind}`.
+    ///
+    /// Returns nothing; the server answers with an empty body.
+    ///
+    /// NOT idempotent (§27.4 rule 6): deleting something already deleted throws NotFoundError
+    /// rather than succeeding quietly.
+    ///
+    /// @param kind The `{kind}` path parameter.
+    void delete_org(const std::string& kind);
+
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates`
+    ///
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates`.
+    ///
+    /// Returns the server's complete list. This endpoint is NOT paginated, so the result is a
+    /// plain vector and never a Page (§27.4 rule 4).
+    ///
+    /// @param tenant_id The `{tenant_id}` path parameter.
+    std::vector<EmailTemplateView> list_tenant(const std::string& tenant_id);
+
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates/{kind}`.
+    ///
+    /// @param tenant_id The `{tenant_id}` path parameter.
+    /// @param kind The `{kind}` path parameter.
+    EmailTemplateView get_tenant(const std::string& tenant_id, const std::string& kind);
+
+    /// `PUT /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// `PUT /api/v1/tenants/{tenant_id}/email-templates/{kind}`.
+    ///
+    /// @param tenant_id The `{tenant_id}` path parameter.
+    /// @param kind The `{kind}` path parameter.
+    /// @param body The request body.
+    EmailTemplateView set_tenant(const std::string& tenant_id, const std::string& kind, const SetEmailTemplateRequest& body);
+
+    /// `DELETE /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// `DELETE /api/v1/tenants/{tenant_id}/email-templates/{kind}`.
+    ///
+    /// Returns nothing; the server answers with an empty body.
+    ///
+    /// NOT idempotent (§27.4 rule 6): deleting something already deleted throws NotFoundError
+    /// rather than succeeding quietly.
+    ///
+    /// @param tenant_id The `{tenant_id}` path parameter.
+    /// @param kind The `{kind}` path parameter.
+    void delete_tenant(const std::string& tenant_id, const std::string& kind);
+
+private:
+    std::shared_ptr<Transport> transport_;
+    CallScope scope_;
+};
+
 /// A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one configuration,
 /// the explicit act that links an existing local account to its directory entry, and a
 /// read-only view of the sync job. Signing in needs nothing new -- a directory account calls
@@ -2770,10 +2877,15 @@ public:
     ///
     /// `GET /api/v1/account/export/{token}`.
     ///
-    /// Returns nothing; the server answers with an empty body.
+    /// Returns the response body byte for byte (§27.8), whatever its media type. It holds
+    /// personal data: keep it out of logs. The request timeout covers the transfer: a large
+    /// export can need a longer one (Client::Builder::request_timeout()).
+    ///
+    /// The download link works once, so this call is never retried (§16): store the result, and
+    /// request a new export if the answer was lost.
     ///
     /// @param token The `{token}` path parameter.
-    void download_export(const std::string& token);
+    std::string download_export(const std::string& token);
 
     /// `POST /api/v1/account/delete`
     ///
@@ -2788,6 +2900,8 @@ public:
     ///
     /// Returns nothing; the server answers with an empty body.
     ///
+    /// Needs no session: without one it is sent with no credential.
+    ///
     /// @param token The required `token` query parameter.
     void cancel_delete(const std::string& token);
 
@@ -2798,6 +2912,14 @@ public:
     /// Returns the server's complete list. This endpoint is NOT paginated, so the result is a
     /// plain vector and never a Page (§27.4 rule 4).
     std::vector<ConsentView> list_consents();
+
+    /// `GET /api/v1/account/consents/oidc-client` — what the consent screen shows.
+    ///
+    /// `GET /api/v1/account/consents/oidc-client`.
+    ///
+    /// @param client_id The required `client_id` query parameter.
+    /// @param redirect_uri The optional `redirect_uri` query parameter.
+    ConsentClientInfo get_oidc_consent_client(const std::string& client_id, const std::optional<std::string>& redirect_uri = std::nullopt);
 
     /// `POST /api/v1/account/consents/oidc-scopes` — record a scope-release consent.
     ///
@@ -2849,11 +2971,15 @@ public:
     /// `GET /health` — liveness probe. Always returns 200.
     ///
     /// `GET /health`.
+    ///
+    /// Needs no session: without one it is sent with no credential.
     HealthResponse health();
 
     /// `GET /ready` — readiness probe. Checks DB connectivity.
     ///
     /// `GET /ready`.
+    ///
+    /// Needs no session: without one it is sent with no credential.
     ReadyResponse ready();
 
     /// `GET /api/v1/mds/status`
@@ -2871,7 +2997,7 @@ private:
     CallScope scope_;
 };
 
-/// The CONTRACT.md §27 management surface: 207 operations across 29 namespaces.
+/// The CONTRACT.md §27 management surface: 216 operations across 30 namespaces.
 ///
 /// Reached as `client.management()`. Each accessor hands back a namespace handle (§27.2) that
 /// can be re-scoped per call with `in_org()` / `for_tenant()`.
@@ -2940,6 +3066,10 @@ public:
     /// Transactional-mail transport, configurable at organization level and overridable per
     /// tenant.
     EmailConfigApi email_config() const;
+
+    /// The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each
+    /// kind, and its replacement at organization level or per tenant.
+    EmailTemplatesApi email_templates() const;
 
     /// A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one
     /// configuration, the explicit act that links an existing local account to its directory

@@ -10,7 +10,89 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  That re-vendor changed neither the SDK's API nor `CONTRACT.md`; the one below replaces both.
+
+### Added: the management surface of contract 1.76 (AXIAM 1.9.0)
+
+- Re-vendored `CONTRACT.md` (1.76), `openapi.json` and `management-registry.json`: 216 operations in
+  30 namespaces. New are `email_templates()` (eight operations) and
+  `privacy().get_oidc_consent_client()`; they need AXIAM 1.9.0 or later.
+- New optional members: `tokens_valid_after`, `AccountLockReport::address_history` (personal data),
+  `link_deletion_grace_days`, and `algorithm` on the passkey models, `WebauthnCredential` included.
+- **Upgrade note, rebuild required** (SONAME `libaxiam_cpp.so.9`): `AccountLockReport`,
+  `ComplianceReportEntry`, `CredentialResponse`, `MfaMethodResponse`, `DirectoryConfig`,
+  `SetDirectoryConfig`, `UpdateDirectoryConfig`, `ServiceAccount`, `ServiceAccountResponse` and
+  `WebauthnCredential` grew. Members assigned by name need no change.
+
+### Changed: the two exports return their content (CONTRACT §27.8 "Raw bodies")
+
+- `privacy().download_export()` and `tenants().export_audit()` return the body as a
+  `std::string`, byte for byte. Before, both threw it away, which lost the personal export (its
+  link works once).
+- `download_export` is never retried (§16), and its `GET` goes on a fresh connection
+  (`HttpRequest::single_use`, appended last). A `401` now refreshes once and sends it again, as
+  for any operation; before, it was not replayed.
+- **Upgrade note:** the two return types changed, so rebuild; the SONAME is the one this
+  unreleased version already has.
+
+### Fixed: a refused broker URL is no longer repeated in the error
+
+- `amqps_endpoint()` put the whole URL, and so a password in it, into the `AuthError` for a URL
+  it refused. The scheme is now named only when it is `amqp`, `http` or `https`.
+
+### Fixed: three operations need no session (CONTRACT §27.4 rule 1)
+
+- `privacy().cancel_delete()`, `platform().health()` and `platform().ready()` threw `AuthError`
+  when the client had no session, so the owner of an account marked for deletion, who cannot sign
+  in, could not cancel. They are sent now, with no credential.
+
+### Fixed: single-use tokens in URLs, and discovery (CONTRACT §12.1, §16.2)
+
+- `privacy().cancel_delete()` is no longer retried and goes on a fresh connection: a retry
+  reported a used token although the first request had worked.
+- The error of `cancel_delete`, `download_export` and `password_reset_context` no longer repeats
+  a custom transport's text when that names the URL or the token.
+- No bearer token goes with a request for a `/.well-known/` document.
+
+### Fixed: a broker port that is not a number is refused (CONTRACT §8b)
+
+- **Upgrade note:** `amqps_endpoint()` read the port with `atoi`, so `amqps://host:99x`
+  connected to port 99. A port that is not a whole number from 1 to 65535, an empty one and
+  text after a bracketed IPv6 host are now refused.
+
+### Changed: the client-side clauses of contract 1.76
+
+- `service_accounts().rotate_secret()` drops the device-login token the client holds when it belongs
+  to the rotated account (CONTRACT §12.1). The rotation ends that token; before, the client went on
+  sending it.
+- A management path value of `""`, `"."` or `".."` throws `std::invalid_argument` before the request,
+  as do such a UMA resource id and SSF stream id. `"."` and `".."` are dot segments, which the HTTP
+  stack resolves, so the request could reach another route.
+- `SetEmailTemplateRequest` has no default constructor: all three texts are required.
+- `DirectoryConfig::to_input()` carries `link_deletion_grace_days`.
+
+### Fixed: stricter base64url decoding (H-050)
+
+- `base64url_decode` stopped at the first `=` and ignored what followed it. It now accepts no
+  padding or correct padding at the end, and refuses anything else.
+- A JWS part or JWK member with `=` padding is refused: JOSE base64url has none (RFC 7515 §2).
+  This covers tokens, JWKS keys and security event tokens.
+
+### Fixed: OPAQUE wipes more of its own copies (H-095, CONTRACT §23.4 rule 8)
+
+- Finishing an exchange copied `KE3` or the registration record and released the copy unwiped;
+  it is now moved. The client wipes its `KE1`, registration request, `KE3` and serialized request
+  strings. Copies made by the transport, the JSON serializer while it grows, the library behind
+  the ABI and the caller are not reached.
+
+### Fixed: a missing organization or tenant id is a `NetworkError`
+
+- A management call without the organization or tenant id it needs throws `NetworkError`, as
+  CONTRACT.md §27.4 rule 3 asks, not its base class `AxiamError`.
+
+### Documentation
+
+- README and examples: AXIAM (1.9.0) asks the person before it signs them out without a valid `id_token_hint` for the current session.
 
 ## [1.8.0] - 2026-12-28
 

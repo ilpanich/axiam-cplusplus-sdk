@@ -50,22 +50,39 @@ const std::string& first_nonempty(const std::optional<std::string>& a,
     if (a && !a->empty()) return *a;
     if (b && !b->empty()) return *b;
     if (c && !c->empty()) return *c;
-    throw AxiamError(std::string("this operation needs ") + what +
-                     ": construct the client with one, or scope the handle with "
-                     "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
+    throw NetworkError(std::string("this operation needs ") + what +
+                       ": construct the client with one, or scope the handle with "
+                       "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
 }
 
 /// Whether the call carries something that must not be presented twice (§5.2 rule 4): the
 /// caller's password, a second-factor or ceremony proof, or a one-time token.
 bool is_single_use(const std::string& operation, const std::optional<nlohmann::json>& body) {
-    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete" ||
-        operation == "privacy.download_export") {
+    if (operation == "federation.oidc_callback" || operation == "privacy.cancel_delete") {
         return true;
     }
     if (!body || !body->is_object()) return false;
     for (const char* field : {"current_password", "totp_code", "state_token"}) {
         const auto it = body->find(field);
         if (it != body->end() && !it->is_null()) return true;
+    }
+    return false;
+}
+
+/// Whether `text` shows the URL or the token of a call that carries one.
+bool names_secret(const std::string& text, const std::vector<PathValue>& values,
+                  const std::vector<QueryValue>& query) {
+    if (text.find("?token=") != std::string::npos || text.find("/export/") != std::string::npos) {
+        return true;
+    }
+    for (const auto& v : values) {
+        if (v.name == "token" && text.find(v.value) != std::string::npos) return true;
+    }
+    for (const auto& q : query) {
+        if (std::string(q.name) == "token" && q.value && !q.value->empty() &&
+            text.find(*q.value) != std::string::npos) {
+            return true;
+        }
     }
     return false;
 }
@@ -134,9 +151,46 @@ nlohmann::json Transport::send(const std::string& operation,
                                const std::string& path_template,
                                const std::vector<PathValue>& values,
                                const std::vector<QueryValue>& query,
-                               const std::optional<nlohmann::json>& body) const {
+                               const std::optional<nlohmann::json>& body,
+                               bool needs_session) const {
+    const HttpResponse resp = exchange(operation, http_method, path_template, values, query,
+                                       body, false, needs_session);
+    if (resp.status == 204 || resp.body.empty()) return nlohmann::json();
+    try {
+        return nlohmann::json::parse(resp.body);
+    } catch (const nlohmann::json::exception&) {
+        throw NetworkError(operation + ": expected a JSON object or array in the response body");
+    }
+}
+
+std::string Transport::send_bytes(const std::string& operation,
+                                  const std::string& http_method,
+                                  const std::string& path_template,
+                                  const std::vector<PathValue>& values,
+                                  const std::vector<QueryValue>& query) const {
+    return std::move(exchange(operation, http_method, path_template, values, query,
+                              std::nullopt, true, true)
+                         .body);
+}
+
+HttpResponse Transport::exchange(const std::string& operation,
+                                 const std::string& http_method,
+                                 const std::string& path_template,
+                                 const std::vector<PathValue>& values,
+                                 const std::vector<QueryValue>& query,
+                                 const std::optional<nlohmann::json>& body,
+                                 bool raw,
+                                 bool needs_session) const {
     // The session this request belongs to: the operation's, or the one in place now. Checked
     // first, so a pinned operation overtaken by close() fails with the authentication error.
+    // Before anything else: a refused path value sends nothing.
+    for (const auto& v : values) {
+        if (::axiam::detail::is_bad_segment(v.value)) {
+            throw std::invalid_argument(operation + ": the path value `" + v.name +
+                                        "` must not be empty, \".\" or \"..\"");
+        }
+    }
+
     const Client::Impl::Mark sent_under = pin_ ? *pin_ : impl_->mark();
     impl_->ensure_same_session(sent_under);
     impl_->ensure_open();
@@ -154,9 +208,13 @@ nlohmann::json Transport::send(const std::string& operation,
     // build_request() (client_impl.hpp) presents that credential as
     // `Authorization: Bearer` on exactly this request. Same condition
     // Client::has_session() already uses.
+    // An operation that needs no session is sent without one too, and then with no credential
+    // at all. With a session it is an operation like any other.
+    bool anonymous = false;
     {
         std::lock_guard<std::mutex> lock(impl_->state_mtx);
-        if (!impl_->session && !impl_->device_session) {
+        anonymous = !needs_session && !impl_->session && !impl_->device_session;
+        if (needs_session && !impl_->session && !impl_->device_session) {
             throw AuthError(operation +
                             ": no active session -- management operations require an "
                             "authenticated caller (CONTRACT.md §27.4 rule 1)");
@@ -170,7 +228,13 @@ nlohmann::json Transport::send(const std::string& operation,
     // been applied server-side, and no client can tell from a transport failure. A 4xx
     // other than 408 and 429 is never replayed either: it is a decisive answer, and
     // re-sending it just spends the caller's rate limit to be told the same thing again.
-    const bool retryable = http_method == "GET";
+    // The GET of an export is single-use (`privacy.download_export`): a retry after a broken
+    // transfer would report the 404 of a spent link in place of the cause (§27.8).
+    // §16.2: two GETs spend a single-use token -- download_export (in the path) and
+    // cancel_delete (`?token=`). Neither is retried, and each goes on a fresh connection.
+    const bool spends_token =
+        http_method == "GET" && (raw || operation == "privacy.cancel_delete");
+    const bool retryable = http_method == "GET" && !spends_token;
     const int budget = (retryable && impl_->retry_enabled) ? 3 : 1;
 
     bool refreshed = false;
@@ -187,12 +251,27 @@ nlohmann::json Transport::send(const std::string& operation,
         std::optional<long> status;
         const std::uint64_t sent_with = sent_under.session->refreshes.load();
         try {
-            resp = impl_->send_raw(
-                impl_->build_checked(sent_under, http_method, path, payload),
-                sent_under.session.get());
+            HttpRequest req = impl_->build_checked(sent_under, http_method, path, payload);
+            if (raw) req.headers["Accept"] = "*/*";  // NDJSON too: no media type is refused
+            req.single_use = spends_token;
+            if (anonymous) {
+                // No stored cookie goes out, none that comes back is kept.
+                req.sessionless = true;
+                req.no_stored_cookies = true;
+                req.cookie_jar.reset();
+                req.headers.erase("Authorization");
+                req.headers.erase("X-CSRF-Token");
+            }
+            resp = impl_->send_raw(req, anonymous ? nullptr : sent_under.session.get());
             status = resp->status;
-        } catch (const NetworkError&) {
+        } catch (const NetworkError& e) {
             thrown = std::current_exception();
+            // §12.1 rule 3: the URL holds a token, which no error may show, and a transport
+            // may quote the URL, or the token, in its own message.
+            if (spends_token && names_secret(e.what(), values, query)) {
+                thrown = std::make_exception_ptr(NetworkError(
+                    operation + ": transport failure (its message named the request URL)"));
+            }
         }
 
         const bool ok = status && *status >= 200 && *status < 300;
@@ -201,15 +280,7 @@ nlohmann::json Transport::send(const std::string& operation,
                                         std::chrono::steady_clock::now() - started),
                                     ok ? Outcome::kSuccess : Outcome::kFailure});
 
-        if (ok) {
-            if (resp->status == 204 || resp->body.empty()) return nlohmann::json();
-            try {
-                return nlohmann::json::parse(resp->body);
-            } catch (const nlohmann::json::exception&) {
-                throw NetworkError(operation +
-                                   ": expected a JSON object or array in the response body");
-            }
-        }
+        if (ok) return std::move(*resp);
 
         // §16.3 (contract 1.59 R-30): a transport failure, 408, 429 and 5xx -- the
         // classification every other §16 path in this SDK uses -- and the server's
@@ -234,7 +305,7 @@ nlohmann::json Transport::send(const std::string& operation,
         // it, so sending a write again repeats nothing. §6.1 rule 6: a device token has no
         // refresh token.
         // §5.2 rule 4: a password or a single-use proof is not presented twice.
-        if (resp->status == 401 && !refreshed && !is_single_use(operation, body)) {
+        if (resp->status == 401 && !anonymous && !refreshed && !is_single_use(operation, body)) {
             impl_->ensure_same_session(sent_under);
             bool have_session;
             {
@@ -249,6 +320,10 @@ nlohmann::json Transport::send(const std::string& operation,
         }
         raise_management_status(operation, *resp);
     }
+}
+
+void Transport::drop_account_token(const std::string& account_id) const {
+    impl_->drop_account_token(account_id);
 }
 
 std::string Transport::encode_segment(const std::string& value) { return percent_encode(value); }

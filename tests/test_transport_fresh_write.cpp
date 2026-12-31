@@ -29,6 +29,8 @@
 
 #include "assert.hpp"
 #include "axiam/client.hpp"
+#include "axiam/management.hpp"
+#include "axiam/http_curl.hpp"
 #include "fake_transport.hpp"
 
 using namespace axiam;
@@ -40,6 +42,7 @@ struct DropWriteServer {
     int port = 0;
     std::atomic<bool> stop{false};
     bool redirect_writes = false;  // answer a write 307 instead of dropping it
+    std::string redirect_to;  // set: answer a GET 302 to this origin, and a sign-in 200
     std::atomic<int> connections{0};
     std::atomic<int> gets{0};
     std::atomic<int> writes{0};  // writes READ in full, whether or not on a reused connection
@@ -132,7 +135,31 @@ struct DropWriteServer {
                     pending.append(buf, static_cast<size_t>(m));
                 }
                 pending.erase(0, end + 4 + want);
-                if (head.compare(0, 4, "GET ") == 0) {
+                if (!redirect_to.empty()) {
+                    std::string resp;
+                    if (head.compare(0, 4, "GET ") == 0) {
+                        gets.fetch_add(1);
+                        resp = "HTTP/1.1 302 Found\r\nLocation: " + redirect_to +
+                               "/elsewhere\r\nContent-Length: 0\r\n\r\n";
+                    } else {
+                        const std::string body =
+                            R"({"session_id":"s","expires_in":900,"user":{"id":"u",)"
+                            R"("username":"a","email":"a@x.io","tenant_id":"t"}})";
+                        resp = "HTTP/1.1 200 OK\r\nSet-Cookie: axiam_access=a; Path=/\r\n"
+                               "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                    }
+                    if (::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL) < 0) return;
+                    continue;
+                }
+                if (head.find("hang") != std::string::npos) continue;  // never answered
+                if (head.find("half") != std::string::npos) {
+                    const std::string resp = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n"
+                                             "Connection: close\r\n\r\nshort";
+                    ::send(fd, resp.data(), resp.size(), MSG_NOSIGNAL);
+                    return;
+                }
+                if (head.compare(0, 4, "GET ") == 0 && head.find("/export/") == std::string::npos &&
+                    head.find("?token=") == std::string::npos) {
                     gets.fetch_add(1);
                     const std::string body = R"({"keys":[]})";
                     const std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -264,6 +291,80 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
 
     c.logout();
     AXIAM_CHECK(!st->last().replayable);
+}
+
+// §27.8 (contract 1.76): the GET of an export is single-use, and a short body is an error.
+AXIAM_TEST("1.76: a single-use GET the server drops arrives exactly once; a short body is an error") {
+    DropWriteServer server;
+    AXIAM_REQUIRE(server.start());
+    const Transport send = CurlTransport::make_transport(TlsConfig{});
+    HttpRequest req;
+    req.method = "GET";
+    req.url = "http://127.0.0.1:" + std::to_string(server.port) + "/jwks";
+    AXIAM_CHECK(send(req).status == 200);  // a pooled connection to re-send over
+
+    HttpRequest get = req;
+    get.url = "http://127.0.0.1:" + std::to_string(server.port) + "/api/v1/account/export/t";
+    get.single_use = true;
+    AXIAM_CHECK(!send(get).transport_error.empty());
+
+    // §27.8: a broken transfer, a timeout and a refused connection are errors, and no text of
+    // libcurl names the URL, whose path is the token.
+    TlsConfig quick;
+    quick.request_timeout_ms = 300;
+    const Transport impatient = CurlTransport::make_transport(quick);
+    // The three URLs that carry a secret: download_export, cancel_delete, reset context.
+    const auto fails_without_the_url = [&](int port, const std::string& kind) {
+        for (const std::string path :
+             {"/api/v1/account/export/", "/api/v1/auth/account/delete/cancel?token=",
+              "/api/v1/auth/reset/context?token="}) {
+            HttpRequest r = get;
+            r.url = "http://127.0.0.1:" + std::to_string(port) + path + kind;
+            const std::string error = impatient(r).transport_error;
+            if (error.empty() || error.find(kind) != std::string::npos ||
+                error.find("/api/") != std::string::npos) {
+                return false;
+            }
+        }
+        return true;
+    };
+    AXIAM_CHECK(fails_without_the_url(server.port, "half"));
+    AXIAM_CHECK(fails_without_the_url(server.port, "hang"));
+
+    const int port = server.port;
+    server.shutdown();
+    AXIAM_CHECK(fails_without_the_url(port, "refused"));
+    AXIAM_CHECK(server.writes.load() == 1);
+}
+
+// §12.1 rule 3 "Reads" (contract 1.76): this SDK follows no redirect.
+AXIAM_TEST("1.76: a redirected read reaches neither another port nor another host") {
+    for (const std::string host : {"127.0.0.1", "localhost"}) {
+        DropWriteServer target;
+        AXIAM_REQUIRE(target.start());
+        DropWriteServer origin;
+        origin.redirect_to = "http://" + host + ":" + std::to_string(target.port);
+        AXIAM_REQUIRE(origin.start());
+        Client c = real_client(origin);
+        c.login("alice", "pw");
+
+        const auto refused = [](auto&& read) {
+            try {
+                read();
+            } catch (const NetworkError& e) {
+                return std::string(e.what()).find("/elsewhere") == std::string::npos;
+            }
+            return false;
+        };
+        AXIAM_CHECK(refused([&] { c.management().privacy().download_export("t"); }));
+        c.jwks().refresh_keys();  // keeps its keys and throws nothing: the target count is the check
+        AXIAM_CHECK(refused([&] { c.oidc_discover(); }));
+
+        origin.shutdown();
+        target.shutdown();
+        AXIAM_CHECK(origin.gets.load() >= 3);
+        AXIAM_CHECK(target.connections.load() == 0);
+    }
 }
 
 AXIAM_TEST("§34.19 (as): a redirected sign-in is not followed") {

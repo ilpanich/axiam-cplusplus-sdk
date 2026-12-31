@@ -74,6 +74,8 @@ void enrol_a_passkey(axiam::Client& client) {
         const auto credential =
             client.webauthn_register_finish(challenge.state_token, "Ada's laptop", *response);
         std::cout << "  enrolled " << credential.name << " (" << credential.credential_type
+                  // From AXIAM 1.9.0, and only once recorded.
+                  << ", " << credential.algorithm.value_or("algorithm not recorded")
                   << "), created " << credential.created_at << "\n";
     } catch (const axiam::AuthzError& e) {
         // The one error whose BODY matters (§24.4 rule 1). A 403 here means the

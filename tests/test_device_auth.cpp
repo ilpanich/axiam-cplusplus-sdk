@@ -5,6 +5,7 @@
 // adoption of the token as this client's own credential, and the withholding of a
 // stale cookie the server would otherwise read before the Authorization header.
 
+#include <cctype>
 #include <memory>
 #include <string>
 
@@ -13,6 +14,8 @@
 #include "axiam/errors.hpp"
 #include "axiam/management.hpp"
 #include "fake_transport.hpp"
+#include "secret_util.hpp"
+#include "test_key.hpp"
 
 using namespace axiam;
 using namespace axiam::management;
@@ -525,3 +528,58 @@ AXIAM_TEST("C-12 N4.7: a management call reaches the wire after "
 }
 
 }  // namespace
+
+namespace {
+
+/// An unsigned JWT-shaped token naming `sub`; the client reads the claim, it verifies nothing.
+std::string token_for(const std::string& sub) {
+    return axtest::b64url_encode(R"({"alg":"EdDSA"})") + "." +
+           axtest::b64url_encode("{\"sub\":\"" + sub + "\"}") + "." + axtest::random_secret("sig", 8);
+}
+
+const char* kAccount = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+std::shared_ptr<FakeState> rotating_server(const std::string& token) {
+    auto st = std::make_shared<FakeState>();
+    const std::string secret = axtest::random_secret("cs-");
+    st->router = [token, secret](const HttpRequest& req, FakeState&) {
+        if (req.url.find("/auth/device") != std::string::npos) {
+            return json_response(200, "{\"access_token\":\"" + token +
+                                          "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
+        }
+        if (req.url.find("/rotate-secret") != std::string::npos) {
+            return json_response(200, "{\"client_secret\":\"" + secret + "\"}");
+        }
+        return json_response(200, R"({"allowed":true})");
+    };
+    return st;
+}
+
+}  // namespace
+
+AXIAM_TEST("1.76: rotating the held account's secret drops its device token") {
+    std::string upper = kAccount;
+    for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    auto st = rotating_server(token_for(upper));
+    auto client = device_client(st);
+    client.authenticate_device();
+
+    client.service_accounts().rotate_secret(kAccount);
+
+    const std::size_t after_rotate = st->count();
+    AXIAM_REQUIRE_THROWS_AS(client.check_access("read", kAccount), AuthError);
+    AXIAM_REQUIRE_THROWS_AS(client.service_accounts().rotate_secret(kAccount), AuthError);
+    AXIAM_CHECK(st->count() == after_rotate);
+}
+
+AXIAM_TEST("1.76: rotating another account's secret keeps the device token") {
+    const std::string token = token_for("99999999-9999-9999-9999-999999999999");
+    auto st = rotating_server(token);
+    auto client = device_client(st);
+    client.authenticate_device();
+
+    client.service_accounts().rotate_secret(kAccount);
+    client.check_access("read", kAccount);
+
+    AXIAM_CHECK(st->last().headers.at("Authorization") == "Bearer " + token);
+}

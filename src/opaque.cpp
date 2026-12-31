@@ -538,7 +538,7 @@ Exchange::Exchange(Exchange&& other) noexcept
       first_message_(std::move(other.first_message_)),
       is_login_(other.is_login_) {
     other.state_ = nullptr;
-    other.first_message_.clear();
+    wipe(other.first_message_);  // a move may copy a short string
 }
 
 Exchange& Exchange::operator=(Exchange&& other) noexcept {
@@ -549,7 +549,7 @@ Exchange& Exchange::operator=(Exchange&& other) noexcept {
         first_message_ = std::move(other.first_message_);
         is_login_ = other.is_login_;
         other.state_ = nullptr;
-        other.first_message_.clear();
+        wipe(other.first_message_);
     }
     return *this;
 }
@@ -599,7 +599,7 @@ std::string RegistrationExchange::finish(const std::string& password,
         throw NetworkError("OPAQUE: " + last_error_or(*lib_, "the envelope could not be sealed"),
                            "opaque_registration_failed");
     }
-    return *record;
+    return std::move(*record);  // moved: a copy would be released unwiped
 }
 
 LoginExchange::LoginExchange(Native& lib, Native::Handle state, std::string ke1)
@@ -624,7 +624,7 @@ std::string LoginExchange::finish(const std::string& password, const std::string
         throw AuthError("OPAQUE: invalid credentials: " +
                         last_error_or(*lib_, "the OPAQUE envelope did not open"));
     }
-    return *ke3;
+    return std::move(*ke3);  // moved: a copy would be released unwiped
 }
 
 RegistrationExchange start_registration(const std::string& password) {

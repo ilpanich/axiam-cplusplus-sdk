@@ -122,11 +122,15 @@ AXIAM_TEST("recheck: a federation callback with its state is sent once") {
     });
 }
 
-AXIAM_TEST("recheck: a cancellation or export token is sent once") {
+AXIAM_TEST("recheck: a cancellation token is sent once") {
     sent_once("/account/delete/cancel",
               [](axiam::Client& c) { c.management().privacy().cancel_delete("tok"); });
-    sent_once("/account/export/",
-              [](axiam::Client& c) { c.management().privacy().download_export("tok"); });
+}
+
+// Contract 1.76 §27.8: the 401 refresh of download_export is that of any operation.
+AXIAM_TEST("recheck: an export download answered 401 is refreshed once") {
+    refreshed_once("/account/export/", "{}",
+                   [](axiam::Client& c) { c.management().privacy().download_export("tok"); });
 }
 
 AXIAM_TEST("recheck: a user update without a password is still refreshed and replayed") {

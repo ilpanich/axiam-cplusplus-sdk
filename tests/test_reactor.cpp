@@ -16,6 +16,8 @@
 //  3. Freshness is two-sided. A future timestamp is not "extra fresh"; it is the
 //     shape of a captured message held for later.
 
+#include <cctype>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -33,6 +35,7 @@
 #include <ctime>
 
 #include "assert.hpp"
+#include "secret_util.hpp"
 #include "axiam/errors.hpp"
 #include "axiam/reactor.hpp"
 
@@ -966,6 +969,42 @@ AXIAM_TEST("amqps guard: every other scheme is refused too") {
 
 AXIAM_TEST("amqps guard: the scheme comparison is case-insensitive") {
     AXIAM_REQUIRE_NOTHROW(axiam::amqps_endpoint("AMQPS://broker.internal"));
+}
+
+// §8b (contract 1.76): a missing host and a port that is not a whole number from 1 to 65535
+// are refused; nothing defaults to localhost.
+AXIAM_TEST("amqps guard: an unreadable host or port is refused") {
+    for (const char* url :
+         {"amqps:///v", "amqps://u:p@/v", "amqps://:5671/v", "amqps://[]:5671",
+          "amqps://broker:99x", "amqps://broker:", "amqps://broker:+5", "amqps://broker: 5",
+          "amqps://broker:0", "amqps://broker:65536", "amqps://broker:4294967297",
+          "amqps://[::1]:99x", "amqps://[::1]99"}) {
+        AXIAM_REQUIRE_THROWS_AS(axiam::amqps_endpoint(url), axiam::AuthError);
+    }
+    AXIAM_CHECK(axiam::amqps_endpoint("amqps://[::1]:65535").port == 65535);
+}
+
+// §8b (contract 1.76): the URL may carry a password, so no refusal repeats it.
+AXIAM_TEST("amqps guard: a refused URL is never repeated in the error") {
+    std::string password = axtest::random_secret("pw.");
+    std::transform(password.begin(), password.end(), password.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string userinfo = "user:" + password + "@";
+    for (const std::string& url :
+         {"amqp://" + userinfo + "broker", "amqps:" + userinfo + "broker",
+          "amqps://" + userinfo, "amqps://" + userinfo + "[::1",
+          "amqps://" + userinfo + "broker:0",
+          // no "//" after the user name: the password stands where a scheme would
+          "u:" + password + "://broker", password + "://broker"}) {
+        std::string what;
+        try {
+            axiam::amqps_endpoint(url);
+        } catch (const axiam::AuthError& e) {
+            what = e.what();
+        }
+        AXIAM_CHECK(!what.empty());
+        AXIAM_CHECK(what.find(password) == std::string::npos);
+    }
 }
 
 AXIAM_TEST("amqps guard: half a client identity fails closed") {

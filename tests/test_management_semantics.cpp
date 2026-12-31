@@ -1,6 +1,6 @@
 // The CONTRACT.md §27.9 required-test list, hand-written.
 //
-// The generated suite next door asserts that all 206 operations reach the right route.
+// The generated suite next door asserts that all 216 operations reach the right route.
 // These assert the RULES -- the behaviours §27.4 specifies that hold across the whole
 // surface and that no per-operation test would catch.
 
@@ -123,7 +123,7 @@ AXIAM_TEST("§27.4 rule 3: a missing scope id refuses instead of sending an empt
     bool threw = false;
     try {
         fixture.client.management().ca_certificates().list();
-    } catch (const AxiamError& e) {
+    } catch (const NetworkError& e) {
         threw = true;
         AXIAM_CHECK(std::string(e.what()).find("organization id") != std::string::npos);
     }

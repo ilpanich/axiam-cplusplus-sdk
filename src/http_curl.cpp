@@ -822,7 +822,7 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     // inherit it either). A GET, and a request the SDK itself repeats (`replayable`), keep
     // the pool -- and since the handle is reused, the options are set BOTH ways on every
     // request rather than once, or one write would leave the next GET on a closed pool.
-    const bool never_resent = req.method != "GET" && !req.replayable;
+    const bool never_resent = (req.method != "GET" || req.single_use) && !req.replayable;
     curl_easy_setopt(h, CURLOPT_FRESH_CONNECT, never_resent ? 1L : 0L);
     curl_easy_setopt(h, CURLOPT_FORBID_REUSE, never_resent ? 1L : 0L);
 

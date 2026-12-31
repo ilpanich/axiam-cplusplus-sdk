@@ -10,7 +10,7 @@
 #include "axiam/management.hpp"
 #include "management_test_util.hpp"
 
-// One case per CONTRACT.md §27 operation -- all 207 of them. Each asserts the operation issues
+// One case per CONTRACT.md §27 operation -- all 216 of them. Each asserts the operation issues
 // the METHOD the registry names against the PATH the registry names, and that the response
 // decodes into the model without throwing. The fake transport sits at the BOTTOM of the real
 // client, so a §27.8 violation (an operation opening its own request path) fails these rather
@@ -103,8 +103,8 @@ AXIAM_TEST("management tenants.delete reaches its route") {
 }
 
 AXIAM_TEST("management tenants.export_audit reaches its route") {
-    auto fixture = axtest::mgmt::signed_in(204, "");
-    fixture.client.management().tenants().export_audit("11111111-1111-4111-8111-111111111111");
+    auto fixture = axtest::mgmt::signed_in(200, "line\n");
+    AXIAM_CHECK(fixture.client.management().tenants().export_audit("11111111-1111-4111-8111-111111111111") == "line\n");
 
     AXIAM_CHECK(fixture.state->last().method == "POST");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/tenants/11111111-1111-4111-8111-111111111111/audit-export");
@@ -162,7 +162,7 @@ AXIAM_TEST("management users.delete reaches its route") {
 
 AXIAM_TEST("management users.list_mfa_methods reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json([{"created_at": "example", "last_used_at": "example", "method_id": "example", "method_type": "Totp", "name": "example"}])json");
+        R"json([{"algorithm": "example", "created_at": "example", "last_used_at": "example", "method_id": "example", "method_type": "Totp", "name": "example"}])json");
     const auto result = fixture.client.management().users().list_mfa_methods("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -218,7 +218,7 @@ AXIAM_TEST("management users.list_sessions reaches its route") {
 
 AXIAM_TEST("management users.list_lock_reports reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"items": [{"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}], "total": 1, "offset": 0, "limit": 50})json");
+        R"json({"items": [{"address_history": [{"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"}], "change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}], "total": 1, "offset": 0, "limit": 50})json");
     const auto result = fixture.client.management().users().list_lock_reports();
     (void) result;
 
@@ -228,7 +228,7 @@ AXIAM_TEST("management users.list_lock_reports reaches its route") {
 
 AXIAM_TEST("management users.get_lock_report reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
+        R"json({"address_history": [{"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"}], "change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"})json");
     const auto result = fixture.client.management().users().get_lock_report("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -238,7 +238,7 @@ AXIAM_TEST("management users.get_lock_report reaches its route") {
 
 AXIAM_TEST("management users.resolve_lock_report reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
+        R"json({"account_status": "Active", "password_reset_sent": true, "report": {"address_history": [{"changed_at": "2026-08-26T00:00:00Z", "new_email": "example", "old_email": "example"}], "change_id": "11111111-1111-4111-8111-111111111111", "changed_at": "2026-08-26T00:00:00Z", "current_email": "example", "id": "11111111-1111-4111-8111-111111111111", "lock_incomplete": true, "new_email": "example", "old_email": "example", "outcome": "restore_previous", "previous_address_restored": true, "previous_status": "Active", "reported_at": "2026-08-26T00:00:00Z", "resolution_note": "example", "resolved_at": "2026-08-26T00:00:00Z", "resolved_by": "11111111-1111-4111-8111-111111111111", "status": "open", "tenant_id": "11111111-1111-4111-8111-111111111111", "user_id": "11111111-1111-4111-8111-111111111111"}})json");
     UnlockRequest body{};
     const auto result = fixture.client.management().users().resolve_lock_report("11111111-1111-4111-8111-111111111111", body);
     (void) result;
@@ -347,7 +347,7 @@ AXIAM_TEST("management groups.list_roles reaches its route") {
 
 AXIAM_TEST("management groups.list_service_accounts reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+        R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
     const auto result = fixture.client.management().groups().list_service_accounts("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -505,7 +505,7 @@ AXIAM_TEST("management roles.revoke_permission reaches its route") {
 
 AXIAM_TEST("management roles.list_service_accounts reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json([{"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "service_account": {"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"]}])json");
+        R"json([{"inherit": true, "resource_id": "11111111-1111-4111-8111-111111111111", "service_account": {"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}, "tenant_scope": ["11111111-1111-4111-8111-111111111111"]}])json");
     const auto result = fixture.client.management().roles().list_service_accounts("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -702,7 +702,7 @@ AXIAM_TEST("management scopes.delete reaches its route") {
 
 AXIAM_TEST("management service_accounts.list reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+        R"json({"items": [{"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
     const auto result = fixture.client.management().service_accounts().list();
     (void) result;
 
@@ -723,7 +723,7 @@ AXIAM_TEST("management service_accounts.create reaches its route") {
 
 AXIAM_TEST("management service_accounts.get reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"})json");
     const auto result = fixture.client.management().service_accounts().get("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -733,7 +733,7 @@ AXIAM_TEST("management service_accounts.get reaches its route") {
 
 AXIAM_TEST("management service_accounts.update reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"client_id": "example", "created_at": "2026-08-26T00:00:00Z", "description": "example", "id": "11111111-1111-4111-8111-111111111111", "name": "example", "status": "Active", "tenant_id": "11111111-1111-4111-8111-111111111111", "tokens_valid_after": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z"})json");
     UpdateServiceAccount body{};
     const auto result = fixture.client.management().service_accounts().update("11111111-1111-4111-8111-111111111111", body);
     (void) result;
@@ -1350,9 +1350,87 @@ AXIAM_TEST("management email_config.test_tenant reaches its route") {
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/tenants/11111111-1111-4111-8111-111111111111/email-config/test");
 }
 
+AXIAM_TEST("management email_templates.list_org reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json");
+    const auto result = fixture.client.management().email_templates().list_org();
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates");
+}
+
+AXIAM_TEST("management email_templates.get_org reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
+    const auto result = fixture.client.management().email_templates().get_org("11111111-1111-4111-8111-111111111111");
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management email_templates.set_org reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
+    SetEmailTemplateRequest body({}, {}, {});
+    const auto result = fixture.client.management().email_templates().set_org("11111111-1111-4111-8111-111111111111", body);
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "PUT");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management email_templates.delete_org reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(204, "");
+    fixture.client.management().email_templates().delete_org("11111111-1111-4111-8111-111111111111");
+
+    AXIAM_CHECK(fixture.state->last().method == "DELETE");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/organizations/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management email_templates.list_tenant reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json([{"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"}])json");
+    const auto result = fixture.client.management().email_templates().list_tenant("11111111-1111-4111-8111-111111111111");
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/tenants/11111111-1111-4111-8111-111111111111/email-templates");
+}
+
+AXIAM_TEST("management email_templates.get_tenant reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
+    const auto result = fixture.client.management().email_templates().get_tenant("11111111-1111-4111-8111-111111111111", "11111111-1111-4111-8111-111111111111");
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/tenants/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management email_templates.set_tenant reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"html_body": "example", "kind": "activation", "placeholders": ["example"], "required_placeholders": ["example"], "source": "tenant", "subject": "example", "text_body": "example", "updated_at": "2026-08-26T00:00:00Z"})json");
+    SetEmailTemplateRequest body({}, {}, {});
+    const auto result = fixture.client.management().email_templates().set_tenant("11111111-1111-4111-8111-111111111111", "11111111-1111-4111-8111-111111111111", body);
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "PUT");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/tenants/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
+AXIAM_TEST("management email_templates.delete_tenant reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(204, "");
+    fixture.client.management().email_templates().delete_tenant("11111111-1111-4111-8111-111111111111", "11111111-1111-4111-8111-111111111111");
+
+    AXIAM_CHECK(fixture.state->last().method == "DELETE");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/tenants/11111111-1111-4111-8111-111111111111/email-templates/11111111-1111-4111-8111-111111111111");
+}
+
 AXIAM_TEST("management directory.get reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
     const auto result = fixture.client.management().directory().get();
     (void) result;
 
@@ -1362,7 +1440,7 @@ AXIAM_TEST("management directory.get reaches its route") {
 
 AXIAM_TEST("management directory.set reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
     SetDirectoryConfig body({}, {}, {}, {}, {}, {}, {});
     const auto result = fixture.client.management().directory().set(body);
     (void) result;
@@ -1373,7 +1451,7 @@ AXIAM_TEST("management directory.set reaches its route") {
 
 AXIAM_TEST("management directory.update reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
+        R"json({"base_dn": "example", "bind_dn": "example", "created_at": "2026-08-26T00:00:00Z", "enabled": true, "group_base_dn": "example", "group_filter": "example", "group_mappings": [{"directory_group_dn": "example", "group_id": "11111111-1111-4111-8111-111111111111"}], "group_member_attribute": "example", "group_nesting_depth": 1, "id": "11111111-1111-4111-8111-111111111111", "jit_provisioning": true, "kind": "open_ldap", "link_deletion_grace_days": 1, "start_tls": true, "sync_interval_secs": 1, "tenant_id": "11111111-1111-4111-8111-111111111111", "trust_anchors_pem": ["example"], "updated_at": "2026-08-26T00:00:00Z", "url": "example", "user_attribute_map": {"display_name": "example", "email": "example", "external_id": "example", "username": "example"}, "user_filter": "example"})json");
     UpdateDirectoryConfig body{};
     const auto result = fixture.client.management().directory().update(body);
     (void) result;
@@ -1942,7 +2020,7 @@ AXIAM_TEST("management webauthn_policy.set reaches its route") {
 
 AXIAM_TEST("management webauthn_policy.compliance_report reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json([{"aaguid": "11111111-1111-4111-8111-111111111111", "authenticator_name": "example", "compliant": true, "credential_id": "11111111-1111-4111-8111-111111111111", "name": "example", "reason": "example", "user_id": "11111111-1111-4111-8111-111111111111"}])json");
+        R"json([{"aaguid": "11111111-1111-4111-8111-111111111111", "algorithm": "example", "authenticator_name": "example", "compliant": true, "credential_id": "11111111-1111-4111-8111-111111111111", "name": "example", "reason": "example", "user_id": "11111111-1111-4111-8111-111111111111"}])json");
     const auto result = fixture.client.management().webauthn_policy().compliance_report();
     (void) result;
 
@@ -1979,8 +2057,8 @@ AXIAM_TEST("management privacy.request_export reaches its route") {
 }
 
 AXIAM_TEST("management privacy.download_export reaches its route") {
-    auto fixture = axtest::mgmt::signed_in(204, "");
-    fixture.client.management().privacy().download_export("11111111-1111-4111-8111-111111111111");
+    auto fixture = axtest::mgmt::signed_in(200, "line\n");
+    AXIAM_CHECK(fixture.client.management().privacy().download_export("11111111-1111-4111-8111-111111111111") == "line\n");
 
     AXIAM_CHECK(fixture.state->last().method == "GET");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account/export/11111111-1111-4111-8111-111111111111");
@@ -2010,6 +2088,16 @@ AXIAM_TEST("management privacy.list_consents reaches its route") {
 
     AXIAM_CHECK(fixture.state->last().method == "GET");
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account/consents");
+}
+
+AXIAM_TEST("management privacy.get_oidc_consent_client reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"client_id": "example", "name": "example", "redirect_origins": ["example"], "verified": true})json");
+    const auto result = fixture.client.management().privacy().get_oidc_consent_client("example");
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/account/consents/oidc-client");
 }
 
 AXIAM_TEST("management privacy.grant_scope_consent reaches its route") {
@@ -2069,11 +2157,11 @@ AXIAM_TEST("management platform.mds_refresh reaches its route") {
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/mds/refresh");
 }
 
-// §27.9: all 207 registry operations are covered by a case above. Counted from the test
-// registry rather than written as a literal on both sides. `AXIAM_CHECK(207 == 207)` is a
+// §27.9: all 216 registry operations are covered by a case above. Counted from the test
+// registry rather than written as a literal on both sides. `AXIAM_CHECK(216 == 216)` is a
 // tautology, and a case removed by a bad regeneration would still pass it -- this fails
 // instead.
-AXIAM_TEST("management surface covers all 207 registry operations") {
+AXIAM_TEST("management surface covers all 216 registry operations") {
     int reached = 0;
     for (const auto& test : axtest::registry()) {
         if (test.name.rfind("management ", 0) == 0 &&
@@ -2081,7 +2169,7 @@ AXIAM_TEST("management surface covers all 207 registry operations") {
             ++reached;
         }
     }
-    AXIAM_CHECK(reached == 207);
+    AXIAM_CHECK(reached == 216);
 }
 
 }  // namespace

@@ -67,7 +67,8 @@ struct JwtVerification {
     static constexpr const char* kDetailNoKid = "no_kid";
 };
 
-/// Base64url decode (unpadded or padded). Returns nullopt on malformed input.
+/// Base64url decode, unpadded or correctly padded. Returns nullopt on malformed input,
+/// wrong padding and anything after padding included.
 std::optional<std::string> base64url_decode(const std::string& in);
 
 /// CONTRACT.md §10.1 **rule 9** — enforce a token's sender constraint against

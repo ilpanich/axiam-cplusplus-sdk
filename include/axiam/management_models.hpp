@@ -1321,6 +1321,73 @@ std::string to_wire(SsfSubjectFormat value);
 /// `switch` over this enum needs an `Unknown` arm.
 SsfSubjectFormat ssf_subject_format_from_wire(const std::string& value);
 
+/// Which email template this is.
+enum class TemplateKind {
+    Activation,  ///< Wire value `activation`.
+    PasswordReset,  ///< Wire value `password_reset`.
+    MfaSetupReminder,  ///< Wire value `mfa_setup_reminder`.
+    AdminNotification,  ///< Wire value `admin_notification`.
+    DeletionScheduled,  ///< Wire value `deletion_scheduled`.
+    ExportReady,  ///< Wire value `export_ready`.
+    CibaApproval,  ///< Wire value `ciba_approval`.
+    EmailChangeNotice,  ///< Wire value `email_change_notice`.
+    FederationLinked,  ///< Wire value `federation_linked`.
+    FederationLinkInvitation,  ///< Wire value `federation_link_invitation`.
+    FederationUnlinked,  ///< Wire value `federation_unlinked`.
+    PasswordChanged,  ///< Wire value `password_changed`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a TemplateKind, for display and logs; never fails.
+///
+/// `TemplateKind::Unknown` spells as the empty string, which no server value is -- and it is
+/// never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(TemplateKind value);
+
+/// Parse a wire value into a TemplateKind.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `TemplateKind::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails the
+/// WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+TemplateKind template_kind_from_wire(const std::string& value);
+
+/// Where the effective texts of a kind come from.
+enum class TemplateSource {
+    Tenant,  ///< Wire value `tenant`.
+    Organization,  ///< Wire value `organization`.
+    Builtin,  ///< Wire value `builtin`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a TemplateSource, for display and logs; never fails.
+///
+/// `TemplateSource::Unknown` spells as the empty string, which no server value is -- and it is
+/// never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(TemplateSource value);
+
+/// Parse a wire value into a TemplateSource.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `TemplateSource::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails
+/// the WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+TemplateSource template_source_from_wire(const std::string& value);
+
 /// What a tenant *is*, as distinct from what state it is in.
 ///
 /// Reserved rather than inferred: an organization has exactly one tenant of kind
@@ -1538,6 +1605,7 @@ struct AccountLockReport;
 struct AcsEndpoint;
 struct AddMemberRequest;
 struct AddServiceAccountMemberRequest;
+struct AddressChange;
 struct ApiProviderConfig;
 struct AssignRoleToGroupRequest;
 struct AssignRoleToServiceAccountRequest;
@@ -1550,6 +1618,7 @@ struct Certificate;
 struct CertificatePolicy;
 struct CimdPolicy;
 struct ComplianceReportEntry;
+struct ConsentClientInfo;
 struct ConsentView;
 struct CreateCaCertificateRequest;
 struct CreateCertificateRequest;
@@ -1580,6 +1649,7 @@ struct DirectoryLinkResult;
 struct DirectorySyncStatus;
 struct EmailConfig;
 struct EmailConfigOverride;
+struct EmailTemplateView;
 struct EmailTestResult;
 struct EmailVerificationPolicy;
 struct EncryptRequest;
@@ -1667,6 +1737,7 @@ struct ServiceAccountCreatedResponse;
 struct ServiceAccountResponse;
 struct SessionResponse;
 struct SetDirectoryConfig;
+struct SetEmailTemplateRequest;
 struct SetMtlsTrustAnchor;
 struct SetOrgEmailConfig;
 struct SetOrgSettings;
@@ -1708,9 +1779,26 @@ struct WebauthnPolicy;
 struct WebhookResponse;
 struct SsfStreamChanges;
 
+/// One address change, as copied onto a report when it was filed (#1102). Taken from the
+/// email-change notices, which are recorded only for a change away from a **verified** address:
+/// every `old_email` here was verified, and a change away from an unverified address is not
+/// listed.
+struct AddressChange {
+    /// When the change was made.
+    std::string changed_at;
+    /// The address the change wrote.
+    std::string new_email;
+    /// The verified address the account had before the change.
+    std::string old_email;
+};
+
 /// A report filed by the owner of an old address through an email-change notice: "this change
 /// was not me, lock the account".
 struct AccountLockReport {
+    /// The address changes of the seven days before the report, oldest first (#1102), at most
+    /// 50. For the reviewer to read; the unlock takes no address from it. Empty for a report
+    /// filed before schema v148. Optional.
+    std::optional<std::vector<AddressChange>> address_history = std::nullopt;
     /// The email change the report is about.
     std::string change_id;
     /// When the email change was made.
@@ -2150,6 +2238,8 @@ struct CimdPolicy {
 struct ComplianceReportEntry {
     /// The server's `aaguid` field. Optional.
     std::optional<std::string> aaguid = std::nullopt;
+    /// The signature algorithm, by name; an open set, absent while unrecorded. Optional.
+    std::optional<std::string> algorithm = std::nullopt;
     /// The server's `authenticator_name` field. Optional.
     std::optional<std::string> authenticator_name = std::nullopt;
     /// `false` only for a genuine policy violation ([`ComplianceStatus::NonCompliant`]) — a
@@ -2166,6 +2256,20 @@ struct ComplianceReportEntry {
     std::optional<std::string> reason = std::nullopt;
     /// The server's `user_id` field.
     std::string user_id;
+};
+
+/// What a consent screen may show about a client.
+struct ConsentClientInfo {
+    /// The server's `client_id` field.
+    std::string client_id;
+    /// The registered name, without control or direction characters and at most 100 characters.
+    /// A self-registered client chose it itself.
+    std::string name;
+    /// The origin of the registered redirect URI matching `redirect_uri`, or every registered
+    /// origin when none matches or none was given.
+    std::vector<std::string> redirect_origins;
+    /// `true` only for a client an administrator registered.
+    bool verified;
 };
 
 /// One consent record, as the subject sees it.
@@ -2902,6 +3006,10 @@ struct DirectoryConfig {
     bool jit_provisioning;
     /// The kind of directory, which selects defaults.
     DirectoryKind kind;
+    /// Days the sign-in links of an account are kept after the sync first found its entry gone.
+    /// `0`: the next full run deletes them. The account is deactivated at once either way.
+    /// Optional.
+    std::optional<std::int64_t> link_deletion_grace_days = std::nullopt;
     /// Upgrade an `ldap://` connection with StartTLS before any bind.
     bool start_tls;
     /// Seconds between incremental sync runs.
@@ -3012,6 +3120,26 @@ struct EmailConfigOverride {
     std::optional<std::string> reply_to = std::nullopt;
 };
 
+/// The effective mail template of one kind, at one level.
+struct EmailTemplateView {
+    /// The server's `html_body` field.
+    std::string html_body;
+    /// The server's `kind` field.
+    TemplateKind kind;
+    /// The `{{name}}` placeholders this mail is given.
+    std::vector<std::string> placeholders;
+    /// The placeholders a replacement must keep in both bodies.
+    std::vector<std::string> required_placeholders;
+    /// The server's `source` field.
+    TemplateSource source;
+    /// The server's `subject` field.
+    std::string subject;
+    /// The server's `text_body` field.
+    std::string text_body;
+    /// When the stored texts were last saved; absent for the built-in. Optional.
+    std::optional<std::string> updated_at = std::nullopt;
+};
+
 /// What a test send did.
 struct EmailTestResult {
     /// The provider's message id, when it returns one. Optional.
@@ -3024,9 +3152,12 @@ struct EmailTestResult {
 
 /// Email verification requirements.
 struct EmailVerificationPolicy {
-    /// The server's `email_verification_grace_period_hours` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
     std::int64_t email_verification_grace_period_hours;
-    /// The server's `email_verification_required` field.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
     bool email_verification_required;
 };
 
@@ -3487,6 +3618,9 @@ struct MdsStatusResponse {
 
 /// The `MfaMethodResponse` schema from the server's OpenAPI document.
 struct MfaMethodResponse {
+    /// The signature algorithm of a passkey or security key (`ES256`, `EdDSA`, `RS256`, …; an
+    /// open set). Absent for TOTP and while unrecorded. Optional.
+    std::optional<std::string> algorithm = std::nullopt;
     /// The server's `created_at` field.
     std::string created_at;
     /// The server's `last_used_at` field. Optional.
@@ -3501,7 +3635,8 @@ struct MfaMethodResponse {
 
 /// Multi-factor authentication policy.
 struct MfaPolicy {
-    /// The server's `mfa_challenge_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
     std::int64_t mfa_challenge_lifetime_secs;
     /// The server's `mfa_enforced` field.
     bool mfa_enforced;
@@ -3639,7 +3774,8 @@ struct NetworkSegmentResponse {
 
 /// Admin notification preferences.
 struct NotificationPolicy {
-    /// The server's `admin_notifications_enabled` field.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed.
     bool admin_notifications_enabled;
 };
 
@@ -4391,6 +4527,9 @@ struct ServiceAccountResponse {
     UserStatus status;
     /// The server's `tenant_id` field.
     std::string tenant_id;
+    /// Set by a rotation of the secret: a token of this account issued in this second or before
+    /// is refused. Absent while the secret was never rotated. Optional.
+    std::optional<std::string> tokens_valid_after = std::nullopt;
     /// The server's `updated_at` field.
     std::string updated_at;
 };
@@ -4854,9 +4993,11 @@ struct Scope {
 
 /// Token lifetime configuration.
 struct TokenPolicy {
-    /// The server's `access_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
     std::int64_t access_token_lifetime_secs;
-    /// The server's `refresh_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
     std::int64_t refresh_token_lifetime_secs;
 };
 
@@ -4995,6 +5136,9 @@ struct SetDirectoryConfig {
     std::optional<bool> jit_provisioning = std::nullopt;
     /// Chooses defaults only.
     DirectoryKind kind{};
+    /// Days the sign-in links of an account whose entry vanished are kept; `0` deletes them at
+    /// the next full sync run. Defaults to 7. Optional.
+    std::optional<std::int64_t> link_deletion_grace_days = std::nullopt;
     /// Upgrade an `ldap://` connection with StartTLS before any bind.
     bool start_tls{};
     /// `300..=86400`, default 3600. Optional.
@@ -5020,6 +5164,26 @@ private:
     SetDirectoryConfig() = default;
 };
 
+/// The texts of a replacement template.
+struct SetEmailTemplateRequest {
+    /// The server's `html_body` field.
+    std::string html_body{};
+    /// The server's `subject` field.
+    std::string subject{};
+    /// The server's `text_body` field.
+    std::string text_body{};
+
+    /// Every required member -- `subject`, `html_body`, `text_body` -- in the contract's order.
+    /// This type **cannot be built without them** (CONTRACT.md §27.18, contract 1.76): there is
+    /// no public default constructor. Set the optional members afterwards.
+    SetEmailTemplateRequest(std::string subject, std::string html_body, std::string text_body);
+
+private:
+    // Default construction is for a model that embeds this one by value and is filled by its
+    // decoder; nothing else can reach it.
+    SetEmailTemplateRequest() = default;
+};
+
 /// Body for `PUT .../ca-certificates/{id}/mtls-trust-anchor`.
 struct SetMtlsTrustAnchor {
     /// Whether this CA should be trusted for client-certificate authentication.
@@ -5042,9 +5206,11 @@ struct SetOrgEmailConfig {
 
 /// Input for setting organization-level security settings.
 struct SetOrgSettings {
-    /// The server's `access_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
     std::int64_t access_token_lifetime_secs;
-    /// The server's `admin_notifications_enabled` field.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed.
     bool admin_notifications_enabled;
     /// T21.5 — defaulted, so an API client written before this task lands on `enabled: false`,
     /// which is what every deployment did before client ID metadata documents existed (I1).
@@ -5066,9 +5232,12 @@ struct SetOrgSettings {
     std::optional<std::int64_t> deletion_grace_period_days = std::nullopt;
     /// The server's `dynamic_registration` field. Optional.
     std::optional<std::string> dynamic_registration = std::nullopt;
-    /// The server's `email_verification_grace_period_hours` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
     std::int64_t email_verification_grace_period_hours;
-    /// The server's `email_verification_required` field.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
     bool email_verification_required;
     /// The server's `external_client_allowed_resources` field. Optional.
     std::optional<std::vector<std::string>> external_client_allowed_resources = std::nullopt;
@@ -5084,7 +5253,8 @@ struct SetOrgSettings {
     std::int64_t max_failed_login_attempts;
     /// The server's `max_lockout_duration_secs` field.
     std::int64_t max_lockout_duration_secs;
-    /// The server's `mfa_challenge_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
     std::int64_t mfa_challenge_lifetime_secs;
     /// The server's `mfa_enforced` field.
     bool mfa_enforced;
@@ -5104,7 +5274,8 @@ struct SetOrgSettings {
     /// organization on `refuse` back to `revoke_session` — the stricter direction (F4-W1-06).
     /// Optional.
     std::optional<RefreshReuseResponse> refresh_reuse_response = std::nullopt;
-    /// The server's `refresh_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
     std::int64_t refresh_token_lifetime_secs;
     /// The server's `require_digits` field.
     bool require_digits;
@@ -5371,9 +5542,11 @@ struct Tenant {
 /// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
 /// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
 struct TenantSettingsOverride {
-    /// The server's `access_token_lifetime_secs` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies. Optional.
     std::optional<std::int64_t> access_token_lifetime_secs = std::nullopt;
-    /// The server's `admin_notifications_enabled` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed. Optional.
     std::optional<bool> admin_notifications_enabled = std::nullopt;
     /// The server's `cimd` field. Optional.
     std::optional<CimdPolicy> cimd = std::nullopt;
@@ -5394,9 +5567,12 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> deletion_grace_period_days = std::nullopt;
     /// The server's `dynamic_registration` field. Optional.
     std::optional<std::string> dynamic_registration = std::nullopt;
-    /// The server's `email_verification_grace_period_hours` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies. Optional.
     std::optional<std::int64_t> email_verification_grace_period_hours = std::nullopt;
-    /// The server's `email_verification_required` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says. Optional.
     std::optional<bool> email_verification_required = std::nullopt;
     /// The server's `external_client_allowed_resources` field. Optional.
     std::optional<std::vector<std::string>> external_client_allowed_resources = std::nullopt;
@@ -5412,7 +5588,8 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> max_failed_login_attempts = std::nullopt;
     /// The server's `max_lockout_duration_secs` field. Optional.
     std::optional<std::int64_t> max_lockout_duration_secs = std::nullopt;
-    /// The server's `mfa_challenge_lifetime_secs` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies. Optional.
     std::optional<std::int64_t> mfa_challenge_lifetime_secs = std::nullopt;
     /// The server's `mfa_enforced` field. Optional.
     std::optional<bool> mfa_enforced = std::nullopt;
@@ -5428,7 +5605,8 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> password_history_count = std::nullopt;
     /// The server's `refresh_reuse_response` field. Optional.
     std::optional<RefreshReuseResponse> refresh_reuse_response = std::nullopt;
-    /// The server's `refresh_token_lifetime_secs` field. Optional.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies. Optional.
     std::optional<std::int64_t> refresh_token_lifetime_secs = std::nullopt;
     /// The server's `require_digits` field. Optional.
     std::optional<bool> require_digits = std::nullopt;
@@ -5516,6 +5694,8 @@ struct UpdateDirectoryConfig {
     std::optional<bool> jit_provisioning = std::nullopt;
     /// The server's `kind` field. Optional.
     std::optional<DirectoryKind> kind = std::nullopt;
+    /// See [`SetDirectoryConfig::link_deletion_grace_days`]. Optional.
+    std::optional<std::int64_t> link_deletion_grace_days = std::nullopt;
     /// See [`SetDirectoryConfig::start_tls`]. Optional.
     std::optional<bool> start_tls = std::nullopt;
     /// See [`SetDirectoryConfig::sync_interval_secs`]. Optional.

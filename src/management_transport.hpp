@@ -74,12 +74,28 @@ public:
     ///   rule 8  -- only GET is retried, and never a rejected body;
     ///   rule 10 -- nothing is cached;
     ///   rule 11 -- telemetry carries the path TEMPLATE.
+    /// `needs_session` is false for an operation the registry marks `authenticated: false`: with
+    /// no session it is then sent with no credential instead of being refused (rule 1).
     nlohmann::json send(const std::string& operation,
                         const std::string& http_method,
                         const std::string& path_template,
                         const std::vector<PathValue>& values,
                         const std::vector<QueryValue>& query,
-                        const std::optional<nlohmann::json>& body) const;
+                        const std::optional<nlohmann::json>& body,
+                        bool needs_session = true) const;
+
+    /// send() for an operation whose answer is data for the caller, not a model (§27.8 "Raw
+    /// bodies"): the body exactly as received. A GET sent this way is single-use: it is never
+    /// retried and never put on a pooled connection.
+    std::string send_bytes(const std::string& operation,
+                           const std::string& http_method,
+                           const std::string& path_template,
+                           const std::vector<PathValue>& values,
+                           const std::vector<QueryValue>& query) const;
+
+    /// CONTRACT.md §12.1: forget the device token this client holds when `account_id` is the
+    /// account it was minted for. Rotating that account's secret ends it.
+    void drop_account_token(const std::string& account_id) const;
 
     /// Decode a response body into `T`, reporting a malformed one as an SDK error.
     ///
@@ -130,6 +146,17 @@ public:
     /// parse it), everything else §2's own mapping.
     [[noreturn]] static void raise_management_status(const std::string& operation,
                                                      const HttpResponse& resp);
+
+private:
+    /// The one request loop of send() and send_bytes(): the 2xx response.
+    HttpResponse exchange(const std::string& operation,
+                          const std::string& http_method,
+                          const std::string& path_template,
+                          const std::vector<PathValue>& values,
+                          const std::vector<QueryValue>& query,
+                          const std::optional<nlohmann::json>& body,
+                          bool raw,
+                          bool needs_session) const;
 
 private:
     std::shared_ptr<Client::Impl> impl_;

@@ -2,6 +2,8 @@
 
 #include "jose.hpp"
 
+#include "axiam/jwks.hpp"
+
 #include <openssl/bio.h>
 #include <openssl/bn.h>
 #include <openssl/crypto.h>
@@ -83,6 +85,11 @@ std::string b64url_encode(const std::string& bytes) {
         if (have > 2) out.push_back(kAlphabet[v & 0x3F]);
     }
     return out;
+}
+
+std::optional<std::string> decode_b64url(const std::string& text) {
+    if (text.find('=') != std::string::npos) return std::nullopt;
+    return base64url_decode(text);
 }
 
 std::string sha256_b64url(const std::string& bytes) {

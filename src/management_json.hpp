@@ -90,6 +90,10 @@ void to_json(nlohmann::json& j, const SsfStreamStatus& value);
 void from_json(const nlohmann::json& j, SsfStreamStatus& value);
 void to_json(nlohmann::json& j, const SsfSubjectFormat& value);
 void from_json(const nlohmann::json& j, SsfSubjectFormat& value);
+void to_json(nlohmann::json& j, const TemplateKind& value);
+void from_json(const nlohmann::json& j, TemplateKind& value);
+void to_json(nlohmann::json& j, const TemplateSource& value);
+void from_json(const nlohmann::json& j, TemplateSource& value);
 void to_json(nlohmann::json& j, const TenantKind& value);
 void from_json(const nlohmann::json& j, TenantKind& value);
 void to_json(nlohmann::json& j, const TenantStatus& value);
@@ -108,6 +112,8 @@ void from_json(const nlohmann::json& j, UserStatus& value);
 // to_json OMITS a disengaged optional rather than emitting null (§27.4 rule 5). On a sparse
 // update those say opposite things -- "erase this" versus "leave it alone" -- and only omission
 // means the second.
+void to_json(nlohmann::json& j, const AddressChange& value);
+void from_json(const nlohmann::json& j, AddressChange& value);
 void to_json(nlohmann::json& j, const AccountLockReport& value);
 void from_json(const nlohmann::json& j, AccountLockReport& value);
 void to_json(nlohmann::json& j, const AcsEndpoint& value);
@@ -140,6 +146,8 @@ void to_json(nlohmann::json& j, const CimdPolicy& value);
 void from_json(const nlohmann::json& j, CimdPolicy& value);
 void to_json(nlohmann::json& j, const ComplianceReportEntry& value);
 void from_json(const nlohmann::json& j, ComplianceReportEntry& value);
+void to_json(nlohmann::json& j, const ConsentClientInfo& value);
+void from_json(const nlohmann::json& j, ConsentClientInfo& value);
 void to_json(nlohmann::json& j, const ConsentView& value);
 void from_json(const nlohmann::json& j, ConsentView& value);
 void to_json(nlohmann::json& j, const CreateCaCertificateRequest& value);
@@ -220,6 +228,8 @@ void to_json(nlohmann::json& j, const EmailConfig& value);
 void from_json(const nlohmann::json& j, EmailConfig& value);
 void to_json(nlohmann::json& j, const EmailConfigOverride& value);
 void from_json(const nlohmann::json& j, EmailConfigOverride& value);
+void to_json(nlohmann::json& j, const EmailTemplateView& value);
+void from_json(const nlohmann::json& j, EmailTemplateView& value);
 void to_json(nlohmann::json& j, const EmailTestResult& value);
 void from_json(const nlohmann::json& j, EmailTestResult& value);
 void to_json(nlohmann::json& j, const EmailVerificationPolicy& value);
@@ -388,6 +398,8 @@ void to_json(nlohmann::json& j, const SessionResponse& value);
 void from_json(const nlohmann::json& j, SessionResponse& value);
 void to_json(nlohmann::json& j, const SetDirectoryConfig& value);
 void from_json(const nlohmann::json& j, SetDirectoryConfig& value);
+void to_json(nlohmann::json& j, const SetEmailTemplateRequest& value);
+void from_json(const nlohmann::json& j, SetEmailTemplateRequest& value);
 void to_json(nlohmann::json& j, const SetMtlsTrustAnchor& value);
 void from_json(const nlohmann::json& j, SetMtlsTrustAnchor& value);
 void to_json(nlohmann::json& j, const SetOrgEmailConfig& value);
@@ -499,6 +511,13 @@ template <>
 struct adl_serializer<axiam::management::SetDirectoryConfig> {
     static axiam::management::SetDirectoryConfig from_json(const json& j);
     static void to_json(json& j, const axiam::management::SetDirectoryConfig& value) {
+        axiam::management::to_json(j, value);
+    }
+};
+template <>
+struct adl_serializer<axiam::management::SetEmailTemplateRequest> {
+    static axiam::management::SetEmailTemplateRequest from_json(const json& j);
+    static void to_json(json& j, const axiam::management::SetEmailTemplateRequest& value) {
         axiam::management::to_json(j, value);
     }
 };

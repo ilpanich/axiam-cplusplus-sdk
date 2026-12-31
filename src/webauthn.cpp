@@ -448,6 +448,9 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
     if (j.contains("last_used_at") && j["last_used_at"].is_string()) {
         cred.last_used_at = j["last_used_at"].get<std::string>();
     }
+    if (j.contains("algorithm") && j["algorithm"].is_string()) {
+        cred.algorithm = j["algorithm"].get<std::string>();
+    }
     return cred;
 }
 

@@ -274,6 +274,19 @@ AXIAM_TEST("webauthn: register/finish splices the authenticator response verbati
     AXIAM_REQUIRE(cred.credential_type == "passkey");
     // A credential never used comes back with a null, and null is not "".
     AXIAM_REQUIRE_FALSE(cred.last_used_at.has_value());
+    AXIAM_REQUIRE_FALSE(cred.algorithm.has_value());
+}
+
+AXIAM_TEST("webauthn: register/finish reports the credential's algorithm (1.76)") {
+    auto st = std::make_shared<axtest::FakeState>();
+    auto r = std::make_shared<Replies>();
+    r->register_finish_body =
+        R"({"id":"cred-1","credential_id":"Y3JlZC1pZA","name":"key","credential_type":"passkey",)"
+        R"("created_at":"2026-01-01T00:00:00Z","algorithm":"ES256"})";
+    auto client = signed_in_client(st, r);
+    const auto cred = client.webauthn_register_finish(axiam::Sensitive<std::string>(kState), "key",
+                                                      kResponse);
+    AXIAM_CHECK(cred.algorithm == std::string("ES256"));
 }
 
 AXIAM_TEST("webauthn: register/finish carries current_password only when given (§5.2 rule 4)") {

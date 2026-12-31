@@ -34,6 +34,10 @@ inline bool jwk_alg_accepted(const nlohmann::json& jwk) {
 /// base64url without padding (RFC 4648 §5).
 std::string b64url_encode(const std::string& bytes);
 
+/// The decoding of a JWS part or JWK member: base64url_decode(), but any '='
+/// is refused, since JOSE base64url has no padding (RFC 7515 §2).
+std::optional<std::string> decode_b64url(const std::string& text);
+
 /// BASE64URL(SHA-256(`bytes`)), unpadded: 43 characters. Empty when the digest
 /// cannot be computed -- never throws. The shape of an RFC 8705 `x5t#S256`
 /// thumbprint and of a §31 revocation-feed entry alike.

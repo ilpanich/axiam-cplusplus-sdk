@@ -49,6 +49,7 @@ class Oauth2ClientsApi;
 class FederationApi;
 class NotificationRulesApi;
 class EmailConfigApi;
+class EmailTemplatesApi;
 class DirectoryApi;
 class SamlApi;
 class SsfApi;
@@ -1629,6 +1630,10 @@ public:
     /// Transactional-mail transport, configurable at organization level and overridable per
     /// tenant.
     management::EmailConfigApi email_config();
+
+    /// The transactional mail templates of an organization and of a tenant (CONTRACT §27,
+    /// contract 1.76; AXIAM 1.9.0).
+    management::EmailTemplatesApi email_templates();
 
     /// A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one
     /// configuration, the explicit act that links an existing local account to its

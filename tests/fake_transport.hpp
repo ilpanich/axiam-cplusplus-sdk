@@ -21,6 +21,7 @@ struct RecordedReq {
     bool no_stored_cookies = false;
     bool sessionless = false;
     bool replayable = false;
+    bool single_use = false;
 };
 
 struct FakeState {
@@ -53,7 +54,7 @@ inline axiam::Transport make_fake(std::shared_ptr<FakeState> st) {
             std::lock_guard<std::mutex> lock(st->mtx);
             st->requests.push_back(
                 {req.method, req.url, req.body, req.headers, req.no_stored_cookies, req.sessionless,
-                 req.replayable});
+                 req.replayable, req.single_use});
         }
         return st->router(req, *st);
     };

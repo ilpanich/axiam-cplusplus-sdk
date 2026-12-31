@@ -17,6 +17,7 @@
 #include "axiam/http_curl.hpp"
 #include "axiam/jwks.hpp"
 #include "client_impl.hpp"
+#include "jose.hpp"
 #include "decision_memo.hpp"
 #include "refresh_guard.hpp"
 #include "retry.hpp"
@@ -64,11 +65,19 @@ std::optional<std::string> jwt_claim(const std::string& jwt, const std::string& 
     if (dot1 == std::string::npos) return std::nullopt;
     const auto dot2 = jwt.find('.', dot1 + 1);
     if (dot2 == std::string::npos) return std::nullopt;
-    const auto payload = base64url_decode(jwt.substr(dot1 + 1, dot2 - dot1 - 1));
+    const auto payload = detail::jose::decode_b64url(jwt.substr(dot1 + 1, dot2 - dot1 - 1));
     if (!payload) return std::nullopt;
     auto j = json::parse(*payload, nullptr, false);
     if (j.is_discarded() || !j.contains(claim) || !j[claim].is_string()) return std::nullopt;
     return j[claim].get<std::string>();
+}
+
+/// A UMA resource id goes into the path: refused before discovery, so nothing is sent.
+void require_resource_id(const char* operation, const std::string& id) {
+    if (detail::is_bad_segment(id)) {
+        throw std::invalid_argument(std::string(operation) +
+                                    ": the resource id must not be empty, \".\" or \"..\"");
+    }
 }
 
 /// §6 / SEC-073: refuse a plaintext base URL at construction.
@@ -589,17 +598,28 @@ struct OpaqueLoginStart {
     std::optional<std::string> mode;  ///< The tenant's `opaque_mode`, if reported.
 };
 
+/// Takes the string member `name` out of `body` and wipes it.
+void wipe_member(json& body, const char* name) {
+    const Sensitive<std::string> spent(std::move(body[name].get_ref<std::string&>()));
+}
+
 /// One `*/start` round trip, shared by both OPAQUE paths so the meaning of a
 /// failure cannot drift between them.
 ///
-/// `what` names the endpoint in the malformed-response message only.
+/// `what` names the endpoint in the malformed-response message only. The protocol message in
+/// `body` is derived from the password: it is taken out of `body` and wiped, as is the
+/// serialized request (§23.4 rule 8). The transport's own copy is not reached.
 json opaque_start(Client::Impl& impl, const std::shared_ptr<detail::Session>& session,
-                  const char* path, const json& body, const char* what) {
+                  const char* path, json& body, const char* what) {
     // send_raw rather than execute(): §23.5 gives 404 a specific, non-error
     // meaning on these endpoints ("this tenant has OPAQUE disabled"), and
     // execute()'s raise_for_status would collapse it into the same NetworkError
     // every other 4xx produces.
-    HttpResponse resp = impl.send_in(session, "POST", path, body.dump());
+    const Sensitive<std::string> wire(body.dump());
+    for (const char* name : {"ke1", "registration_request"}) {
+        if (body.contains(name)) wipe_member(body, name);
+    }
+    HttpResponse resp = impl.send_in(session, "POST", path, wire.expose());
     if (resp.status == 404) {
         // A property of the tenant, not of the user, and not a credential
         // failure — so a caller can fall back to login() without mistaking it
@@ -703,10 +723,12 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
 
     json finish_body;
     finish_body["opaque_session"] = started.opaque_session;
-    finish_body["ke3"] = ke3;
+    finish_body["ke3"] = std::move(ke3);
+    const Sensitive<std::string> wire(finish_body.dump());
+    wipe_member(finish_body, "ke3");
 
     HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/opaque/login/finish",
-                                    finish_body.dump());
+                                    wire.expose());
     p_->ensure_still_wanted(sign_in);
     auto j = json::parse(resp.body, nullptr, false);
     // §23.2: the same 200/202/403 result as login().
@@ -1099,6 +1121,28 @@ std::vector<AccessDecision> Client::batch_check(const std::vector<AccessCheck>& 
     return out;
 }
 
+void Client::Impl::drop_account_token(const std::string& account_id) {
+    // A new session, as logout() puts in place: a late answer writes into the old one only.
+    const std::shared_ptr<detail::Session> fresh = make_session(nullptr);
+    std::lock_guard<std::mutex> lock(state_mtx);
+    if (current->device_access_token.empty()) return;
+    const auto sub = jwt_claim(detail::reveal(current->device_access_token), "sub");
+    const auto lower = [](std::string s) {
+        for (char& c : s) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return s;
+    };
+    if (!sub || lower(*sub) != lower(account_id)) return;
+    current = fresh;
+    ++ends;
+    release_device_credential_locked();
+    signed_in = false;
+    logged_out = true;
+    record_identity_locked(std::nullopt, std::nullopt, std::nullopt);
+    if (memo) memo->clear();
+}
+
 DeviceAuth Client::authenticate_device() {
     p_->ensure_open();
     // Rule 7: reachable only on a client built with a certificate identity
@@ -1430,6 +1474,7 @@ UmaResourceSet Client::uma_register_resource(const Sensitive<std::string>& pat,
 
 UmaResourceSet Client::uma_read_resource(const Sensitive<std::string>& pat,
                                          const std::string& id) {
+    require_resource_id("uma_read_resource", id);
     const UmaConfiguration cfg = uma_discover();
     HttpResponse resp = p_->uma_protection_request(
         "GET", cfg.resource_registration_endpoint + "/" + percent_encode(id), pat, "");
@@ -1440,6 +1485,7 @@ UmaResourceSet Client::uma_update_resource(const Sensitive<std::string>& pat,
                                            const std::string& id, const std::string& name,
                                            std::optional<std::string> type,
                                            std::vector<std::string> resource_scopes) {
+    require_resource_id("uma_update_resource", id);
     const UmaConfiguration cfg = uma_discover();
     // §20.2 rule 8: exactly the scopes given, with no read first.
     HttpResponse resp = p_->uma_protection_request(
@@ -1449,6 +1495,7 @@ UmaResourceSet Client::uma_update_resource(const Sensitive<std::string>& pat,
 }
 
 void Client::uma_delete_resource(const Sensitive<std::string>& pat, const std::string& id) {
+    require_resource_id("uma_delete_resource", id);
     const UmaConfiguration cfg = uma_discover();
     p_->uma_protection_request("DELETE",
                                cfg.resource_registration_endpoint + "/" + percent_encode(id),

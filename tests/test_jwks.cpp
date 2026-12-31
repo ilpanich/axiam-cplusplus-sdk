@@ -81,3 +81,21 @@ AXIAM_TEST("JWKS caches keys across verifications (single fetch)") {
     AXIAM_CHECK(v.verify_signature_only_unchecked(jwt).has_value());
     AXIAM_CHECK(st->count_path("/oauth2/jwks") == 1);
 }
+
+AXIAM_TEST("JWKS picks the key by kid from a set of several (1.76)") {
+    TestKey first;
+    TestKey second;
+    first.kid = "key-a";
+    second.kid = "key-b";
+    const std::string one = first.jwks_json();
+    const std::string two = second.jwks_json();
+    const auto open = two.find('[');
+    const std::string both = one.substr(0, one.rfind(']')) + "," +
+                             two.substr(open + 1, two.rfind(']') - open - 1) + "]}";
+    auto st = std::make_shared<FakeState>();
+    JwksVerifier v(jwks_transport(st, both), "https://api.example.test");
+    AXIAM_CHECK(v.verify_signature_only_unchecked(second.make_jwt("EdDSA", R"({"sub":"u"})")));
+    AXIAM_CHECK(v.verify_signature_only_unchecked(first.make_jwt("EdDSA", R"({"sub":"u"})")));
+    AXIAM_CHECK(v.cached_key_count() == 2);
+    AXIAM_CHECK(st->count_path("/oauth2/jwks") == 1);
+}

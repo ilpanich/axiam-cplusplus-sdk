@@ -590,6 +590,21 @@ ReactorHandler ReactorRouter::build() const {
 // §8b rules 1–5
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// A port is a whole number from 1 to 65535; 0 for anything else.
+int port_number(const std::string& text) {
+    long port = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return 0;
+        port = port * 10 + (c - '0');
+        if (port > 65535) return 0;
+    }
+    return static_cast<int>(port);
+}
+
+}  // namespace
+
 AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
                              std::string client_cert_pem, std::string client_key_pem) {
     // Rule 3, checked first because it is about the caller's arguments rather
@@ -613,15 +628,20 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
         // Rule 5's posture applied to parsing: a URL this cannot read is not a
         // URL it can vouch for, so it fails closed rather than being passed on
         // for a socket to interpret.
-        throw AuthError("amqps_endpoint: '" + url +
-                        "' is not a URL. The broker URL must be amqps:// (CONTRACT.md §8b rule 1)");
+        // No message here repeats the URL: it can hold the broker password.
+        throw AuthError("amqps_endpoint: not a URL. The broker URL must be amqps:// "
+                        "(CONTRACT.md §8b rule 1)");
     }
     std::string scheme = url.substr(0, sep);
     std::transform(scheme.begin(), scheme.end(), scheme.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (scheme != "amqps") {
-        throw AuthError("amqps_endpoint: scheme '" + scheme +
-                        "' is refused; the broker URL must be amqps:// and there is no plaintext "
+        // Only a known scheme is named: whatever else stands before "://" may be a password.
+        const std::string named = (scheme == "amqp" || scheme == "http" || scheme == "https")
+                                      ? "scheme '" + scheme + "' is refused"
+                                      : std::string("the scheme is refused");
+        throw AuthError("amqps_endpoint: " + named +
+                        "; the broker URL must be amqps:// and there is no plaintext "
                         "fallback and no loopback exception (CONTRACT.md §8b rules 1, 5 and 8)");
     }
 
@@ -640,7 +660,7 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
         if (!path.empty()) vhost = path;
     }
     if (authority.empty()) {
-        throw AuthError("amqps_endpoint: '" + url + "' names no broker host (CONTRACT.md §8b)");
+        throw AuthError("amqps_endpoint: the URL names no broker host (CONTRACT.md §8b)");
     }
 
     AmqpsEndpoint endpoint;
@@ -650,12 +670,11 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
     if (!authority.empty() && authority.front() == '[') {
         const std::size_t close = authority.find(']');
         if (close == std::string::npos) {
-            throw AuthError("amqps_endpoint: '" + url +
-                            "' has an unterminated IPv6 host (CONTRACT.md §8b)");
+            throw AuthError("amqps_endpoint: unterminated IPv6 host (CONTRACT.md §8b)");
         }
         endpoint.host = authority.substr(1, close - 1);
-        if (close + 1 < authority.size() && authority[close + 1] == ':') {
-            endpoint.port = std::atoi(authority.c_str() + close + 2);
+        if (close + 1 < authority.size()) {
+            endpoint.port = authority[close + 1] == ':' ? port_number(authority.substr(close + 2)) : 0;
         }
     } else {
         const std::size_t colon = authority.rfind(':');
@@ -663,12 +682,12 @@ AmqpsEndpoint amqps_endpoint(const std::string& url, std::string ca_pem,
             endpoint.host = authority;
         } else {
             endpoint.host = authority.substr(0, colon);
-            endpoint.port = std::atoi(authority.c_str() + colon + 1);
+            endpoint.port = port_number(authority.substr(colon + 1));
         }
     }
-    if (endpoint.host.empty() || endpoint.port <= 0 || endpoint.port > 65535) {
-        throw AuthError("amqps_endpoint: '" + url + "' names no usable broker endpoint "
-                                                    "(CONTRACT.md §8b)");
+    if (endpoint.host.empty() || endpoint.port == 0) {
+        throw AuthError("amqps_endpoint: the URL names no usable broker endpoint "
+                        "(CONTRACT.md §8b)");
     }
 
     endpoint.virtual_host = vhost;

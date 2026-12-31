@@ -57,6 +57,31 @@ AXIAM_TEST("base64url_decode tolerates padding and covers the whole alphabet") {
     AXIAM_CHECK_FALSE(base64url_decode("bad*chars").has_value());
 }
 
+AXIAM_TEST("base64url_decode refuses wrong padding and anything after padding") {
+    for (const char* bad : {"aGVsbG8==", "aGVsbA=", "aGVsbA===", "QUJD=", "====", "QUJDA",
+                            "aGVsbG8=aGVs", "aGVsbG8=!", "aG=sbG8", "Zg==Zg"}) {
+        AXIAM_CHECK_FALSE(base64url_decode(bad).has_value());
+    }
+    AXIAM_CHECK(base64url_decode("aGVsbA==").has_value());
+}
+
+AXIAM_TEST("a padded JWS part or JWK member is refused") {
+    // RFC 7515 §2: JOSE base64url has no '='.
+    TestKey key;
+    const std::string jwt = key.make_jwt("EdDSA", R"({"sub":"u"})");
+    auto st = std::make_shared<FakeState>();
+    auto v = verifier_serving(st, key.jwks_json());
+    AXIAM_CHECK(v.verify_signature_only_unchecked(jwt).has_value());
+    // 64 signature bytes are 86 characters: two '=' is the correct padding.
+    AXIAM_CHECK_FALSE(v.verify_signature_only_unchecked(jwt + "==").has_value());
+
+    std::string padded_x = key.jwks_json();
+    padded_x.insert(padded_x.rfind('"'), "=");
+    auto st2 = std::make_shared<FakeState>();
+    auto v2 = verifier_serving(st2, padded_x);
+    AXIAM_CHECK_FALSE(v2.verify_signature_only_unchecked(jwt).has_value());
+}
+
 // ---------------------------------------------------------------------------
 // Compact-serialization shape. A JWS is exactly three segments, all non-empty.
 // ---------------------------------------------------------------------------

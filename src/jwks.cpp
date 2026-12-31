@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 #include <nlohmann/json.hpp>
 
@@ -26,6 +27,13 @@ std::optional<std::string> base64url_decode(const std::string& in) {
         return -1;
     };
 
+    // Padding is optional, but what is there must complete the last block, and
+    // nothing may follow it ('=' is not in the alphabet below).
+    std::size_t length = in.size();
+    while (length > 0 && in[length - 1] == '=') --length;
+    const std::size_t pad = in.size() - length;
+    if (pad > 2 || (pad != 0 && in.size() % 4 != 0) || length % 4 == 1) return std::nullopt;
+
     std::string out;
     // The accumulator MUST be unsigned and masked. Only the low `bits` are ever
     // read back, but the accumulator itself is never truncated, so a signed one
@@ -34,8 +42,7 @@ std::optional<std::string> base64url_decode(const std::string& in) {
     // at most 13 are ever live (6 shifted in on top of at most 7 still owed).
     std::uint32_t buffer = 0;
     int bits = 0;
-    for (char ch : in) {
-        if (ch == '=') break;  // tolerate padding
+    for (char ch : std::string_view(in).substr(0, length)) {
         const int v = val(static_cast<unsigned char>(ch));
         if (v < 0) return std::nullopt;
         buffer = ((buffer << 6) | static_cast<std::uint32_t>(v)) & 0xFFFFFFu;
@@ -394,7 +401,7 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
         return fail(OidcValidationReason::kInvalidAlg);
     }
 
-    const auto header_json = base64url_decode(header_b64);
+    const auto header_json = detail::jose::decode_b64url(header_b64);
     if (!header_json) return fail(OidcValidationReason::kInvalidAlg);
     auto header = nlohmann::json::parse(*header_json, nullptr, /*allow_exceptions=*/false);
     if (header.is_discarded() || !header.is_object()) {
@@ -477,8 +484,8 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
         jwk = it->second;
     }
 
-    const auto raw_pub = base64url_decode(jwk.x_b64url);
-    const auto sig = base64url_decode(sig_b64);
+    const auto raw_pub = detail::jose::decode_b64url(jwk.x_b64url);
+    const auto sig = detail::jose::decode_b64url(sig_b64);
     if (!raw_pub || !sig) return fail(OidcValidationReason::kInvalidSignature);
 
     const std::string signing_input = header_b64 + "." + payload_b64;
@@ -486,7 +493,7 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
         return fail(OidcValidationReason::kInvalidSignature);
     }
 
-    const auto payload_json = base64url_decode(payload_b64);
+    const auto payload_json = detail::jose::decode_b64url(payload_b64);
     if (!payload_json) return fail(OidcValidationReason::kInvalidSignature);
 
     JwtVerification v;
