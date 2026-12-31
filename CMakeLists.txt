@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # Plain MAJOR.MINOR.PATCH in CMake; the full version (any pre-release suffix
 # included) lives in vcpkg.json / conanfile.py / README per the packaging
 # conventions.
-project(axiam_cpp_sdk VERSION 1.8.0 LANGUAGES CXX)
+project(axiam_cpp_sdk VERSION 1.9.0 LANGUAGES CXX)
 
 # C++17 is the DECLARED FLOOR: the standard the SDK promises to compile under, and
 # what every consumer inherits by default. It is deliberately not the newest —
@@ -116,7 +116,7 @@ endif()
 # AHEAD of KeyAlgorithm::Unknown, which renumbers Unknown -- a binary built against the old header would
 # have its Unknown read as EcdsaP384 -- so it was 7; contract 1.75 grew AuthenticatorOptions, AxiamUser,
 # TlsConfig and PlannedChange, so it is 8; its final spec, not released after 8 was set, also grew
-# TokenExchangeParams and generated models; contract 1.76, after the 1.8.0 release, grew generated
+# TokenExchangeParams and generated models; contract 1.76, after the 1.9.0 release, grew generated
 # models and WebauthnCredential, so it is 9). The file is
 # libaxiam_cpp.so.${PROJECT_VERSION} with SONAME
 # libaxiam_cpp.so.${AXIAM_SOVERSION}; tests/CMakeLists.txt (abi_soname) pins it.

@@ -6,11 +6,47 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- Apply the client-side clauses of contract 1.76
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   That re-vendor changed neither the SDK's API nor `CONTRACT.md`; the one below replaces both.
+
+- Never run two manifest applies at once, and re-vendor CONTRACT.md
+
+- Send the three text path parameters, and re-vendor CONTRACT.md
+
+- Say that AXIAM asks before it signs a person out
+
+- Describe contract 1.76 in the README, CHANGELOG and examples
+
+- re-vendor contract 1.76 and regenerate the management surface
+
+- re-vendor openapi.json and management-registry.json
+
+### Fixed
+
+- platform.health, platform.ready and cancel_delete need no session
+
+- Send cancel_delete once, keep URL tokens out of errors, no bearer on discovery
+
+- Refuse a broker port that is not a number; test that no redirect is followed
+
+- Name only known schemes when a broker URL is refused
+
+- Return the content of the two exports (contract 1.76)
+
+- A missing organization or tenant id is a NetworkError
+
+- Wipe the OPAQUE message copies the SDK releases
+
+- Refuse what follows base64url padding, and padding in JOSE input
 
 ### Added: the management surface of contract 1.76 (AXIAM 1.9.0)
 
