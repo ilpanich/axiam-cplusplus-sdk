@@ -6,6 +6,12 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+### Security
+
+- `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- CI: the SonarQube job, which holds an OIDC token, no longer runs `cmake` on the checkout;
+  the compilation database comes from the coverage job and is checked first.
+
 ## [1.9.0] - 2026-12-31
 
 ### Added

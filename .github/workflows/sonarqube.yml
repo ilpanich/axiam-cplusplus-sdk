@@ -19,6 +19,10 @@ name: SonarQube
 #
 # Pull requests from forks get no OIDC token from GitHub, so the job is skipped
 # for them; same-repository PRs are analysed and decorated.
+#
+# This job holds `id-token: write`, so it runs no code of the checkout: the
+# compilation database is written by the coverage job, which holds no token, and
+# is checked here before the analyzer runs the compiler it names.
 
 on:
   workflow_call:
@@ -59,16 +63,37 @@ jobs:
         with:
           name: sonar-coverage
 
+      # The headers the analyzer resolves; nothing here comes from the checkout.
       - name: Install build dependencies
         if: steps.target.outputs.skip != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libcurl4-openssl-dev libssl-dev
+          sudo apt-get install -y libcurl4-openssl-dev libssl-dev
 
-      # The C/C++ analyzer needs the exact compiler invocations.
-      - name: Generate compilation database
+      - name: Download compilation database
         if: steps.target.outputs.skip != 'true'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DAXIAM_BUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: sonar-build
+          path: build-sonar
+
+      # The database was written by a build of the checkout, and the analyzer
+      # runs the compiler it names. Accept only the system compiler, and no flag
+      # that loads code into it.
+      - name: Check the compilation database
+        if: steps.target.outputs.skip != 'true'
+        run: |
+          python3 -I - <<'PY'
+          import json, shlex, sys
+          compilers = {"/usr/bin/cc", "/usr/bin/c++", "/usr/bin/gcc", "/usr/bin/g++"}
+          loads_code = ("@", "-B", "-fplugin", "-fpass-plugin", "-Xclang", "-specs", "--specs", "-wrapper")
+          for entry in json.load(open("build-sonar/compile_commands.json")):
+              found = [entry[k] for k in ("arguments", "command") if k in entry]
+              for value in found or [""]:
+                  args = shlex.split(value) if isinstance(value, str) else value
+                  if not args or args[0] not in compilers or any(a.startswith(loads_code) for a in args[1:]):
+                      sys.exit(f"::error::unexpected compiler or flag in the compilation database: {args}")
+          PY
 
       - name: Authenticate to SonarQube Cloud (OIDC)
         if: steps.target.outputs.skip != 'true'
@@ -87,5 +112,5 @@ jobs:
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
             ${{ steps.target.outputs.args }}
-            -Dsonar.cfamily.compile-commands=build/compile_commands.json
+            -Dsonar.cfamily.compile-commands=build-sonar/compile_commands.json
             -Dsonar.coverageReportPaths=sonar-coverage.xml

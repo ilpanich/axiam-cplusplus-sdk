@@ -85,6 +85,20 @@ jobs:
             echo "::error::coverage ${total}% is below the 98% floor"; exit 1;
           }
 
+      # sonarqube.yml holds `id-token: write`, so it runs no code of the
+      # checkout: the compilation database, which a cmake run writes, comes from
+      # here. Configured apart from the coverage build, with the system compiler.
+      - name: Compilation database for SonarQube
+        run: cmake -S . -B build-sonar -DCMAKE_BUILD_TYPE=Debug -DAXIAM_BUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Upload compilation database for SonarQube
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sonar-build
+          path: build-sonar/
+          retention-days: 1
+          if-no-files-found: error
+
       # SonarQube Cloud has no llvm-cov import; its generic coverage XML is
       # converted from the same lcov the floor above measures. The conversion
       # runs here because the lcov holds this runner's absolute checkout paths;
