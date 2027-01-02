@@ -190,6 +190,13 @@ HttpResponse Transport::exchange(const std::string& operation,
             throw std::invalid_argument(operation + ": the path value `" + v.name +
                                         "` must not be empty, \".\" or \"..\"");
         }
+        // §27.4 rule 2: every id is a UUID but the ones openapi.json declares as text.
+        const std::string name = v.name;
+        const bool is_id = name == "id" || (name.size() > 3 && name.compare(name.size() - 3, 3, "_id") == 0);
+        if (is_id && name != "client_id" && name != "method_id" &&
+            !::axiam::detail::is_uuid(v.value)) {
+            throw std::invalid_argument(operation + ": the path value `" + name + "` must be a UUID");
+        }
     }
 
     const Client::Impl::Mark sent_under = pin_ ? *pin_ : impl_->mark();

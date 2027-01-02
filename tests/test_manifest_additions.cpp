@@ -799,7 +799,7 @@ AXIAM_TEST("§27.6.1 item 3: a Create outcome carries client_secret as Sensitive
             const auto body = json::parse(req.body);
             const std::string name = body.value("name", "");
             if (name == "device-a") {
-                json resp = service_account_json("sa-1", "device-a");
+                json resp = service_account_json("a0000000-0000-4000-8000-000000000005", "device-a");
                 resp["client_secret"] = "the-one-time-secret";
                 return ok(resp);
             }
@@ -847,7 +847,7 @@ AXIAM_TEST("§27.6.1 item 3: a second apply is NoChange and issues no rotate-sec
             return ok(json{{"client_secret", "rotated"}});
         }
         if (req.method == "GET" && req.url.find("/service-accounts") != std::string::npos) {
-            return ok(page_of(json::array({service_account_json("sa-1", "device-fleet")})));
+            return ok(page_of(json::array({service_account_json("a0000000-0000-4000-8000-000000000005", "device-fleet")})));
         }
         return ok_empty();
     };
@@ -872,7 +872,7 @@ AXIAM_TEST("§27.6.1 item 3: two existing service accounts with a stated name ma
     st->router = [](const HttpRequest& req, FakeState&) -> HttpResponse {
         if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
         if (req.method == "GET" && req.url.find("/service-accounts") != std::string::npos) {
-            return ok(page_of(json::array({service_account_json("sa-1", "device-fleet"),
+            return ok(page_of(json::array({service_account_json("a0000000-0000-4000-8000-000000000005", "device-fleet"),
                                           service_account_json("sa-2", "device-fleet")})));
         }
         return status_only(500, json{{"message", "unexpected write"}});
@@ -1085,7 +1085,7 @@ AXIAM_TEST("§27.6.1 items 2+3: a NEW service account's role bindings are all "
         }
         if (req.method == "POST" && req.url.find("/service-accounts") != std::string::npos &&
             req.url.find("/roles/") == std::string::npos) {
-            json body = service_account_json("sa-1", "device-fleet");
+            json body = service_account_json("a0000000-0000-4000-8000-000000000005", "device-fleet");
             body["client_secret"] = "secret";
             return ok(body);
         }
@@ -1114,7 +1114,7 @@ AXIAM_TEST("§27.6.1 items 2+3: a NEW service account's role bindings are all "
     AXIAM_CHECK(report.complete());
     AXIAM_CHECK(assigned.size() == 1);
     const auto assigned_body = json::parse(assigned[0]);
-    AXIAM_CHECK(assigned_body.at("service_account_id") == "sa-1");
+    AXIAM_CHECK(assigned_body.at("service_account_id") == "a0000000-0000-4000-8000-000000000005");
 }
 
 // A service account with a description drift (an Update for a REAL reason) whose
@@ -1128,7 +1128,7 @@ AXIAM_TEST("§27.6.1 items 2+3: an existing service account's description-Update
         if (req.url.find("/auth/login") != std::string::npos) return ok_empty();
         if (req.method == "GET" && req.url.find("/service-accounts") != std::string::npos &&
             req.url.find("/roles") == std::string::npos) {
-            return ok(page_of(json::array({service_account_json("sa-1", "device-fleet")})));
+            return ok(page_of(json::array({service_account_json("a0000000-0000-4000-8000-000000000005", "device-fleet")})));
         }
         if (req.method == "GET" && req.url.find("/service-accounts/") != std::string::npos &&
             req.url.find("/roles") != std::string::npos) {
@@ -1145,7 +1145,7 @@ AXIAM_TEST("§27.6.1 items 2+3: an existing service account's description-Update
             req.url.find("/service-accounts/") != std::string::npos) {
             const auto body = json::parse(req.body);
             AXIAM_REQUIRE(body.at("description") == "new description");
-            return ok(service_account_json("sa-1", "device-fleet"));
+            return ok(service_account_json("a0000000-0000-4000-8000-000000000005", "device-fleet"));
         }
         if (req.method == "POST" && req.url.find("/roles/") != std::string::npos &&
             req.url.find("/service-accounts") != std::string::npos) {

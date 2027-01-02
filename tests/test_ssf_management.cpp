@@ -81,10 +81,10 @@ AXIAM_TEST("§32.8 management (1): update_stream PUTs every member it models and
     auto fixture = axtest::mgmt::signed_in(200, stream_body().dump());
     auto body = stream_body().get<SsfStream>().to_input();
     body.description = "payroll RP";
-    const auto stream = fixture.client.ssf().update_stream("s-1", body);
+    const auto stream = fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", body);
     AXIAM_CHECK(stream.receiver_client_id == "rp-1");
     AXIAM_CHECK(fixture.state->last().method == "PUT");
-    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kStreams + "/s-1");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kStreams + "/a0000000-0000-4000-8000-000000000001");
     const auto sent = json::parse(fixture.state->last().body);
     for (const char* member : {"receiver_client_id", "audience", "delivery_method", "events_allowed",
                                "description", "endpoint_url", "events_requested", "subject_format",
@@ -133,7 +133,7 @@ AXIAM_TEST("§32.8 management (3): unknown values and an inactive transmitter de
                           {"transmitter_inactive_reason", "shared issuer"}})
                  .dump(),
         200, stream_body({{"transmitter_active", false}}).dump());
-    const auto odd = fixture.client.ssf().get_stream("s-1");
+    const auto odd = fixture.client.ssf().get_stream("a0000000-0000-4000-8000-000000000001");
     AXIAM_CHECK(odd.status == SsfStreamStatus::Unknown);
     AXIAM_CHECK(odd.delivery_method == SsfDeliveryMethod::Unknown);
     AXIAM_CHECK(odd.subject_format == SsfSubjectFormat::Unknown);
@@ -143,7 +143,7 @@ AXIAM_TEST("§32.8 management (3): unknown values and an inactive transmitter de
     AXIAM_CHECK(!is_known_ssf_event_type(odd.events_allowed.at(1)));
     AXIAM_CHECK(!odd.transmitter_active &&
                 odd.transmitter_inactive_reason == std::optional<std::string>("shared issuer"));
-    const auto plain = fixture.client.ssf().get_stream("s-1");
+    const auto plain = fixture.client.ssf().get_stream("a0000000-0000-4000-8000-000000000001");
     AXIAM_CHECK(!plain.transmitter_active && !plain.transmitter_inactive_reason);
     AXIAM_CHECK(std::string(ssf_event_type::kSessionRevoked) == kRevoked);
 }
@@ -177,8 +177,8 @@ AXIAM_TEST("§32.8 management (5): the three writes are each sent once on a 503"
     int network = 0;
     const auto count = [&](const std::string& o) { network += o.rfind("caught:", 0) == 0; };
     count(what_of<NetworkError>([&] { s.create_stream(input()); }));
-    count(what_of<NetworkError>([&] { s.update_stream("s-1", input()); }));
-    count(what_of<NetworkError>([&] { s.delete_stream("s-1"); }));
+    count(what_of<NetworkError>([&] { s.update_stream("a0000000-0000-4000-8000-000000000001", input()); }));
+    count(what_of<NetworkError>([&] { s.delete_stream("a0000000-0000-4000-8000-000000000001"); }));
     AXIAM_CHECK(network == 3);
     AXIAM_CHECK(fixture.state->count() - before == 3);
 }
@@ -194,10 +194,10 @@ AXIAM_TEST("§32.8 management (6): 400 with the message, 409, 404 and 401 map pe
          // §9 rule 1: that 401 is refreshed once; refused.
          {401, ""}});
     auto s = fixture.client.ssf();
-    AXIAM_CHECK(what_of<ValidationError>([&] { s.update_stream("s-1", input()); })
+    AXIAM_CHECK(what_of<ValidationError>([&] { s.update_stream("a0000000-0000-4000-8000-000000000001", input()); })
                     .find("endpoint_url: not https") != std::string::npos);
     AXIAM_CHECK(what_of<ConflictError>([&] { s.create_stream(input()); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get_stream("s-1"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get_stream("a0000000-0000-4000-8000-000000000001"); }).rfind("caught:", 0) == 0);
     AXIAM_CHECK(what_of<AuthError>([&] { s.list_streams(); }).rfind("caught:", 0) == 0);
 }
 
@@ -212,7 +212,7 @@ AXIAM_TEST("§32.2 / P12.2 (R-22, B5): a read-modify-write carrying a value this
 
     const auto new_method =
         stream_body({{"delivery_method", "websocket"}}).get<SsfStream>().to_input();
-    AXIAM_CHECK(what_of<std::invalid_argument>([&] { s.update_stream("s-1", new_method); })
+    AXIAM_CHECK(what_of<std::invalid_argument>([&] { s.update_stream("a0000000-0000-4000-8000-000000000001", new_method); })
                     .rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() == before);  // no request reached the wire
     const auto new_status = stream_body({{"status", "suspended"}}).get<SsfStream>().to_input();
@@ -224,7 +224,7 @@ AXIAM_TEST("§32.2 / P12.2 (R-22, B5): a read-modify-write carrying a value this
     // local refusal, and a caller catching the validation type does.
     bool network_error = false;
     try {
-        s.update_stream("s-1", new_method);
+        s.update_stream("a0000000-0000-4000-8000-000000000001", new_method);
     } catch (const NetworkError&) {
         network_error = true;
     } catch (const std::invalid_argument&) {
@@ -251,11 +251,11 @@ AXIAM_TEST("§32.2 / P12.2 (b) (B4): an unseen event-type URI read from the serv
          {200, stream_body().dump()},
          {200, stream_body().dump()}});
     auto s = fixture.client.ssf();
-    const auto read = s.get_stream("s-1");
+    const auto read = s.get_stream("a0000000-0000-4000-8000-000000000001");
     AXIAM_REQUIRE(read.events_allowed.size() == 2);
     AXIAM_CHECK(read.events_allowed[1] == unseen);  // decoded with its value, not as Unknown
 
-    s.update_stream("s-1", read.to_input());
+    s.update_stream("a0000000-0000-4000-8000-000000000001", read.to_input());
     const auto last = fixture.state->last();
     AXIAM_CHECK(last.method == "PUT");
     const auto sent = json::parse(last.body);
@@ -265,7 +265,7 @@ AXIAM_TEST("§32.2 / P12.2 (b) (B4): an unseen event-type URI read from the serv
     // A URI the caller types is sent as typed as well; the server judges it.
     auto typed = read.to_input();
     typed.events_allowed = {"urn:example:typed-by-the-caller"};
-    s.update_stream("s-1", typed);
+    s.update_stream("a0000000-0000-4000-8000-000000000001", typed);
     AXIAM_CHECK(json::parse(fixture.state->last().body).at("events_allowed") ==
                 json::array({"urn:example:typed-by-the-caller"}));
 }
@@ -293,17 +293,17 @@ AXIAM_TEST("§32.8 management (1) (contract 1.61): expected_updated_at is sent e
     // passed through, never re-formatted.
     auto guarded = input();
     guarded.expected_updated_at = "2026-10-05T02:00:00.123456789+02:00";
-    s.update_stream("s-1", guarded);
+    s.update_stream("a0000000-0000-4000-8000-000000000001", guarded);
     auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("expected_updated_at") == "2026-10-05T02:00:00.123456789+02:00");
     AXIAM_CHECK(!sent.contains("events_requested"));  // unset: absent, not [] and not null
 
-    s.update_stream("s-1", input());
+    s.update_stream("a0000000-0000-4000-8000-000000000001", input());
     AXIAM_CHECK(!json::parse(fixture.state->last().body).contains("expected_updated_at"));
 
     auto none = input();
     none.events_requested = std::vector<SsfEventType>{};
-    s.update_stream("s-1", none);
+    s.update_stream("a0000000-0000-4000-8000-000000000001", none);
     sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("events_requested") == json::array());  // {} is sent as []
 }
@@ -315,7 +315,7 @@ AXIAM_TEST("§32.3 rule 4 (contract 1.61): a 409 on update_stream is a ConflictE
     auto guarded = input();
     guarded.expected_updated_at = "2026-10-05T00:00:00Z";
     const auto before = fixture.state->count();
-    AXIAM_CHECK(what_of<ConflictError>([&] { fixture.client.ssf().update_stream("s-1", guarded); })
+    AXIAM_CHECK(what_of<ConflictError>([&] { fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", guarded); })
                     .rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() - before == 1);
 }
@@ -330,7 +330,7 @@ AXIAM_TEST("§32.2 (contract 1.61): SsfStream::to_input() sends back the updated
     const auto read = stream_body({{"updated_at", "2026-10-05T02:00:00.5+02:00"}}).get<SsfStream>();
     auto in = read.to_input();
     AXIAM_CHECK(in.expected_updated_at == std::optional<std::string>("2026-10-05T02:00:00.5+02:00"));
-    s.update_stream("s-1", in);
+    s.update_stream("a0000000-0000-4000-8000-000000000001", in);
     auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("expected_updated_at") == "2026-10-05T02:00:00.5+02:00");
     AXIAM_CHECK(sent.at("events_requested") == json::array({kRevoked}));
@@ -339,7 +339,7 @@ AXIAM_TEST("§32.2 (contract 1.61): SsfStream::to_input() sends back the updated
     // stream to every allowed event).
     const auto none = stream_body({{"events_requested", json::array()}}).get<SsfStream>().to_input();
     AXIAM_CHECK(none.events_requested.has_value() && none.events_requested->empty());
-    s.update_stream("s-1", none);
+    s.update_stream("a0000000-0000-4000-8000-000000000001", none);
     sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.contains("events_requested"));
     AXIAM_CHECK(sent.at("events_requested") == json::array());

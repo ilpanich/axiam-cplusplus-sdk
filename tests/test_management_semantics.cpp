@@ -671,11 +671,12 @@ AXIAM_TEST("a non-JSON success body is a NetworkError") {
 // A path parameter is percent-encoded: an identifier is caller-supplied, and a raw '/'
 // in one would silently retarget the request at a different route.
 AXIAM_TEST("a path parameter is percent-encoded") {
-    auto fixture = axtest::mgmt::signed_in(200, kRole);
-    fixture.client.management().roles().get("a/b");
+    auto fixture = axtest::mgmt::signed_in(204, "");
+    // Contract 1.77: `{method_id}` is one of the three path parameters that are text.
+    fixture.client.management().users().delete_mfa_method(kUuid, "a/b");
 
     const auto path = axtest::mgmt::path_of(fixture.state->last().url);
-    AXIAM_CHECK(path.find("roles/a/b") == std::string::npos);
+    AXIAM_CHECK(path.find("mfa-methods/a/b") == std::string::npos);
     AXIAM_CHECK(path.find("a%2Fb") != std::string::npos);
 }
 

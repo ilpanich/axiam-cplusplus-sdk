@@ -81,9 +81,10 @@ AXIAM_TEST("1.76: an empty or dot path value is refused with no request") {
 }
 
 AXIAM_TEST("1.76: reserved characters in a path value stay in one segment") {
-    auto f = signed_in(200, service_account().dump());
-    f.client.service_accounts().get("a/../b?c#d");
-    AXIAM_CHECK(path_of(f.state->last().url) == "/api/v1/service-accounts/a%2F..%2Fb%3Fc%23d");
+    // Contract 1.77: only a text parameter can still hold such characters.
+    auto f = signed_in(204, "");
+    f.client.privacy().withdraw_scope_consent("a/../b?c#d");
+    AXIAM_CHECK(path_of(f.state->last().url).find("/a%2F..%2Fb%3Fc%23d") != std::string::npos);
     AXIAM_CHECK(query_of(f.state->last().url).empty());
 }
 

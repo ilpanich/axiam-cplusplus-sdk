@@ -19,6 +19,7 @@
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
 #include "axiam/jwks.hpp"
+#include "axiam/management.hpp"
 #include "axiam/reactor.hpp"
 #include "axiam/revocation.hpp"
 #include "axiam/ssf.hpp"
@@ -103,10 +104,10 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection",
+        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection", "management_ids",
         "manifest_grants", "dpop_algorithms",
         // pending
-        "authz_limits", "management_ids", "second_factor", "introspection",
+        "authz_limits", "second_factor", "introspection",
         "possession", "guard_input", "mailed_links",
     };
     for (const auto& item : document().at("groups").items()) {
@@ -448,4 +449,50 @@ AXIAM_TEST("conformance introspection: cnf, aud and permissions, absent and empt
             AXIAM_CHECK_IMPL(!seen.contains(absent.get<std::string>()), false, name);
         }
     }
+}
+
+AXIAM_TEST("conformance management_ids: a path id is a whole UUID, or nothing is sent") {
+    std::size_t sent = 0;
+    auto client = axiam::Client::builder()
+                      .base_url("https://iam.example.test")
+                      .tenant_id("11111111-1111-1111-1111-111111111111")
+                      .org_id("22222222-2222-2222-2222-222222222222")
+                      .transport([&sent](const axiam::HttpRequest& req) {
+                          ++sent;
+                          axiam::HttpResponse r;
+                          r.status = 204;
+                          if (req.url.find("/auth/login") != std::string::npos) {
+                              r.status = 200;
+                              r.body = R"({"session_id":"s","expires_in":900})";
+                          }
+                          return r;
+                      })
+                      .build();
+    client.login("a", "b");
+    for (const json& c : group("management_ids").at("cases")) {
+        const bool accept = expects(c, "accept", "refuse");
+        const std::string id = c.at("value").get<std::string>();
+        const auto check = [&](const char* operation, const std::function<void()>& call) {
+            const std::size_t before = sent;
+            bool refused = false;
+            try {
+                call();
+            } catch (const std::invalid_argument&) {
+                refused = true;
+            } catch (const axiam::AxiamError&) {
+                // an accepted id may still end in a complaint about the scripted answer
+            }
+            AXIAM_CHECK_IMPL(refused != accept && (accept || sent == before), false,
+                             std::string(operation) + " " + c.at("value").dump());
+        };
+        check("users.delete", [&] { client.management().users().delete_(id); });
+        check("uma_delete_resource", [&] {
+            client.uma_delete_resource(axiam::Sensitive<std::string>("pat"), id);
+        });
+    }
+    // The three that are text reach the wire.
+    const std::size_t before = sent;
+    client.management().users().delete_mfa_method("9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c", "totp");
+    client.management().privacy().withdraw_scope_consent("https://app.example.test/client");
+    AXIAM_CHECK(sent == before + 2);
 }

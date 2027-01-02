@@ -145,7 +145,7 @@ AXIAM_TEST("§27.15 note 1: create sends window_minutes as given, omits it when 
 
     UpdateNotificationRuleRequest zero;
     zero.window_minutes = 0;
-    const auto updated = rules.update("r-1", zero);
+    const auto updated = rules.update("a0000000-0000-4000-8000-000000000007", zero);
     AXIAM_CHECK(json::parse(fixture.state->last().body) == json({{"window_minutes", 0}}));
     AXIAM_CHECK(updated.window_minutes == 60);
 }
@@ -168,7 +168,7 @@ AXIAM_TEST("§27.15 note 6: allow_sha1_signatures is sent only when set, an enga
 
     UpdateFederationConfigRequest off;
     off.allow_sha1_signatures = false;
-    federation.update_config("f-1", off);
+    federation.update_config("a0000000-0000-4000-8000-000000000008", off);
     AXIAM_CHECK(json::parse(fixture.state->last().body) == json({{"allow_sha1_signatures", false}}));
 }
 
@@ -182,7 +182,7 @@ AXIAM_TEST("§27.15 note 6: a response without allow_sha1_signatures (an older s
 
     // Through the wire as well: get_config must not refuse the older server's body.
     auto fixture = axtest::mgmt::signed_in(200, federation_body().dump());
-    AXIAM_CHECK(fixture.client.management().federation().get_config("f-1").allow_sha1_signatures == false);
+    AXIAM_CHECK(fixture.client.management().federation().get_config("a0000000-0000-4000-8000-000000000008").allow_sha1_signatures == false);
 }
 
 // ── note 7: idp_metadata_signing_cert_pem ───────────────────────────────────
@@ -220,19 +220,19 @@ AXIAM_TEST("§27.15 note 8 / §27.4 rule 5: update_config clearing one member se
     // goes out as null, so nothing else is cleared.
     UpdateFederationConfigRequest clear;
     clear.idp_metadata_signing_cert_pem.emplace(std::nullopt);
-    federation.update_config("f-1", clear);
+    federation.update_config("a0000000-0000-4000-8000-000000000008", clear);
     AXIAM_CHECK(fixture.state->last().method == "PUT");
-    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/federation-configs/f-1");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/federation-configs/a0000000-0000-4000-8000-000000000008");
     AXIAM_CHECK(json::parse(fixture.state->last().body) == json({{"idp_metadata_signing_cert_pem", nullptr}}));
 
     // A value is a value; omission leaves every other member as stored.
     UpdateFederationConfigRequest move;
     move.metadata_url = std::optional<std::string>("https://idp.example.com/metadata");
-    federation.update_config("f-1", move);
+    federation.update_config("a0000000-0000-4000-8000-000000000008", move);
     AXIAM_CHECK(json::parse(fixture.state->last().body) ==
                 json({{"metadata_url", "https://idp.example.com/metadata"}}));
 
-    federation.update_config("f-1", UpdateFederationConfigRequest{});
+    federation.update_config("a0000000-0000-4000-8000-000000000008", UpdateFederationConfigRequest{});
     AXIAM_CHECK(json::parse(fixture.state->last().body) == json::object());
 }
 

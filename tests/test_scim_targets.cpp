@@ -99,7 +99,7 @@ AXIAM_TEST("§31.8 (2): a credential in a response is dropped, at the top level 
                           {"credential_set", true},
                           {"auth", {{"type", "bearer"}, {"credential", leaked}}}})
                  .dump());
-    const auto target = fixture.client.scim_targets().get("t-1");
+    const auto target = fixture.client.scim_targets().get("a0000000-0000-4000-8000-000000000004");
     AXIAM_CHECK(target.name == "Downstream");
     const json rendered = target;
     AXIAM_CHECK(axtest::no_fragment(rendered.dump(), leaked));
@@ -111,11 +111,11 @@ AXIAM_TEST("§31.8 (2): a credential in a response is dropped, at the top level 
 
 AXIAM_TEST("§31.8 (3): update without a credential sends none; with one sends it; variants serialize exactly") {
     auto fixture = axtest::mgmt::signed_in_two(200, target_body().dump(), 200, target_body().dump());
-    fixture.client.scim_targets().update("t-1", input(std::nullopt));
+    fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", input(std::nullopt));
     AXIAM_CHECK(fixture.state->last().method == "PUT");
     AXIAM_CHECK(!json::parse(fixture.state->last().body).contains("credential"));
     const std::string credential = axtest::random_secret("scim-");
-    fixture.client.scim_targets().update("t-1", input(credential));
+    fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", input(credential));
     AXIAM_CHECK(json::parse(fixture.state->last().body).at("credential") == credential);
 
     AXIAM_CHECK(json(ScimTargetAuth::bearer()) == json({{"type", "bearer"}}));
@@ -142,7 +142,7 @@ AXIAM_TEST("§31.8 (3) (contract 1.60): expected_updated_at is sent exactly as g
         R"({"error":"conflict","message":"the SCIM target changed since it was read"})");
     auto s = fixture.client.scim_targets();
 
-    s.update("t-1", input(std::nullopt));
+    s.update("a0000000-0000-4000-8000-000000000004", input(std::nullopt));
     AXIAM_CHECK(!json::parse(fixture.state->last().body).contains("expected_updated_at"));
 
     // Not the server's own rendering of the instant: the string is passed through
@@ -150,13 +150,13 @@ AXIAM_TEST("§31.8 (3) (contract 1.60): expected_updated_at is sent exactly as g
     const std::string read_at = "2026-10-05T02:00:00.123456+02:00";
     auto guarded = input(std::nullopt);
     guarded.expected_updated_at = read_at;
-    s.update("t-1", guarded);
+    s.update("a0000000-0000-4000-8000-000000000004", guarded);
     AXIAM_CHECK(fixture.state->last().method == "PUT");
     AXIAM_CHECK(json::parse(fixture.state->last().body).at("expected_updated_at") == read_at);
 
     // §31.3 rule 4: an overtaken write is 409, surfaced once and never retried.
     const auto before = fixture.state->count();
-    AXIAM_CHECK(what_of<ConflictError>([&] { s.update("t-1", guarded); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<ConflictError>([&] { s.update("a0000000-0000-4000-8000-000000000004", guarded); }).rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() - before == 1);
 }
 
@@ -165,14 +165,14 @@ AXIAM_TEST("§31.2 / P12.2 (B5): an unknown auth or scope type decodes but is ne
         200, target_body({{"auth", {{"type", "mutual_tls"}, {"cert_ref", "x"}}},
                           {"scope", {{"type", "department"}}}})
                  .dump());
-    const auto target = fixture.client.scim_targets().get("t-1");
+    const auto target = fixture.client.scim_targets().get("a0000000-0000-4000-8000-000000000004");
     AXIAM_CHECK(target.auth.type == "mutual_tls" && target.scope.type == "department");
     const auto before = fixture.state->count();
     auto body = target.to_input();
-    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("t-1", body); })
+    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", body); })
                     .rfind("caught:", 0) == 0);
     body.auth = ScimTargetAuth::bearer();
-    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("t-1", body); })
+    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", body); })
                     .rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() == before);  // refused before any request
 }
@@ -181,21 +181,21 @@ AXIAM_TEST("§31.2 / P12.2 (R-22, B5): a read-modify-write carrying an unknown d
     auto fixture = axtest::mgmt::signed_in_two(
         200, target_body({{"deprovision", "archive"}, {"user_name_from", "upn"}}).dump(),
         200, target_body().dump());
-    const auto target = fixture.client.scim_targets().get("t-1");
+    const auto target = fixture.client.scim_targets().get("a0000000-0000-4000-8000-000000000004");
     AXIAM_CHECK(target.deprovision == DeprovisionPolicy::Unknown);
     AXIAM_CHECK(target.user_name_from == UserNameSource::Unknown);
     const auto before = fixture.state->count();
     auto body = target.to_input();
-    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("t-1", body); })
+    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", body); })
                     .rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() == before);  // refused before any request
     // Replacing ONE of the two is not enough: the other is still unknown.
     body.deprovision = DeprovisionPolicy::Deactivate;
-    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("t-1", body); })
+    AXIAM_CHECK(what_of<std::invalid_argument>([&] { fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", body); })
                     .rfind("caught:", 0) == 0);
     AXIAM_CHECK(fixture.state->count() == before);
     body.user_name_from = UserNameSource::Email;
-    fixture.client.scim_targets().update("t-1", body);
+    fixture.client.scim_targets().update("a0000000-0000-4000-8000-000000000004", body);
     const auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("deprovision") == "deactivate" && sent.at("user_name_from") == "email");
 }
@@ -250,9 +250,9 @@ AXIAM_TEST("§31.8 (5): create, update, delete and reconcile are each sent once 
     int network = 0;
     const auto count = [&](const std::string& o) { network += o.rfind("caught:", 0) == 0; };
     count(what_of<NetworkError>([&] { s.create(input(axtest::random_secret("scim-"))); }));
-    count(what_of<NetworkError>([&] { s.update("t-1", input(std::nullopt)); }));
-    count(what_of<NetworkError>([&] { s.delete_("t-1"); }));
-    count(what_of<NetworkError>([&] { s.reconcile("t-1"); }));
+    count(what_of<NetworkError>([&] { s.update("a0000000-0000-4000-8000-000000000004", input(std::nullopt)); }));
+    count(what_of<NetworkError>([&] { s.delete_("a0000000-0000-4000-8000-000000000004"); }));
+    count(what_of<NetworkError>([&] { s.reconcile("a0000000-0000-4000-8000-000000000004"); }));
     AXIAM_CHECK(network == 4);
     AXIAM_CHECK(fixture.state->count() - before == 4);
 }
@@ -270,17 +270,17 @@ AXIAM_TEST("§31.8 (6): the error mapping, and reconcile sends no body and decod
          {401, ""},
          {202, R"({"target_id":"eeeeeeee-1111-4111-8111-111111111111","status":"started"})"}});
     auto s = fixture.client.scim_targets();
-    AXIAM_CHECK(what_of<ValidationError>([&] { s.update("t-1", input(std::nullopt)); })
+    AXIAM_CHECK(what_of<ValidationError>([&] { s.update("a0000000-0000-4000-8000-000000000004", input(std::nullopt)); })
                     .find("needs the credential") != std::string::npos);
-    AXIAM_CHECK(what_of<ConflictError>([&] { s.update("t-1", input(std::nullopt)); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<ConflictError>([&] { s.reconcile("t-1"); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get("t-1"); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<AuthError>([&] { s.get("t-1"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<ConflictError>([&] { s.update("a0000000-0000-4000-8000-000000000004", input(std::nullopt)); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<ConflictError>([&] { s.reconcile("a0000000-0000-4000-8000-000000000004"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get("a0000000-0000-4000-8000-000000000004"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<AuthError>([&] { s.get("a0000000-0000-4000-8000-000000000004"); }).rfind("caught:", 0) == 0);
 
-    const auto accepted = s.reconcile("t-1");
+    const auto accepted = s.reconcile("a0000000-0000-4000-8000-000000000004");
     AXIAM_CHECK(fixture.state->last().method == "POST");
     AXIAM_CHECK(fixture.state->last().body.empty());
-    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kTargets + "/t-1/reconcile");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kTargets + "/a0000000-0000-4000-8000-000000000004/reconcile");
     AXIAM_CHECK(accepted.status == "started" &&
                 accepted.target_id == "eeeeeeee-1111-4111-8111-111111111111");
 }

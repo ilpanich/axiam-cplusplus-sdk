@@ -76,9 +76,8 @@ std::optional<std::string> jwt_claim(const std::string& jwt, const std::string& 
 
 /// A UMA resource id goes into the path: refused before discovery, so nothing is sent.
 void require_resource_id(const char* operation, const std::string& id) {
-    if (detail::is_bad_segment(id)) {
-        throw std::invalid_argument(std::string(operation) +
-                                    ": the resource id must not be empty, \".\" or \"..\"");
+    if (!detail::is_uuid(id)) {
+        throw std::invalid_argument(std::string(operation) + ": the resource id must be a UUID");
     }
 }
 

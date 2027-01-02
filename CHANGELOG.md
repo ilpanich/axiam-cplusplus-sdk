@@ -30,6 +30,10 @@ Contract 1.77.
   under it, is exempted by `is_metadata_document_request`; any other path stays protected.
 - `IntrospectionResult` has `cnf` and `permissions` (§12.1). A token whose `cnf` is set is not a
   bearer token.
+- **Breaking.** Path ids are UUIDs (§27.4 rule 2): every management `{..._id}` and `{id}`, and
+  the UMA resource id, must be the whole hyphenated `8-4-4-4-12` form, or the call throws
+  `std::invalid_argument` and nothing is sent. `{client_id}`, `{method_id}` and the export
+  `{token}` stay text.
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

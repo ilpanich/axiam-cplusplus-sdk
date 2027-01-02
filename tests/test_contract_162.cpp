@@ -100,7 +100,7 @@ AXIAM_TEST("§32.8 mgmt (7): lowering events_allowed cuts events_requested to th
 
     // On the wire: the cut list, as an array.
     auto fixture = axtest::mgmt::signed_in(200, stream_body().dump());
-    fixture.client.ssf().update_stream("s-1", in);
+    fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", in);
     const auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("events_requested") == json::array({kRevoked}));
     AXIAM_CHECK(sent.at("events_allowed") == json::array({kRevoked}));
@@ -123,7 +123,7 @@ AXIAM_TEST("§32.8 mgmt (7): a change that touches no events sends events_reques
 
     auto fixture = axtest::mgmt::signed_in_three(200, stream_body().dump(), 200, stream_body().dump(),
                                                  200, stream_body().dump());
-    fixture.client.ssf().update_stream("s-1", in);
+    fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", in);
     auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(sent.at("expected_updated_at").get<std::string>() == at);  // never re-rendered
     AXIAM_CHECK(sent.at("events_requested") == json::array({kRevoked, kPurged}));
@@ -133,7 +133,7 @@ AXIAM_TEST("§32.8 mgmt (7): a change that touches no events sends events_reques
     SsfStreamChanges ceiling;
     ceiling.events_allowed = std::vector<SsfEventType>{kRevoked};
     for (const auto& body : {empty.to_input(SsfStreamChanges{}), empty.to_input(ceiling)}) {
-        fixture.client.ssf().update_stream("s-1", body);
+        fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", body);
         sent = json::parse(fixture.state->last().body);
         AXIAM_CHECK(sent.contains("events_requested"));
         AXIAM_CHECK(sent.at("events_requested") == json::array());
@@ -149,7 +149,7 @@ AXIAM_TEST("§32.8 mgmt (7): an assigned null for expected_updated_at leaves the
     AXIAM_CHECK(!unconditional.expected_updated_at.has_value());
 
     auto fixture = axtest::mgmt::signed_in(200, stream_body().dump());
-    fixture.client.ssf().update_stream("s-1", unconditional);
+    fixture.client.ssf().update_stream("a0000000-0000-4000-8000-000000000001", unconditional);
     const auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(!sent.contains("expected_updated_at"));  // omitted, and in particular not null
     for (auto it = sent.begin(); it != sent.end(); ++it) AXIAM_CHECK(!it.value().is_null());

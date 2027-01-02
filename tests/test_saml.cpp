@@ -104,10 +104,10 @@ AXIAM_TEST("§29.8 (1): update_service_provider PUTs the whole registration and 
     auto fixture = axtest::mgmt::signed_in(200, sp_body({{"display_name", "Payroll (EU)"}}).dump());
     auto body = sp_body().get<SamlServiceProvider>().to_input();
     body.display_name = "Payroll (EU)";
-    const auto sp = fixture.client.saml().update_service_provider("sp-1", body);
+    const auto sp = fixture.client.saml().update_service_provider("a0000000-0000-4000-8000-000000000002", body);
     AXIAM_CHECK(sp.display_name == "Payroll (EU)");
     AXIAM_CHECK(fixture.state->last().method == "PUT");
-    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kSaml + "/service-providers/sp-1");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == kSaml + "/service-providers/a0000000-0000-4000-8000-000000000002");
     const auto sent = json::parse(fixture.state->last().body);
     for (const char* member :
          {"acs_urls", "allow_idp_initiated", "allowed_groups", "attribute_mappings", "display_name",
@@ -129,7 +129,7 @@ AXIAM_TEST("§29.8 (2): sign_assertions does not exist, and unknown members and 
     body["name_id_format"] = "transient";
     body["attribute_mappings"][0]["source"] = "department";
     auto fixture = axtest::mgmt::signed_in_two(200, body.dump(), 200, sp_body().dump());
-    const auto sp = fixture.client.saml().get_service_provider("sp-1");
+    const auto sp = fixture.client.saml().get_service_provider("a0000000-0000-4000-8000-000000000002");
     AXIAM_CHECK(sp.acs_urls.at(0).binding == SamlBinding::Unknown);
     AXIAM_CHECK(sp.name_id_format == NameIdFormat::Unknown);
     AXIAM_CHECK(sp.attribute_mappings.at(0).source == AttributeSource::Unknown);
@@ -140,7 +140,7 @@ AXIAM_TEST("§29.8 (2): sign_assertions does not exist, and unknown members and 
     update.acs_urls[0].binding = SamlBinding::HttpPost;
     update.name_id_format = NameIdFormat::Persistent;
     update.attribute_mappings->at(0).source = AttributeSource::Email;
-    fixture.client.saml().update_service_provider("sp-1", update);
+    fixture.client.saml().update_service_provider("a0000000-0000-4000-8000-000000000002", update);
     const auto sent = json::parse(fixture.state->last().body);
     AXIAM_CHECK(!sent.contains("sign_assertions") && !sent.contains("some_future_member"));
     AXIAM_CHECK(sent.at("acs_urls").at(0).at("binding") == "http_post");
@@ -198,10 +198,10 @@ AXIAM_TEST("§29.8 (4): a credential carries no key member, and a promotion may 
     AXIAM_CHECK(rendered.dump().find("private_key_pem") == std::string::npos);
     AXIAM_CHECK(credential.status == SamlIdpCredentialStatus::Active);
 
-    const auto promotion = fixture.client.saml().promote_idp_credential("cred-1");
+    const auto promotion = fixture.client.saml().promote_idp_credential("a0000000-0000-4000-8000-000000000006");
     AXIAM_CHECK(!promotion.retired.has_value());
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) ==
-                kSaml + "/idp-credentials/cred-1/promote");
+                kSaml + "/idp-credentials/a0000000-0000-4000-8000-000000000006/promote");
 }
 
 // ── 5. Pagination ───────────────────────────────────────────────────────────
@@ -244,12 +244,12 @@ AXIAM_TEST("§29.8 (6): none of the seven writes is retried on a 503") {
     int network = 0;
     const auto count = [&](const std::string& outcome) { network += outcome.rfind("caught:", 0) == 0; };
     count(what_of<NetworkError>([&] { saml.create_service_provider(input()); }));
-    count(what_of<NetworkError>([&] { saml.update_service_provider("sp-1", input()); }));
-    count(what_of<NetworkError>([&] { saml.delete_service_provider("sp-1"); }));
+    count(what_of<NetworkError>([&] { saml.update_service_provider("a0000000-0000-4000-8000-000000000002", input()); }));
+    count(what_of<NetworkError>([&] { saml.delete_service_provider("a0000000-0000-4000-8000-000000000002"); }));
     count(what_of<NetworkError>([&] { saml.parse_sp_metadata(ParseSamlSpMetadata::from_url("https://x")); }));
     count(what_of<NetworkError>([&] { saml.issue_idp_credential(issue); }));
-    count(what_of<NetworkError>([&] { saml.promote_idp_credential("c-1"); }));
-    count(what_of<NetworkError>([&] { saml.retire_idp_credential("c-1"); }));
+    count(what_of<NetworkError>([&] { saml.promote_idp_credential("a0000000-0000-4000-8000-000000000003"); }));
+    count(what_of<NetworkError>([&] { saml.retire_idp_credential("a0000000-0000-4000-8000-000000000003"); }));
     AXIAM_CHECK(network == 7);
     AXIAM_CHECK(fixture.state->count() - before == 7);
 }
@@ -264,11 +264,11 @@ AXIAM_TEST("§29.8 (7): statuses map per §2 and §27.4 rule 7") {
          {404, R"({"error":"not_found","message":"none"})"},
          {503, R"({"error":"service_unavailable","message":"saml"})"}});
     auto s = fixture.client.saml();
-    AXIAM_CHECK(what_of<ValidationError>([&] { s.update_service_provider("sp-1", input()); })
+    AXIAM_CHECK(what_of<ValidationError>([&] { s.update_service_provider("a0000000-0000-4000-8000-000000000002", input()); })
                     .find("immutable") != std::string::npos);
     AXIAM_CHECK(what_of<ConflictError>([&] { s.create_service_provider(input()); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<ConflictError>([&] { s.promote_idp_credential("c-1"); }).rfind("caught:", 0) == 0);
-    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get_service_provider("sp-1"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<ConflictError>([&] { s.promote_idp_credential("a0000000-0000-4000-8000-000000000003"); }).rfind("caught:", 0) == 0);
+    AXIAM_CHECK(what_of<NotFoundError>([&] { s.get_service_provider("a0000000-0000-4000-8000-000000000002"); }).rfind("caught:", 0) == 0);
     bool plain_network = false;
     try {
         s.parse_sp_metadata(ParseSamlSpMetadata::from_url("https://x"));
