@@ -8,6 +8,14 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 Contract 1.77.
 
+### Changed
+
+- The contract artifacts and the generated management layer are at 1.77: 218 operations
+  (`audit_logs().verify` and `verify_system` are new), with the new request and response members.
+  A verification is not "verified" for one page, with `signing_enabled` false or with findings.
+- Source change: `key_algorithm`, `validity_days`, the PGP key `algorithm` and
+  `StepUpRequest::current_password` are `std::optional` now. Leaving one out needs AXIAM 1.10.0.
+
 ### Security
 
 - **Breaking.** The reactor verifies an event over the body as received, not over a
@@ -46,6 +54,8 @@ Contract 1.77.
   scope over 256 bytes, is a `NetworkError` before any request. The list is not split.
 - The UMA Protection API calls send the PAT and no other credential: they carried the
   client's session cookies while it was signed in.
+- **Breaking (ABI).** `SOVERSION` is 10 (`libaxiam_cpp.so.10`): public types grew. Rebuild.
+- `sso_complete` takes the optional `callback_config_id` and `iss` (§12.1 rule 12e).
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

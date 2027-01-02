@@ -215,7 +215,7 @@ AXIAM_TEST("§36.8 (1): no method reaches POST /api/v1/network/decide, and the r
     for (auto it = ops.begin(); it != ops.end(); ++it) {
         AXIAM_CHECK(it.value().at("path").get<std::string>().find("decide") == std::string::npos);
     }
-    // 216 operations across 30 namespaces (§34.6 (l), (s); contract 1.76).
+    // 218 operations across 30 namespaces (§34.6 (l), (s); contract 1.77).
     std::size_t total = 0;
     for (const auto& ns : registry.at("namespaces")) total += ns.at("operations").size();
     AXIAM_CHECK(total == 218 && registry.at("namespaces").size() == 30);
