@@ -70,6 +70,9 @@ Contract 1.77.
   at most 5 s (`HttpRequest::timeout_ms`, new). The held set ages out after the document's
   `ttl`; `Retry-After`, `ETag` and `max-age` are honoured; `set_report()` is new. The transport
   is now called from the feed's thread.
+- **`login_opaque` stops after a logout (contract 1.77, §9 rule 9; TA-49).** After a `logout()`
+  between its two requests it still sent the second one: `login/finish`, or the plaintext
+  password of the fallback. Neither is sent now after a logout, a close or a later sign-in.
 - **Tenant and organization ids across threads (TA-44).** On a client configured with slugs, a
   management call read the ids of the sign-in while another thread's sign-in or logout replaced
   them, and could put a torn or freed value in its path. They are now copied under the lock.

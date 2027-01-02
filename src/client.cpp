@@ -469,7 +469,7 @@ LoginResult password_login(Client::Impl& impl, const Client::Impl::SignIn& sign_
     // into an AuthzError with the body discarded — leaving the caller with a
     // generic denial and no setup token to act on. Every other status still goes
     // through the same mapping, below.
-    HttpResponse resp = impl.send_in(sign_in.session, "POST", "/api/v1/auth/login", detail::to_body(body));
+    HttpResponse resp = impl.send_sign_in(sign_in, "/api/v1/auth/login", detail::to_body(body));
     impl.ensure_still_wanted(sign_in);
     auto j = json::parse(resp.body, nullptr, false);
 
@@ -692,8 +692,7 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     const Sensitive<std::string> wire(detail::to_body(finish_body));
     wipe_member(finish_body, "ke3");
 
-    HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/opaque/login/finish",
-                                    wire.expose());
+    HttpResponse resp = p_->send_sign_in(sign_in, "/api/v1/auth/opaque/login/finish", wire.expose());
     p_->ensure_still_wanted(sign_in);
     auto j = json::parse(resp.body, nullptr, false);
     // §23.2: the same 200/202/403 result as login().

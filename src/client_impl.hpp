@@ -533,6 +533,18 @@ struct Client::Impl {
         return send_raw(build_request(*s, method, path, body), s.get());
     }
 
+    /// A request of a sign-in, not sent once a logout, close() or later sign-in overtook it
+    /// (§9 rule 9).
+    HttpResponse send_sign_in(const SignIn& s, const std::string& path, const std::string& body) {
+        HttpRequest req;
+        {
+            std::lock_guard<std::mutex> lock(state_mtx);
+            ensure_still_wanted_locked(s);
+            req = build_request_locked(*s.session, "POST", path, body);
+        }
+        return send_raw(req, s.session.get());
+    }
+
     /// One request of the session in place, sent once.
     HttpResponse send_current(const std::string& method, const std::string& path,
                               const std::string& body) {

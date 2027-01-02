@@ -1539,3 +1539,160 @@ AXIAM_TEST("matrix row 18: a CIBA await stops on login, logout and close") {
         AXIAM_CHECK(s.count("/oauth2/token") == 0);
     }
 }
+
+// --------------------------------------------- §9 tests 24 and 25 (rule 9, contract 1.77)
+
+namespace {
+
+const char* kOpaqueStart = "/api/v1/auth/opaque/login/start";
+const char* kOpaqueFinish = "/api/v1/auth/opaque/login/finish";
+
+Reply opaque_started(const std::string& more = "") {
+    return with_body(R"({"opaque_session":"o","ke2":"6b6532","ksf":"argon2id",)"
+                     R"("memory_kib":19456,"iterations":2,"parallelism":1)" + more + "}");
+}
+
+/// A's refresh is held, B signs in by `run`, logout() is called, and the refresh succeeds:
+/// while the logout is on the wire, or (`late`) after it ended. The one logout is B's.
+void logout_ends_b(const std::string& path, const std::function<void(Client&)>& run,
+                   const std::string& body, bool late) {
+    Server s;
+    Client c = builder_for(s).with_client_cert(kFakeCert, kFakeKey).build();
+    sign_in(s, c, a);
+    auto refreshing = in_background([&c] { c.refresh(); });
+    auto held = s.next(kRefresh);
+
+    auto signing = in_background([&c, &run] { run(c); });
+    if (path == kOpaqueFinish) s.next(kOpaqueStart)->reply(opaque_started());
+    Reply answer = b.signs_in();
+    answer.body = body;
+    s.next(path)->reply(answer);
+    AXIAM_CHECK(ended(signing, "sign-in").empty());
+
+    auto leaving = in_background([&c] { c.logout(); });
+    auto out = s.next(kLogout);
+    AXIAM_CHECK(b.sent(*out));
+    AXIAM_CHECK(out->csrf == "b-csrf");
+    if (!late) {
+        held->reply(rotated.refreshed());
+        AXIAM_CHECK(ended(refreshing, "refresh") == "auth");
+    }
+    out->reply(204);
+    AXIAM_CHECK(ended(leaving, "logout").empty());
+    if (late) {
+        held->reply(rotated.refreshed());
+        AXIAM_CHECK(ended(refreshing, "refresh") == "auth");
+    }
+    AXIAM_CHECK(s.count(kLogout) == 1);
+    signed_out(s, c);
+}
+
+}  // namespace
+
+AXIAM_TEST("§9 test 24: a logout ends the session held now, not that of an earlier refresh") {
+    axtest::FakeNative fake;
+    axtest::ScopedFakeNative native(fake);
+    const Sensitive<std::string> t("t");
+    const struct {
+        const char* path;
+        std::function<void(Client&)> run;
+        std::string body;
+    } kinds[] = {
+        {kLogin, [](Client& c) { c.login("b@x", "pw"); }, b.login_body()},
+        {"/api/v1/auth/mfa/verify", [](Client& c) { c.verify_mfa("t", "000000"); },
+         b.login_body()},
+        {"/api/v1/auth/mfa/setup/confirm", [&t](Client& c) { c.mfa_setup_confirm(t, "000000"); },
+         b.login_body()},
+        {"/api/v1/auth/webauthn/setup/register/finish",
+         [&t](Client& c) { c.webauthn_setup_register_finish(t, t, "key", "{}"); },
+         b.login_body()},
+        {"/api/v1/auth/webauthn/authenticate/finish",
+         [&t](Client& c) { c.webauthn_authenticate_finish(t, "{}"); }, kWebauthnBody},
+        {"/api/v1/auth/webauthn/authenticate/discoverable/finish",
+         [&t](Client& c) { c.webauthn_discoverable_finish(t, "{}"); }, kWebauthnBody},
+        {"/api/v1/auth/federation/oidc/callback",
+         [](Client& c) { c.sso_complete("code", "state"); }, kSsoBody},
+        {"/api/v1/auth/federation/oauth2/callback",
+         [](Client& c) { c.sso_complete_oauth2("code", "state"); }, kSsoBody},
+        {"/api/v1/auth/federation/handoff", [](Client& c) { c.sso_complete_handoff("code"); },
+         kSsoBody},
+        {kOpaqueFinish, [](Client& c) { c.login_opaque("b", "pw"); }, b.login_body()},
+    };
+    for (const auto& kind : kinds) {
+        logout_ends_b(kind.path, kind.run, kind.body, false);
+        logout_ends_b(kind.path, kind.run, kind.body, true);
+    }
+}
+
+AXIAM_TEST("§9 test 24: a device certificate's token is dropped without a logout") {
+    Server s;
+    Client c = builder_for(s).with_client_cert(kFakeCert, kFakeKey).build();
+    sign_in(s, c, a);
+    auto refreshing = in_background([&c] { c.refresh(); });
+    auto held = s.next(kRefresh);
+    auto signing = in_background([&c] { c.authenticate_device(); });
+    s.next("/api/v1/auth/device")
+        ->reply(with_body(R"({"access_token":"dev","token_type":"Bearer","expires_in":900})"));
+    AXIAM_CHECK(ended(signing, "device").empty());
+    AXIAM_CHECK(outcome([&c] { c.logout(); }).empty());
+    held->reply(rotated.refreshed());
+    AXIAM_CHECK(ended(refreshing, "refresh") == "auth");
+    AXIAM_CHECK(s.count(kLogout) == 0);
+    signed_out(s, c);
+}
+
+// The OPAQUE login and its password fallback are the sign-ins of several requests here. The
+// WebAuthn start and finish are two calls and the sign-in starts with the finish (rule 10);
+// every sso_complete is one request.
+AXIAM_TEST("§9 test 25: a logout or close between two requests of a sign-in ends it") {
+    for (const bool fallback : {false, true}) {
+        for (const bool closing : {false, true}) {
+            axtest::FakeNative fake;
+            if (fallback) fake.fail(axtest::FakeEntry::kLoginFinish);
+            axtest::ScopedFakeNative native(fake);
+            Server s;
+            Client c = builder_for(s).build();
+            sign_in(s, c, a);
+            auto signing = in_background([&c] { c.login_opaque("b", "pw"); });
+            auto start = s.next(kOpaqueStart);
+            std::future<std::string> leaving;
+            if (closing) {
+                c.close();
+            } else {
+                leaving = in_background([&c] { c.logout(); });
+                s.next(kLogout)->reply(204);
+                AXIAM_CHECK(ended(leaving, "logout").empty());
+            }
+            const auto before = s.total();
+            start->reply(opaque_started(R"(,"mode":"optional")"));
+            // A request sent now would never be answered: take it, so that this ends.
+            while (signing.wait_for(1ms) != std::future_status::ready && s.total() == before) {
+            }
+            const auto further = s.total() - before;
+            if (further != 0) s.next(fallback ? kLogin : kOpaqueFinish)->reply(b.signs_in());
+            AXIAM_CHECK(ended(signing, "opaque") == "auth");
+            AXIAM_CHECK(further == 0);
+            AXIAM_CHECK_FALSE(c.has_session());
+            if (!closing) signed_out(s, c);
+        }
+    }
+}
+
+AXIAM_TEST("§9 test 25: the password fallback keeps the place of its start") {
+    axtest::FakeNative fake;
+    fake.fail(axtest::FakeEntry::kLoginFinish);
+    axtest::ScopedFakeNative native(fake);
+    Server s;
+    Client c = builder_for(s).build();
+    auto first = in_background([&c] { c.login_opaque("a@x", "pw"); });
+    auto start = s.next(kOpaqueStart);
+    auto second = in_background([&c] { c.login("b@x", "pw"); });
+    auto later = s.next(kLogin);
+    start->reply(opaque_started(R"(,"mode":"optional")"));
+    auto fallback = s.next(kLogin);
+    later->reply(b.signs_in());
+    AXIAM_CHECK(ended(second, "login(B)").empty());
+    fallback->reply(a.signs_in());
+    AXIAM_CHECK(ended(first, "login(A)") == "auth");
+    acts_as(s, c, b);
+}
