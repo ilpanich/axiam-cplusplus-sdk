@@ -69,6 +69,11 @@ inline std::function<void()>& memo_key_hook() {
     static std::function<void()> hook;
     return hook;
 }
+/// Runs once a call has settled an organization or tenant id, before its request is made.
+inline std::function<void()>& scope_id_hook() {
+    static std::function<void()> hook;
+    return hook;
+}
 inline std::function<void()>& session_detached_hook() {
     static std::function<void()> hook;
     return hook;
@@ -531,6 +536,19 @@ struct Client::Impl {
     HttpResponse send_in(const std::shared_ptr<detail::Session>& s, const std::string& method,
                          const std::string& path, const std::string& body) {
         return send_raw(build_request(*s, method, path, body), s.get());
+    }
+
+    /// A request that names an id of session `s`: not sent once `s` is no longer in place
+    /// (§27.4 rule 3).
+    HttpResponse send_of_session(const std::shared_ptr<detail::Session>& s,
+                                 const std::string& path, const std::string& body) {
+        HttpRequest req;
+        {
+            std::lock_guard<std::mutex> lock(state_mtx);
+            if (s != current) overtaken();
+            req = build_request_locked(*s, "POST", path, body);
+        }
+        return send_raw(req, s.get());
     }
 
     /// A request of a sign-in, not sent once a logout, close() or later sign-in overtook it

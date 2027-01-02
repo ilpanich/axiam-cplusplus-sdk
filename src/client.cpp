@@ -574,8 +574,9 @@ void wipe_member(json& body, const char* name) {
 /// `what` names the endpoint in the malformed-response message only. The protocol message in
 /// `body` is derived from the password: it is taken out of `body` and wiped, as is the
 /// serialized request (§23.4 rule 8). The transport's own copy is not reached.
+/// With `own_id`, `body` names an id of `session` and is sent under that session only.
 json opaque_start(Client::Impl& impl, const std::shared_ptr<detail::Session>& session,
-                  const char* path, json& body, const char* what) {
+                  const char* path, json& body, const char* what, bool own_id = false) {
     // send_raw rather than execute(): §23.5 gives 404 a specific, non-error
     // meaning on these endpoints ("this tenant has OPAQUE disabled"), and
     // execute()'s raise_for_status would collapse it into the same NetworkError
@@ -584,7 +585,8 @@ json opaque_start(Client::Impl& impl, const std::shared_ptr<detail::Session>& se
     for (const char* name : {"ke1", "registration_request"}) {
         if (body.contains(name)) wipe_member(body, name);
     }
-    HttpResponse resp = impl.send_in(session, "POST", path, wire.expose());
+    HttpResponse resp = own_id ? impl.send_of_session(session, path, wire.expose())
+                               : impl.send_in(session, "POST", path, wire.expose());
     if (resp.status == 404) {
         // A property of the tenant, not of the user, and not a credential
         // failure — so a caller can fall back to login() without mistaking it
@@ -710,30 +712,13 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     return result;
 }
 
-OpaqueEnrollment Client::opaque_enrollment(const std::string& password) {
-    return enroll(password, std::nullopt);
-}
-
-OpaqueEnrollment Client::opaque_enrollment_for_self(const std::string& password) {
-    std::optional<std::string> principal;
-    {
-        std::lock_guard<std::mutex> lock(p_->state_mtx);
-        principal = p_->principal_tenant_id;
-    }
-    if (!principal) {
-        // §5.2.2 rule 2: there is nothing to seal against before a login, and falling
-        // back to the acting tenant is exactly the bug this overload exists to prevent.
-        throw NetworkError(
-            "OPAQUE: no principal tenant is known yet — sign in before building a "
-            "registration record for your own password",
-            "opaque_no_principal_tenant");
-    }
-    return enroll(password, principal);
-}
-
-OpaqueEnrollment Client::enroll(const std::string& password,
-                                const std::optional<std::string>& principal_tenant_id) {
-    p_->ensure_open();
+namespace {
+/// The shared body of the two enrolments. `own_tenant_id` is the principal's tenant of `session`;
+/// both are empty for the ordinary case.
+OpaqueEnrollment enroll(Client::Impl& impl, const std::string& password,
+                        const std::shared_ptr<detail::Session>& session = nullptr,
+                        const std::optional<std::string>& own_tenant_id = std::nullopt) {
+    impl.ensure_open();
 
     opaque::RegistrationExchange exchange = opaque::start_registration(password);
 
@@ -743,21 +728,22 @@ OpaqueEnrollment Client::enroll(const std::string& password,
     // cannot invalidate a credential, and why the SRP enrolment's `identity`
     // argument has no successor.
     body["registration_request"] = exchange.request();
-    if (principal_tenant_id) {
+    if (own_tenant_id) {
         // §5.2.2 rule 2: name the principal tenant by id and send NO tenant_slug. A
         // slug naming the acting tenant would out-vote the id server-side, which is
         // the exact confusion this overload exists to avoid. The organization fields
         // still apply — they identify the organization, not the tenant.
-        body["tenant_id"] = *principal_tenant_id;
-        if (p_->org_slug) body["org_slug"] = *p_->org_slug;
-        if (p_->org_id) body["org_id"] = *p_->org_id;
+        body["tenant_id"] = *own_tenant_id;
+        if (impl.org_slug) body["org_slug"] = *impl.org_slug;
+        if (impl.org_id) body["org_id"] = *impl.org_id;
     } else {
-        add_scope_fields(*p_, body);
+        add_scope_fields(impl, body);
     }
 
     const json started =
-        opaque_start(*p_, p_->current_session(), "/api/v1/auth/opaque/register/start", body,
-                     "register/start");
+        opaque_start(impl, session ? session : impl.current_session(),
+                     "/api/v1/auth/opaque/register/start", body, "register/start",
+                     session != nullptr);
 
     const std::string response = json_str(started, "registration_response");
     if (response.empty()) {
@@ -769,6 +755,31 @@ OpaqueEnrollment Client::enroll(const std::string& password,
     out.registration_record = exchange.finish(password, response, read_ksf(started));
     out.opaque_session = json_str(started, "opaque_session");
     return out;
+}
+}  // namespace
+
+OpaqueEnrollment Client::opaque_enrollment(const std::string& password) {
+    return enroll(*p_, password);
+}
+
+OpaqueEnrollment Client::opaque_enrollment_for_self(const std::string& password) {
+    std::optional<std::string> principal;
+    std::shared_ptr<detail::Session> session;
+    {
+        std::lock_guard<std::mutex> lock(p_->state_mtx);
+        principal = p_->principal_tenant_id;
+        session = p_->current;
+    }
+    if (detail::scope_id_hook()) detail::scope_id_hook()();
+    if (!principal) {
+        // §5.2.2 rule 2: there is nothing to seal against before a login, and falling
+        // back to the acting tenant is exactly the bug this overload exists to prevent.
+        throw NetworkError(
+            "OPAQUE: no principal tenant is known yet — sign in before building a "
+            "registration record for your own password",
+            "opaque_no_principal_tenant");
+    }
+    return enroll(*p_, password, session, principal);
 }
 
 bool Client::opaque_available() const { return opaque::available(); }

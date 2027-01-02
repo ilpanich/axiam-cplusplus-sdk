@@ -45,7 +45,7 @@ Page<Organization> OrganizationsApi::list(const PageRequest& page) {
 }
 
 Organization OrganizationsApi::get() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("organizations.get", "GET", "/api/v1/organizations/{org_id}",
@@ -55,7 +55,7 @@ Organization OrganizationsApi::get() {
 }
 
 Organization OrganizationsApi::update(const UpdateOrganizationRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("organizations.update", "PUT", "/api/v1/organizations/{org_id}",
@@ -84,7 +84,7 @@ TenantsApi TenantsApi::for_tenant(std::string tenant) const {
 }
 
 Page<Tenant> TenantsApi::list(const PageRequest& page) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     auto query = Transport::paging(page);
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("tenants.list", "GET", "/api/v1/organizations/{org_id}/tenants",
@@ -94,7 +94,7 @@ Page<Tenant> TenantsApi::list(const PageRequest& page) {
 }
 
 Tenant TenantsApi::create(const CreateTenantRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("tenants.create", "POST", "/api/v1/organizations/{org_id}/tenants",
@@ -104,7 +104,7 @@ Tenant TenantsApi::create(const CreateTenantRequest& body) {
 }
 
 Tenant TenantsApi::get(const std::string& tenant_id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("tenants.get", "GET", "/api/v1/organizations/{org_id}/tenants/{tenant_id}",
@@ -114,7 +114,7 @@ Tenant TenantsApi::get(const std::string& tenant_id) {
 }
 
 Tenant TenantsApi::update(const std::string& tenant_id, const UpdateTenant& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("tenants.update", "PUT", "/api/v1/organizations/{org_id}/tenants/{tenant_id}",
@@ -124,7 +124,7 @@ Tenant TenantsApi::update(const std::string& tenant_id, const UpdateTenant& body
 }
 
 void TenantsApi::delete_(const std::string& tenant_id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("tenants.delete", "DELETE", "/api/v1/organizations/{org_id}/tenants/{tenant_id}",
@@ -132,7 +132,7 @@ void TenantsApi::delete_(const std::string& tenant_id) {
 }
 
 std::string TenantsApi::export_audit(const std::string& tenant_id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     return transport_->send_bytes("tenants.export_audit", "POST", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export",
                                   values, query);
@@ -1023,7 +1023,7 @@ CaCertificatesApi CaCertificatesApi::for_tenant(std::string tenant) const {
 }
 
 Page<CaCertificate> CaCertificatesApi::list(const PageRequest& page) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     auto query = Transport::paging(page);
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ca_certificates.list", "GET", "/api/v1/organizations/{org_id}/ca-certificates",
@@ -1033,7 +1033,7 @@ Page<CaCertificate> CaCertificatesApi::list(const PageRequest& page) {
 }
 
 GeneratedCaCertificate CaCertificatesApi::generate(const CreateCaCertificateRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ca_certificates.generate", "POST", "/api/v1/organizations/{org_id}/ca-certificates",
@@ -1043,7 +1043,7 @@ GeneratedCaCertificate CaCertificatesApi::generate(const CreateCaCertificateRequ
 }
 
 CaCertificate CaCertificatesApi::import_ca(const ImportCaCertificateRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ca_certificates.import_ca", "POST", "/api/v1/organizations/{org_id}/ca-certificates/import",
@@ -1053,7 +1053,7 @@ CaCertificate CaCertificatesApi::import_ca(const ImportCaCertificateRequest& bod
 }
 
 CaCertificate CaCertificatesApi::get(const std::string& id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"id", id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"id", id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ca_certificates.get", "GET", "/api/v1/organizations/{org_id}/ca-certificates/{id}",
@@ -1063,7 +1063,7 @@ CaCertificate CaCertificatesApi::get(const std::string& id) {
 }
 
 void CaCertificatesApi::revoke(const std::string& id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"id", id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"id", id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("ca_certificates.revoke", "POST", "/api/v1/organizations/{org_id}/ca-certificates/{id}/revoke",
@@ -1071,7 +1071,7 @@ void CaCertificatesApi::revoke(const std::string& id) {
 }
 
 MigrateCustodyResponse CaCertificatesApi::migrate_custody(const std::string& id) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"id", id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"id", id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ca_certificates.migrate_custody", "POST", "/api/v1/organizations/{org_id}/ca-certificates/{id}/migrate-custody",
@@ -1081,7 +1081,7 @@ MigrateCustodyResponse CaCertificatesApi::migrate_custody(const std::string& id)
 }
 
 MtlsTrustAnchorResponse CaCertificatesApi::set_mtls_trust_anchor(const std::string& id, const SetMtlsTrustAnchor& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"id", id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"id", id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ca_certificates.set_mtls_trust_anchor", "PUT", "/api/v1/organizations/{org_id}/ca-certificates/{id}/mtls-trust-anchor",
@@ -1091,7 +1091,7 @@ MtlsTrustAnchorResponse CaCertificatesApi::set_mtls_trust_anchor(const std::stri
 }
 
 Page<CaCertificate> CaCertificatesApi::list_signing_cas(const std::string& tenant_id, const PageRequest& page) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     auto query = Transport::paging(page);
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ca_certificates.list_signing_cas", "GET", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas",
@@ -1101,7 +1101,7 @@ Page<CaCertificate> CaCertificatesApi::list_signing_cas(const std::string& tenan
 }
 
 GeneratedCaCertificate CaCertificatesApi::generate_signing_ca(const std::string& tenant_id, const CreateIntermediateCaRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ca_certificates.generate_signing_ca", "POST", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas",
@@ -1111,7 +1111,7 @@ GeneratedCaCertificate CaCertificatesApi::generate_signing_ca(const std::string&
 }
 
 CaCertificate CaCertificatesApi::sign_signing_ca_csr(const std::string& tenant_id, const SignIntermediateCsrRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"tenant_id", tenant_id}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"tenant_id", tenant_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ca_certificates.sign_signing_ca_csr", "POST", "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas/sign-csr",
@@ -1551,7 +1551,7 @@ EmailConfigApi EmailConfigApi::for_tenant(std::string tenant) const {
 }
 
 EmailConfig EmailConfigApi::get_org() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_config.get_org", "GET", "/api/v1/organizations/{org_id}/email-config",
@@ -1561,7 +1561,7 @@ EmailConfig EmailConfigApi::get_org() {
 }
 
 EmailConfig EmailConfigApi::set_org(const SetOrgEmailConfig& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("email_config.set_org", "PUT", "/api/v1/organizations/{org_id}/email-config",
@@ -1571,7 +1571,7 @@ EmailConfig EmailConfigApi::set_org(const SetOrgEmailConfig& body) {
 }
 
 void EmailConfigApi::delete_org() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("email_config.delete_org", "DELETE", "/api/v1/organizations/{org_id}/email-config",
@@ -1579,7 +1579,7 @@ void EmailConfigApi::delete_org() {
 }
 
 EmailTestResult EmailConfigApi::test_org() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_config.test_org", "POST", "/api/v1/organizations/{org_id}/email-config/test",
@@ -1589,7 +1589,7 @@ EmailTestResult EmailConfigApi::test_org() {
 }
 
 EmailConfigOverride EmailConfigApi::get_tenant() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_config.get_tenant", "GET", "/api/v1/tenants/{tenant_id}/email-config",
@@ -1599,7 +1599,7 @@ EmailConfigOverride EmailConfigApi::get_tenant() {
 }
 
 EmailConfigOverride EmailConfigApi::set_tenant(const EmailConfigOverride& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("email_config.set_tenant", "PUT", "/api/v1/tenants/{tenant_id}/email-config",
@@ -1609,7 +1609,7 @@ EmailConfigOverride EmailConfigApi::set_tenant(const EmailConfigOverride& body) 
 }
 
 void EmailConfigApi::delete_tenant() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("email_config.delete_tenant", "DELETE", "/api/v1/tenants/{tenant_id}/email-config",
@@ -1617,7 +1617,7 @@ void EmailConfigApi::delete_tenant() {
 }
 
 EmailTestResult EmailConfigApi::test_tenant() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_config.test_tenant", "POST", "/api/v1/tenants/{tenant_id}/email-config/test",
@@ -1646,7 +1646,7 @@ EmailTemplatesApi EmailTemplatesApi::for_tenant(std::string tenant) const {
 }
 
 std::vector<EmailTemplateView> EmailTemplatesApi::list_org() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_templates.list_org", "GET", "/api/v1/organizations/{org_id}/email-templates",
@@ -1656,7 +1656,7 @@ std::vector<EmailTemplateView> EmailTemplatesApi::list_org() {
 }
 
 EmailTemplateView EmailTemplatesApi::get_org(const std::string& kind) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"kind", kind}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("email_templates.get_org", "GET", "/api/v1/organizations/{org_id}/email-templates/{kind}",
@@ -1666,7 +1666,7 @@ EmailTemplateView EmailTemplatesApi::get_org(const std::string& kind) {
 }
 
 EmailTemplateView EmailTemplatesApi::set_org(const std::string& kind, const SetEmailTemplateRequest& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"kind", kind}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("email_templates.set_org", "PUT", "/api/v1/organizations/{org_id}/email-templates/{kind}",
@@ -1676,7 +1676,7 @@ EmailTemplateView EmailTemplatesApi::set_org(const std::string& kind, const SetE
 }
 
 void EmailTemplatesApi::delete_org(const std::string& kind) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}, {"kind", kind}};
+    const std::vector<PathValue> values{transport_->org_id(scope_), {"kind", kind}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("email_templates.delete_org", "DELETE", "/api/v1/organizations/{org_id}/email-templates/{kind}",
@@ -1741,7 +1741,7 @@ DirectoryApi DirectoryApi::for_tenant(std::string tenant) const {
 }
 
 DirectoryConfig DirectoryApi::get() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("directory.get", "GET", "/api/v1/tenants/{tenant_id}/directory",
@@ -1751,7 +1751,7 @@ DirectoryConfig DirectoryApi::get() {
 }
 
 DirectoryConfig DirectoryApi::set(const SetDirectoryConfig& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("directory.set", "PUT", "/api/v1/tenants/{tenant_id}/directory",
@@ -1761,7 +1761,7 @@ DirectoryConfig DirectoryApi::set(const SetDirectoryConfig& body) {
 }
 
 DirectoryConfig DirectoryApi::update(const UpdateDirectoryConfig& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("directory.update", "PATCH", "/api/v1/tenants/{tenant_id}/directory",
@@ -1771,7 +1771,7 @@ DirectoryConfig DirectoryApi::update(const UpdateDirectoryConfig& body) {
 }
 
 void DirectoryApi::delete_() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("directory.delete", "DELETE", "/api/v1/tenants/{tenant_id}/directory",
@@ -1779,7 +1779,7 @@ void DirectoryApi::delete_() {
 }
 
 DirectoryLinkResult DirectoryApi::link_account(const LinkDirectoryAccount& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("directory.link_account", "POST", "/api/v1/tenants/{tenant_id}/directory/links",
@@ -1789,7 +1789,7 @@ DirectoryLinkResult DirectoryApi::link_account(const LinkDirectoryAccount& body)
 }
 
 DirectorySyncStatus DirectoryApi::get_sync_status() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("directory.get_sync_status", "GET", "/api/v1/tenants/{tenant_id}/directory/sync-status",
@@ -1818,7 +1818,7 @@ SamlApi SamlApi::for_tenant(std::string tenant) const {
 }
 
 SamlIdpInfo SamlApi::get_idp() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.get_idp", "GET", "/api/v1/tenants/{tenant_id}/saml/idp",
@@ -1828,7 +1828,7 @@ SamlIdpInfo SamlApi::get_idp() {
 }
 
 Page<SamlServiceProvider> SamlApi::list_service_providers(const PageRequest& page) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     auto query = Transport::paging(page);
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.list_service_providers", "GET", "/api/v1/tenants/{tenant_id}/saml/service-providers",
@@ -1838,7 +1838,7 @@ Page<SamlServiceProvider> SamlApi::list_service_providers(const PageRequest& pag
 }
 
 SamlServiceProvider SamlApi::create_service_provider(const SamlServiceProviderInput& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("saml.create_service_provider", "POST", "/api/v1/tenants/{tenant_id}/saml/service-providers",
@@ -1848,7 +1848,7 @@ SamlServiceProvider SamlApi::create_service_provider(const SamlServiceProviderIn
 }
 
 SamlServiceProvider SamlApi::get_service_provider(const std::string& sp_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"sp_id", sp_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"sp_id", sp_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.get_service_provider", "GET", "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}",
@@ -1858,7 +1858,7 @@ SamlServiceProvider SamlApi::get_service_provider(const std::string& sp_id) {
 }
 
 SamlServiceProvider SamlApi::update_service_provider(const std::string& sp_id, const SamlServiceProviderInput& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"sp_id", sp_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"sp_id", sp_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("saml.update_service_provider", "PUT", "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}",
@@ -1868,7 +1868,7 @@ SamlServiceProvider SamlApi::update_service_provider(const std::string& sp_id, c
 }
 
 void SamlApi::delete_service_provider(const std::string& sp_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"sp_id", sp_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"sp_id", sp_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("saml.delete_service_provider", "DELETE", "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}",
@@ -1876,7 +1876,7 @@ void SamlApi::delete_service_provider(const std::string& sp_id) {
 }
 
 SamlSpMetadataDraft SamlApi::parse_sp_metadata(const ParseSamlSpMetadata& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     checks::parse_sp_metadata_exactly_one(body);
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
@@ -1887,7 +1887,7 @@ SamlSpMetadataDraft SamlApi::parse_sp_metadata(const ParseSamlSpMetadata& body) 
 }
 
 std::vector<SamlIdpCredential> SamlApi::list_idp_credentials() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.list_idp_credentials", "GET", "/api/v1/tenants/{tenant_id}/saml/idp-credentials",
@@ -1897,7 +1897,7 @@ std::vector<SamlIdpCredential> SamlApi::list_idp_credentials() {
 }
 
 SamlIdpCredential SamlApi::issue_idp_credential(const IssueSamlIdpCredential& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("saml.issue_idp_credential", "POST", "/api/v1/tenants/{tenant_id}/saml/idp-credentials",
@@ -1907,7 +1907,7 @@ SamlIdpCredential SamlApi::issue_idp_credential(const IssueSamlIdpCredential& bo
 }
 
 SamlIdpCredentialPromotion SamlApi::promote_idp_credential(const std::string& credential_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"credential_id", credential_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"credential_id", credential_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.promote_idp_credential", "POST", "/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/promote",
@@ -1917,7 +1917,7 @@ SamlIdpCredentialPromotion SamlApi::promote_idp_credential(const std::string& cr
 }
 
 SamlIdpCredential SamlApi::retire_idp_credential(const std::string& credential_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"credential_id", credential_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"credential_id", credential_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("saml.retire_idp_credential", "POST", "/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/retire",
@@ -1946,7 +1946,7 @@ SsfApi SsfApi::for_tenant(std::string tenant) const {
 }
 
 Page<SsfStream> SsfApi::list_streams(const PageRequest& page) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     auto query = Transport::paging(page);
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ssf.list_streams", "GET", "/api/v1/tenants/{tenant_id}/ssf/streams",
@@ -1956,7 +1956,7 @@ Page<SsfStream> SsfApi::list_streams(const PageRequest& page) {
 }
 
 SsfStream SsfApi::create_stream(const SsfStreamInput& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ssf.create_stream", "POST", "/api/v1/tenants/{tenant_id}/ssf/streams",
@@ -1966,7 +1966,7 @@ SsfStream SsfApi::create_stream(const SsfStreamInput& body) {
 }
 
 SsfStream SsfApi::get_stream(const std::string& stream_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"stream_id", stream_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"stream_id", stream_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("ssf.get_stream", "GET", "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}",
@@ -1976,7 +1976,7 @@ SsfStream SsfApi::get_stream(const std::string& stream_id) {
 }
 
 SsfStream SsfApi::update_stream(const std::string& stream_id, const SsfStreamInput& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"stream_id", stream_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"stream_id", stream_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("ssf.update_stream", "PUT", "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}",
@@ -1986,7 +1986,7 @@ SsfStream SsfApi::update_stream(const std::string& stream_id, const SsfStreamInp
 }
 
 void SsfApi::delete_stream(const std::string& stream_id) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}, {"stream_id", stream_id}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_), {"stream_id", stream_id}};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("ssf.delete_stream", "DELETE", "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}",
@@ -2228,7 +2228,7 @@ SettingsApi SettingsApi::for_tenant(std::string tenant) const {
 }
 
 SecuritySettings SettingsApi::get_org() {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("settings.get_org", "GET", "/api/v1/organizations/{org_id}/settings",
@@ -2238,7 +2238,7 @@ SecuritySettings SettingsApi::get_org() {
 }
 
 SecuritySettings SettingsApi::set_org(const SetOrgSettings& body) {
-    const std::vector<PathValue> values{{"org_id", transport_->org_id(scope_)}};
+    const std::vector<PathValue> values{transport_->org_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("settings.set_org", "PUT", "/api/v1/organizations/{org_id}/settings",
@@ -2268,7 +2268,7 @@ SecuritySettings SettingsApi::set_effective(const TenantSettingsOverride& body) 
 }
 
 TenantSettingsOverride SettingsApi::get_tenant_override() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("settings.get_tenant_override", "GET", "/api/v1/tenants/{tenant_id}/settings",
@@ -2278,7 +2278,7 @@ TenantSettingsOverride SettingsApi::get_tenant_override() {
 }
 
 TenantSettingsOverride SettingsApi::set_tenant_override(const TenantSettingsOverride& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("settings.set_tenant_override", "PUT", "/api/v1/tenants/{tenant_id}/settings",
@@ -2288,7 +2288,7 @@ TenantSettingsOverride SettingsApi::set_tenant_override(const TenantSettingsOver
 }
 
 void SettingsApi::delete_tenant_override() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     transport_->send("settings.delete_tenant_override", "DELETE", "/api/v1/tenants/{tenant_id}/settings",
@@ -2439,7 +2439,7 @@ WebauthnPolicyApi WebauthnPolicyApi::for_tenant(std::string tenant) const {
 }
 
 PolicyResponse WebauthnPolicyApi::get() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("webauthn_policy.get", "GET", "/api/v1/tenants/{tenant_id}/webauthn/attestation-policy",
@@ -2449,7 +2449,7 @@ PolicyResponse WebauthnPolicyApi::get() {
 }
 
 WebauthnAttestationPolicy WebauthnPolicyApi::set(const WebauthnAttestationPolicy& body) {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = nlohmann::json(body);
     const auto response = transport_->send("webauthn_policy.set", "PUT", "/api/v1/tenants/{tenant_id}/webauthn/attestation-policy",
@@ -2459,7 +2459,7 @@ WebauthnAttestationPolicy WebauthnPolicyApi::set(const WebauthnAttestationPolicy
 }
 
 std::vector<ComplianceReportEntry> WebauthnPolicyApi::compliance_report() {
-    const std::vector<PathValue> values{{"tenant_id", transport_->tenant_id(scope_)}};
+    const std::vector<PathValue> values{transport_->tenant_id(scope_)};
     const std::vector<QueryValue> query{};
     const std::optional<nlohmann::json> payload = std::nullopt;
     const auto response = transport_->send("webauthn_policy.compliance_report", "GET", "/api/v1/tenants/{tenant_id}/webauthn/compliance-report",

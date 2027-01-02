@@ -33,6 +33,9 @@ public:
 struct PathValue {
     std::string name;
     std::string value;
+    /// The session `value` was taken from, or null when it was given by the caller, the handle
+    /// or the configuration. The request is sent under that session only (§27.4 rule 3).
+    std::shared_ptr<::axiam::detail::Session> of = nullptr;
 };
 
 /// One query parameter. A disengaged `value` is OMITTED, never sent empty.
@@ -55,11 +58,11 @@ public:
     /// Throws when neither the scope nor the client has one: sending an empty path
     /// segment produces `/api/v1/organizations//tenants`, which is not a 404 anybody can
     /// act on but a route that does not exist, reported as if the object were missing.
-    std::string org_id(const CallScope& scope) const;
+    PathValue org_id(const CallScope& scope) const;
 
     /// The client's `{tenant_id}`, resolved through the scope. This is the UUID, never
     /// the §5 tenant SLUG -- the two are not interchangeable in a path segment.
-    std::string tenant_id(const CallScope& scope) const;
+    PathValue tenant_id(const CallScope& scope) const;
 
     /// Issue one management operation and return its decoded body.
     ///

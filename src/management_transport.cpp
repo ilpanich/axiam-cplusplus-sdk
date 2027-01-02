@@ -44,13 +44,19 @@ std::string with_query(std::string path, const std::vector<QueryValue>& query) {
 // resolved from the access-token claims at login (D-14). Throwing rather than returning
 // an empty string is deliberate: `/api/v1/organizations//tenants` is not a 404 anybody
 // can act on, it is a route that does not exist reported as a missing object.
-const std::string& first_nonempty(const std::optional<std::string>& a,
-                                  const std::optional<std::string>& b,
-                                  const std::optional<std::string>& c,
-                                  const char* what) {
-    if (a && !a->empty()) return *a;
-    if (b && !b->empty()) return *b;
-    if (c && !c->empty()) return *c;
+bool first_nonempty(const std::optional<std::string>& a, const std::optional<std::string>& b,
+                    std::string& out) {
+    for (const auto* id : {&a, &b}) {
+        if (*id && !(*id)->empty()) {
+            out = **id;
+            return true;
+        }
+    }
+    return false;
+}
+
+const std::string& session_id(const std::optional<std::string>& id, const char* what) {
+    if (id && !id->empty()) return *id;
     throw NetworkError(std::string("this operation needs ") + what +
                        ": construct the client with one, or scope the handle with "
                        "in_org()/for_tenant() (CONTRACT.md §27.4 rule 3)");
@@ -132,16 +138,31 @@ std::vector<QueryValue> Transport::paging(const PageRequest& page) {
 }
 
 // Under the lock, and as a copy: a sign-in or logout on another thread replaces the resolved ids.
-std::string Transport::org_id(const CallScope& scope) const {
-    std::lock_guard<std::mutex> lock(impl_->state_mtx);
-    return first_nonempty(scope.org_id, impl_->org_id, impl_->resolved_org_id,
-                          "an organization id");
+// An id of the session is taken together with the session it belongs to.
+PathValue Transport::org_id(const CallScope& scope) const {
+    PathValue out{"org_id", {}};
+    {
+        std::lock_guard<std::mutex> lock(impl_->state_mtx);
+        if (!first_nonempty(scope.org_id, impl_->org_id, out.value)) {
+            out.value = session_id(impl_->resolved_org_id, "an organization id");
+            out.of = impl_->current;
+        }
+    }
+    if (::axiam::detail::scope_id_hook()) ::axiam::detail::scope_id_hook()();
+    return out;
 }
 
-std::string Transport::tenant_id(const CallScope& scope) const {
-    std::lock_guard<std::mutex> lock(impl_->state_mtx);
-    return first_nonempty(scope.tenant_id, impl_->tenant_id, impl_->resolved_tenant_id,
-                          "a tenant id");
+PathValue Transport::tenant_id(const CallScope& scope) const {
+    PathValue out{"tenant_id", {}};
+    {
+        std::lock_guard<std::mutex> lock(impl_->state_mtx);
+        if (!first_nonempty(scope.tenant_id, impl_->tenant_id, out.value)) {
+            out.value = session_id(impl_->resolved_tenant_id, "a tenant id");
+            out.of = impl_->current;
+        }
+    }
+    if (::axiam::detail::scope_id_hook()) ::axiam::detail::scope_id_hook()();
+    return out;
 }
 
 std::shared_ptr<Transport> Transport::pinned() const {
@@ -204,6 +225,11 @@ HttpResponse Transport::exchange(const std::string& operation,
 
     const Client::Impl::Mark sent_under = pin_ ? *pin_ : impl_->mark();
     impl_->ensure_same_session(sent_under);
+    // §27.4 rule 3: an id of the session goes out under that session or not at all. From here on
+    // `sent_under` is that session, checked again in the step that builds the request.
+    for (const auto& v : values) {
+        if (v.of && v.of != sent_under.session) Client::Impl::overtaken();
+    }
     impl_->ensure_open();
 
     // Rule 1: no session, no wire call. Checked before the request is built rather than

@@ -2256,9 +2256,9 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
     entries = []
     for name in path_params(op):
         if name == "org_id" and name in implicit:
-            entries.append('{"org_id", transport_->org_id(scope_)}')
+            entries.append('transport_->org_id(scope_)')
         elif name == "tenant_id" and name in implicit:
-            entries.append('{"tenant_id", transport_->tenant_id(scope_)}')
+            entries.append('transport_->tenant_id(scope_)')
         else:
             entries.append(f'{{"{name}", {member(name)}}}')
     out.append("    const std::vector<PathValue> values{" + ", ".join(entries) + "};")

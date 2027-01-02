@@ -76,6 +76,12 @@ Contract 1.77.
 - **Tenant and organization ids across threads (TA-44).** On a client configured with slugs, a
   management call read the ids of the sign-in while another thread's sign-in or logout replaced
   them, and could put a torn or freed value in its path. They are now copied under the lock.
+- **An id of the session goes out only under that session (§27.4 rule 3; TA-49, R-29).** A
+  management call that took its organization or tenant id from the sign-in, and was overtaken by
+  another sign-in before it was sent, named the first session's id under the second one's
+  credentials. It now throws `AuthError` and sends nothing, and so does
+  `opaque_enrollment_for_self`. An id of the handle or the configuration, and a refresh of the
+  same session, are as before.
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - CI: the SonarQube job, which holds an OIDC token, no longer runs `cmake` on the checkout;

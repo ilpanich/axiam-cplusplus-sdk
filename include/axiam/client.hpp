@@ -1724,10 +1724,6 @@ private:
     std::shared_ptr<Impl> p_;
     explicit Client(std::shared_ptr<Impl> impl);
 
-    /// The shared body of the two enrolment methods; they differ only in the tenant the
-    /// record is sealed against. `std::nullopt` is the ordinary case.
-    OpaqueEnrollment enroll(const std::string& password,
-                            const std::optional<std::string>& principal_tenant_id);
 };
 
 }  // namespace axiam
