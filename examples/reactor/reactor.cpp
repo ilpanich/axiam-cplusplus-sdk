@@ -55,6 +55,8 @@ std::string env_or(const char* key, const std::string& fallback) {
 //     SERVER declared — with manual acknowledgement;
 //   * DECLARE NOTHING. No exchange, no queue, no binding. §22.1 is a MUST NOT,
 //     and note that this interface gives you no method with which to;
+//   * settle each delivery once and without requeue when the runtime asks for the
+//     next one (§22.3); an acknowledgement does, for every outcome;
 //   * publish the reply to the delivery's `reply_to` through the default
 //     exchange, echoing its `correlation_id` property. What the server actually
 //     authenticates is the `correlation_id` INSIDE the signed reply body — the
@@ -101,6 +103,15 @@ std::string hex_to_bytes(const std::string& hex) {
         out.push_back(static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16)));
     }
     return out;
+}
+
+// The body as the server sends it: the signed bytes with the MAC in place of the
+// closing `null`. The MAC is over these bytes, so they are not re-serialized.
+std::string wire_body(const json& vector) {
+    std::string body = vector.at("canonical_signed_json").get<std::string>();
+    body.replace(body.rfind("null"), 4,
+                 "\"" + vector.at("hmac_signature_hex").get<std::string>() + "\"");
+    return body;
 }
 
 int failures = 0;
@@ -192,6 +203,22 @@ int main(int argc, char** argv) {
                 // unreachable — a hook that could rewrite `sub` is a hook that
                 // could mint a token for anyone.
                 return axiam::ReactorDecision::mutate({{"ext.department", "engineering"}});
+            })
+        .on(axiam::kReactorEventGrantPreAssign,
+            [](const axiam::ReactorEvent& event) -> axiam::ReactorAnswer {
+                // §22.5: `grantee_kind` names the change being asked about. A kind
+                // this code does not know is one it did not review: deny it.
+                const json payload = json::parse(event.payload_json, nullptr, false);
+                const auto kind = payload.find("grantee_kind");
+                for (const char* known : {"user", "service_account", "group", "role",
+                                          "group_members", "role_scope", "deny_removal",
+                                          "permission_action", "resource_parent",
+                                          "scope_name"}) {
+                    if (kind != payload.end() && *kind == known) {
+                        return axiam::ReactorDecision::allow();  // your rules go here
+                    }
+                }
+                return axiam::ReactorDecision::deny("unknown grantee_kind");
             });
 
     std::cout << "\n§22.8 — this reactor's strictest-wins default: "
@@ -207,7 +234,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> bodies;
     for (const auto& [name, vector] : vectors.at("server_to_reactor").items()) {
         (void)name;
-        bodies.push_back(vector.at("message").dump());
+        bodies.push_back(wire_body(vector));
     }
     // One delivery for an event nobody bound, to show what abstention looks like
     // from the outside: no reply at all.
@@ -239,15 +266,15 @@ int main(int argc, char** argv) {
     // -----------------------------------------------------------------------
     std::cout << "\nrefusals produce no reply, never a synthesized allow\n";
     {
-        json tampered = vectors.at("server_to_reactor").at("login_post_auth").at("message");
-        tampered["payload"]["sub"] = "mallory";
-        ReplayTransport tampered_transport({tampered.dump()});
+        std::string tampered = wire_body(vectors.at("server_to_reactor").at("login_post_auth"));
+        tampered.replace(tampered.find("alice"), 5, "mallory");
+        ReplayTransport tampered_transport({tampered});
         axiam::reactor_serve(config, tampered_transport, router.build());
         check(tampered_transport.published == 0, "a tampered event is never answered");
     }
     {
         ReplayTransport throwing_transport(
-            {vectors.at("server_to_reactor").at("login_post_auth").at("message").dump()});
+            {wire_body(vectors.at("server_to_reactor").at("login_post_auth"))});
         axiam::reactor_serve(config, throwing_transport,
                              [](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
                                  throw std::runtime_error("handler blew up");

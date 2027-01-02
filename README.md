@@ -2165,6 +2165,24 @@ derivation would hand you the tools §22.1 forbids using. A reactor that can bin
 is a reactor that can bind itself to `*.token.pre_issue` and read another
 tenant's issuance events.
 
+**Limits and survival** (§22.2, §22.3, §22.10, contract 1.77). A body of more than
+1,048,576 bytes or nested more than 128 deep is refused before anything reads it; the
+MAC is computed over the bytes **as received**, so a body must end in
+`,"hmac_signature":"<64 hex>"}`, and it is decoded once, after the MAC has passed. No
+delivery ends the consumer loop. A handler has the event's `timeout_ms`: it runs on a
+thread of its own, and because C++ cannot stop a thread an overdue one runs on, its
+result dropped. **What a handler captures must stay alive until it ends**, even after
+`reactor_serve()` has returned; with 64 overdue handlers running, no further event is
+dispatched. Every dropped delivery is reported in one fixed line, to
+`ReactorConfig::on_warning` or to `std::clog`.
+
+**Settle each delivery in your transport.** The runtime is done with one when it asks
+for the next (or returns): acknowledge it, or reject it without requeue, once.
+
+**Your `grant.pre_assign` handler must read `grantee_kind` and deny a value it does not
+know** (§22.5): AXIAM 1.10.0 asks about seven more kinds of change. The sample in
+`examples/reactor/` does so.
+
 **It fails closed on its own errors** (§22.10 rule 2). A handler that throws, a
 body it cannot verify, or a window that has closed all produce **no reply**, and
 the registration's `failure_policy` decides. A runtime that answered `allow` for a

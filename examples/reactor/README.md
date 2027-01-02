@@ -28,7 +28,7 @@ the same reason §8 has never listed C++ among the SDKs that speak AMQP.
 | §22.2 — the MAC runs in **both** directions under one tenant subkey | `reactor_verify_event`, `reactor_build_reply` |
 | §22.2 — `hmac_signature` is serialized as **`null`** inside the signed bytes, *not* omitted as §8's own two message types omit it | `reactor_canonical_reply` |
 | §22.2 — declared field order, and the omission of `reason`/`patch` when absent and `require_mfa` when false | `reactor_canonical_reply` |
-| §22.3 — key version, then MAC, then freshness, then nonce; **only then** the payload | `reactor_verify_event` |
+| §22.3 — size and depth, then the MAC over the bytes as received, then one decoding, key version, tenant, freshness, nonce | `reactor_verify_event` |
 | §22.3 — freshness is two-sided; a future timestamp is not "extra fresh" | `reactor_verify_event` |
 | §22.4 — a patch is sent **unfiltered**; `allow` + `patch` has no representation | `ReactorDecision` |
 | §22.5 — the registry and its namespace-prefix allow-list rule | `reactor_patch_field_allowed` |
@@ -58,6 +58,8 @@ The interface has exactly two methods, and the absences are the point:
   reactor that can bind itself to `*.token.pre_issue` and read another tenant's
   issuance events — which is why `ReactorTransport` gives you no method with
   which to.
+- **§22.3** — settle every delivery once and without requeue, when the runtime asks
+  for the next one.
 - **§22.1** — publish the reply to the delivery's `reply_to` through the default
   exchange, echoing its `correlation_id` property. What the server authenticates
   is the `correlation_id` *inside the signed reply body*; the runtime copies it
@@ -72,6 +74,9 @@ synthesized `allow` would override an operator's `fail_closed` from inside the
 library.
 
 ## Writing the handler
+
+For `grant.pre_assign`, read `grantee_kind` and **deny a value you do not know**
+(§22.5). The sample shows it.
 
 `reactor_serve()` takes one function from a verified event to one answer, which
 is the right shape for the wire and the wrong shape for the code. Use

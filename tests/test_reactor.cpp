@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <future>
 #include <map>
 #include <optional>
 #include <string>
@@ -78,44 +79,45 @@ std::int64_t verified_at() {
     return static_cast<std::int64_t>(::timegm(&tm));
 }
 
-/// The wire body: the committed message, dumped compactly. nlohmann sorts object
-/// keys, which is exactly what the server's BTreeMap does — the ONE place a
-/// library dump is safe here, and only because the canonical form is rebuilt by
-/// hand from it afterwards.
-std::string wire_body(const json& vector) { return vector["message"].dump(); }
+/// An event as the server serializes it: declared field order, `hmac_signature` last.
+/// Members the message does not hold are left out, so a test can drop one.
+std::string ordered(const json& message) {
+    std::string out = "{";
+    for (const char* name : {"tenant_id", "event", "correlation_id", "payload", "timeout_ms",
+                             "key_version", "nonce", "issued_at", "hmac_signature"}) {
+        if (!message.contains(name)) continue;
+        if (out.size() > 1) out += ",";
+        out += std::string("\"") + name + "\":" + message.at(name).dump();
+    }
+    return out + "}";
+}
 
-/// Sign an event body the way the SERVER does, so a test can build a validly
-/// signed variant and isolate one defect at a time.
+/// The wire body of a committed vector.
+std::string wire_body(const json& vector) { return ordered(vector["message"]); }
+
+/// `signed_bytes` (ending in `null}`) with the MAC in place of that `null`.
 ///
 /// Written out longhand rather than borrowed from the SDK on purpose: a test
 /// that signed through the code under test could not tell a canonical-form bug
 /// from agreement with itself. What proves this signer right is that the
 /// committed vectors reproduce under it — asserted below.
-std::string sign_event(const json& message) {
-    auto quoted = [](const std::string& v) { return json(v).dump(); };
-    const std::string canonical =
-        std::string("{") + "\"tenant_id\":" + quoted(message.at("tenant_id").get<std::string>()) +
-        ",\"event\":" + quoted(message.at("event").get<std::string>()) +
-        ",\"correlation_id\":" + quoted(message.at("correlation_id").get<std::string>()) +
-        ",\"payload\":" + message.at("payload").dump() +
-        ",\"timeout_ms\":" + std::to_string(message.at("timeout_ms").get<std::int64_t>()) +
-        ",\"key_version\":" + std::to_string(message.at("key_version").get<std::int64_t>()) +
-        ",\"nonce\":" + quoted(message.at("nonce").get<std::string>()) +
-        ",\"issued_at\":" + quoted(message.at("issued_at").get<std::string>()) +
-        ",\"hmac_signature\":null}";
-
+std::string sign_bytes(const std::string& signed_bytes) {
     const std::string key = axiam::detail::reveal(signing_key());
     unsigned char mac[EVP_MAX_MD_SIZE] = {0};
     unsigned int len = 0;
     ::HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-           reinterpret_cast<const unsigned char*>(canonical.data()), canonical.size(), mac, &len);
+           reinterpret_cast<const unsigned char*>(signed_bytes.data()), signed_bytes.size(), mac,
+           &len);
     std::ostringstream hex;
     hex << std::hex << std::setfill('0');
     for (unsigned int i = 0; i < len; ++i) hex << std::setw(2) << static_cast<int>(mac[i]);
+    return signed_bytes.substr(0, signed_bytes.size() - 5) + "\"" + hex.str() + "\"}";
+}
 
-    json signed_message = message;
-    signed_message["hmac_signature"] = hex.str();
-    return signed_message.dump();
+std::string sign_event(const json& message) {
+    json unsigned_message = message;
+    unsigned_message["hmac_signature"] = nullptr;
+    return sign_bytes(ordered(unsigned_message));
 }
 
 /// The committed event vector, re-stamped to `issued_at` and re-signed.
@@ -379,14 +381,12 @@ AXIAM_TEST("reactor: tampering with any signed field invalidates the event") {
     }
 }
 
-AXIAM_TEST("reactor: key_version below 2 is refused before the signature is computed") {
+AXIAM_TEST("reactor: key_version below 2 is refused after the MAC") {
     json downgraded = vectors()["server_to_reactor"]["login_post_auth"]["message"];
     downgraded["key_version"] = 1;
-    const auto v = axiam::reactor_verify_event(signing_key(), downgraded.dump(), tenant_id(),
-                                               verified_at(), nullptr);
+    const auto v = axiam::reactor_verify_event(signing_key(), sign_event(downgraded),
+                                               tenant_id(), verified_at(), nullptr);
     AXIAM_REQUIRE_FALSE(v.ok);
-    // Not kBadSignature: the version check comes first, and reporting it as a
-    // signature failure would send an operator looking at the wrong key.
     AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kKeyVersionTooOld);
 }
 
@@ -447,11 +447,17 @@ AXIAM_TEST("reactor: an event for another tenant is refused after the MAC") {
     AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kTenantMismatch);
 }
 
-AXIAM_TEST("reactor: a body that is not JSON is refused as malformed") {
+AXIAM_TEST("reactor: a body that is not JSON is refused") {
+    // Without the ending §22.2 requires it is refused before anything decodes it; with that
+    // ending and a good MAC, the decoder refuses it.
     const auto v = axiam::reactor_verify_event(signing_key(), "<html>", tenant_id(),
                                                verified_at(), nullptr);
     AXIAM_REQUIRE_FALSE(v.ok);
-    AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kMalformed);
+    AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kBadSignature);
+    const auto signed_junk = axiam::reactor_verify_event(
+        signing_key(), sign_bytes("<html>,\"hmac_signature\":null}"), tenant_id(), verified_at(),
+        nullptr);
+    AXIAM_REQUIRE(signed_junk.refusal == axiam::ReactorRefusal::kMalformed);
 }
 
 // ---------------------------------------------------------------------------
@@ -614,15 +620,16 @@ AXIAM_TEST("reactor: a handler that exceeds its budget is not answered") {
     ScriptedTransport transport({d});
 
     // The wall clock does not move: the budget is time spent, not seconds read.
-    bool handled = false;
+    std::promise<void> handled;
     axiam::reactor_serve(pinned_config("n"), transport,
                          [&handled](const axiam::ReactorEvent&) -> axiam::ReactorAnswer {
                              std::this_thread::sleep_for(std::chrono::milliseconds(60));
-                             handled = true;
+                             handled.set_value();
                              return axiam::ReactorDecision::allow();
                          });
-    AXIAM_REQUIRE(handled);
+    // The runtime did not wait for the handler; its later result goes nowhere.
     AXIAM_REQUIRE(transport.published.empty());
+    handled.get_future().wait();
 }
 
 AXIAM_TEST("reactor: a handler that throws produces NO reply") {
@@ -1106,8 +1113,8 @@ AXIAM_TEST("reactor: an event missing a signed field is malformed, not badly sig
                               "nonce", "issued_at"}) {
         json truncated = vectors()["server_to_reactor"]["login_post_auth"]["message"];
         truncated.erase(field);
-        const auto v = axiam::reactor_verify_event(signing_key(), truncated.dump(), tenant_id(),
-                                                   verified_at(), nullptr);
+        const auto v = axiam::reactor_verify_event(signing_key(), sign_event(truncated),
+                                                   tenant_id(), verified_at(), nullptr);
         AXIAM_REQUIRE_FALSE(v.ok);
         AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kMalformed);
     }
@@ -1116,7 +1123,7 @@ AXIAM_TEST("reactor: an event missing a signed field is malformed, not badly sig
 AXIAM_TEST("reactor: a signed field of the wrong type is malformed") {
     json wrong = vectors()["server_to_reactor"]["login_post_auth"]["message"];
     wrong["timeout_ms"] = "1000";  // a string where the server sends a number
-    AXIAM_REQUIRE(axiam::reactor_verify_event(signing_key(), wrong.dump(), tenant_id(),
+    AXIAM_REQUIRE(axiam::reactor_verify_event(signing_key(), sign_event(wrong), tenant_id(),
                                               verified_at(), nullptr)
                       .refusal == axiam::ReactorRefusal::kMalformed);
 }
@@ -1239,4 +1246,84 @@ AXIAM_TEST("1.75 D: an empty signing key is refused at start and by both primiti
                                    axiam::kReactorEventLoginPostAuth,
                                    axiam::ReactorDecision::allow(), "n", "2026-01-01T00:00:00Z"),
         std::invalid_argument);
+}
+
+AXIAM_TEST("reactor: a hostile payload is refused before anything walks it (F-22)") {
+    // Every signed field present, the payload nested far beyond any stack.
+    const std::string deep = std::string(400000, '[') + std::string(400000, ']');
+    const std::string body =
+        std::string("{\"tenant_id\":\"") + tenant_id() +
+        "\",\"event\":\"login.post_auth\",\"correlation_id\":\"c\",\"payload\":" + deep +
+        ",\"timeout_ms\":1,\"key_version\":2,\"nonce\":\"n\",\"issued_at\":\"" +
+        vectors()["verified_at"].get<std::string>() + "\",\"hmac_signature\":\"" +
+        std::string(64, '0') + "\"}";
+    const auto v = axiam::reactor_verify_event(signing_key(), body, tenant_id(), verified_at(),
+                                               nullptr);
+    AXIAM_REQUIRE_FALSE(v.ok);
+    AXIAM_REQUIRE(v.refusal == axiam::ReactorRefusal::kMalformed);
+}
+
+AXIAM_TEST("reactor: the runtime survives bad bodies, a throwing and a hanging handler") {
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    message["timeout_ms"] = 50;
+    auto event = [&message](const std::string& nonce) {
+        message["nonce"] = nonce;
+        return axiam::ReactorDelivery{sign_event(message), "r", ""};
+    };
+    std::vector<axiam::ReactorDelivery> script;
+    for (int i = 0; i < 100; ++i) script.push_back({i % 2 ? "not json" : "", "r", ""});
+    script.push_back(event("throws"));
+    script.push_back(event("hangs"));
+    script.push_back(event("answered"));
+    ScriptedTransport transport(script);
+
+    // Shared: the hanging handler outlives this test's frame only until it is released.
+    auto release = std::make_shared<std::promise<void>>();
+    auto released = release->get_future().share();
+    auto ended = std::make_shared<std::promise<void>>();
+    std::size_t warnings = 0;
+    auto config = pinned_config("n");
+    config.on_warning = [&warnings](const std::string&) { ++warnings; };
+    axiam::reactor_serve(config, transport,
+                         [released, ended](const axiam::ReactorEvent& e) -> axiam::ReactorAnswer {
+                             if (e.nonce == "throws") throw 1;
+                             if (e.nonce == "hangs") {
+                                 released.wait();
+                                 ended->set_value();
+                             }
+                             return axiam::ReactorDecision::allow();
+                         });
+    AXIAM_CHECK(transport.published.size() == 1);
+    AXIAM_CHECK(warnings == 102);
+    release->set_value();
+    ended->get_future().wait();
+}
+
+AXIAM_TEST("reactor: a publish that throws does not end the consumer loop") {
+    class Failing final : public axiam::ReactorTransport {
+    public:
+        std::vector<std::string> bodies;
+        std::size_t taken = 0;
+        std::size_t attempts = 0;
+        std::optional<axiam::ReactorDelivery> next_delivery() override {
+            if (taken >= bodies.size()) return std::nullopt;
+            return axiam::ReactorDelivery{bodies[taken++], "r", ""};
+        }
+        void publish_reply(const std::string&, const std::string&, const std::string&) override {
+            ++attempts;
+            throw std::runtime_error("channel closed");
+        }
+    } transport;
+    json message = vectors()["server_to_reactor"]["login_post_auth"]["message"];
+    for (const char* nonce : {"one", "two"}) {
+        message["nonce"] = nonce;
+        transport.bodies.push_back(sign_event(message));
+    }
+    auto config = pinned_config("n");
+    config.on_warning = [](const std::string&) {};
+    AXIAM_REQUIRE_NOTHROW(
+        axiam::reactor_serve(config, transport, [](const axiam::ReactorEvent&) {
+            return axiam::ReactorAnswer(axiam::ReactorDecision::allow());
+        }));
+    AXIAM_REQUIRE(transport.attempts == 2);
 }

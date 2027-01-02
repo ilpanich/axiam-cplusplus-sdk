@@ -180,6 +180,10 @@ struct ReactorDelivery {
     std::string correlation_id;
 };
 
+/// SETTLING IS THE TRANSPORT'S (§22.3). The runtime is done with a delivery when it
+/// asks for the next one, or when reactor_serve() returns: settle it then, once and
+/// without requeue, whatever was or was not published for it.
+///
 /// EXACTLY TWO CAPABILITIES (§22.11 rule 1). Deliberately not wider: an
 /// interface that also exposed declare, bind or queue-name derivation would hand
 /// the integrator the tools §22.1 forbids using.
@@ -223,16 +227,28 @@ struct ReactorConfig {
     /// production; both default to the real clock and a CSPRNG.
     std::function<std::int64_t()> clock;
     std::function<std::string()> nonce_source;
+
+    /// Receives one fixed line for every delivery that gets no reply for a reason other
+    /// than the handler abstaining; no line holds a byte of the delivery. Unset: the
+    /// line goes to std::clog.
+    std::function<void(const std::string&)> on_warning;
 };
 
 /// Consume, verify, dispatch, sign, publish — until the transport is done.
 ///
-/// For each delivery, in this order (§22.3): refuse `key_version` below 2;
-/// verify the MAC; check freshness in BOTH directions; check the nonce against a
-/// seen-set held for this call's whole lifetime. Only then is the payload decoded
-/// and the handler invoked.
+/// For each delivery, in this order (§22.3): refuse a body of more than 1,048,576
+/// bytes or nested more than 128 deep; verify the MAC over the bytes as received;
+/// decode once; check `key_version`, the tenant, freshness in BOTH directions and
+/// the nonce, against a seen-set held for this call's whole lifetime. Only then is
+/// the handler invoked.
 ///
-/// Four rules from §22.10, all of them observable:
+/// A handler with a `timeout_ms` runs on a thread of its own, one delivery at a time.
+/// C++ cannot stop a thread: an overdue handler runs on, its result is dropped, and
+/// it may overlap the next one, so **what it captures must stay alive until it ends**,
+/// reactor_serve() having returned or not. While 64 overdue handlers are running, no
+/// further event is dispatched.
+///
+/// Six rules from §22.10, all of them observable:
 ///
 ///  1. **It declares no topology.** Nothing here declares or binds anything; the
 ///     transport is not even given the vocabulary to.
@@ -244,6 +260,9 @@ struct ReactorConfig {
 ///  3. **It does not filter a patch** (§22.4 rule 1).
 ///  4. **It honours `timeout_ms`** by abandoning work whose window has closed
 ///     rather than replying late.
+///  5. **It survives every delivery.** No exception from the handler or from
+///     publish_reply() leaves this function (next_delivery()'s does).
+///  6. **A handler's time is bounded** by the event's `timeout_ms`.
 void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
                    const ReactorHandler& handler);
 
@@ -385,10 +404,12 @@ struct ReactorVerification {
     ReactorEvent event;
 };
 
-/// Verify one delivery body against §22.3, in order: `key_version` before
-/// anything else about the body is considered; then the MAC over the body with
-/// `hmac_signature` set to **null**; then freshness in both directions; then the
-/// nonce. Identity and registry membership come after the MAC.
+/// Verify one delivery body against §22.3, in order: size and depth; the MAC, over
+/// the body as received with the value of its LAST member, `hmac_signature`,
+/// replaced by **null**; one decoding; `key_version`; the tenant; freshness in both
+/// directions; the nonce; registry membership. Too large, too deep or undecodable
+/// is `kMalformed`; any other ending than `,"hmac_signature":"<64 hex>"}` is
+/// `kBadSignature`.
 ///
 /// `now` is Unix seconds. `seen_nonces` may be null to skip replay dedup — a real
 /// reactor keeps one set for its whole lifetime, and building a fresh one per

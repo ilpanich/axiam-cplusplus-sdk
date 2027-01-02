@@ -6,8 +6,9 @@
 // hand-roll from prose was the PROTOCOL — which is the half with the sharp
 // edges, none of them AMQP-shaped.
 //
-// THE ONE THING THIS FILE IS CAREFUL ABOUT. Both canonical forms are built by
-// hand rather than dumped from a JSON object. The signed bytes are the message in
+// THE ONE THING THIS FILE IS CAREFUL ABOUT. An event is verified over the bytes
+// as received, and a reply's canonical form is built by hand rather than dumped
+// from a JSON object. The signed bytes are the message in
 // its DECLARED FIELD ORDER with `hmac_signature` present and set to **null** —
 // not omitted, unlike §8's own two message types — and a JSON library will order
 // keys its own way and will drop or reorder the null. Every MAC in this file
@@ -15,15 +16,22 @@
 // says it is.
 #include "axiam/reactor.hpp"
 
-#include <chrono>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <ctime>
 #include <iomanip>
+#include <iostream>
+#include <memory>
+#include <mutex>
 #include <random>
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -43,6 +51,12 @@ constexpr int kKeyVersion = 2;
 // ±freshness window, applied in BOTH directions. A future timestamp is not
 // "extra fresh"; it is the shape of a captured message held for later.
 constexpr std::int64_t kFreshnessSkewSecs = 300;
+// §22.3 limits. Fixed: no option raises them.
+constexpr std::size_t kMaxEventBytes = 1048576;
+constexpr int kMaxEventDepth = 128;
+// Handlers that outlived their window and still run. Beyond this, events are left to the
+// registration's failure_policy instead of taking one more thread each.
+constexpr int kMaxOverdueHandlers = 64;
 
 struct EventSpec {
     const char* name;
@@ -125,28 +139,71 @@ std::string json_escape(const std::string& value) {
 
 std::string quoted(const std::string& value) { return "\"" + json_escape(value) + "\""; }
 
-/// Field order, event (server → reactor): tenant_id, event, correlation_id,
-/// payload, timeout_ms, key_version, nonce, issued_at, hmac_signature (null).
-///
-/// `payload` is re-emitted through the JSON library's compact dump. That is safe
-/// here and ONLY here: the server's payload map is a BTreeMap, so its keys are
-/// already in byte order, which is the order nlohmann's default object type emits
-/// too. Everything above this line is hand-ordered because the top-level order is
-/// the server's STRUCT DECLARATION order, which no library will reproduce.
-std::string canonical_event(const json& message) {
-    std::ostringstream out;
-    out << "{"
-        << "\"tenant_id\":" << quoted(message.at("tenant_id").get<std::string>()) << ","
-        << "\"event\":" << quoted(message.at("event").get<std::string>()) << ","
-        << "\"correlation_id\":" << quoted(message.at("correlation_id").get<std::string>()) << ","
-        << "\"payload\":" << message.at("payload").dump() << ","
-        << "\"timeout_ms\":" << message.at("timeout_ms").get<std::int64_t>() << ","
-        << "\"key_version\":" << message.at("key_version").get<std::int64_t>() << ","
-        << "\"nonce\":" << quoted(message.at("nonce").get<std::string>()) << ","
-        << "\"issued_at\":" << quoted(message.at("issued_at").get<std::string>()) << ","
-        << "\"hmac_signature\":null"
-        << "}";
-    return out.str();
+/// §22.3: more than kMaxEventDepth objects and arrays inside one another. A loop over the
+/// bytes, so that the check itself has no depth to exhaust.
+bool nests_too_deeply(const std::string& body) {
+    int depth = 0;
+    bool in_string = false;
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        const char c = body[i];
+        if (in_string) {
+            if (c == '\\') {
+                ++i;
+            } else if (c == '"') {
+                in_string = false;
+            }
+        } else if (c == '"') {
+            in_string = true;
+        } else if (c == '{' || c == '[') {
+            if (++depth > kMaxEventDepth) return true;
+        } else if (c == '}' || c == ']') {
+            --depth;
+        }
+    }
+    return false;
+}
+
+/// §22.2: the body ends in `,"hmac_signature":"<64 lower-case hex>"}`, and the signed bytes are
+/// the body AS RECEIVED with that value, quotes included, replaced by `null`. Nothing is
+/// re-serialized, so no library's key order or number format enters the MAC.
+bool event_signature_verifies(const Sensitive<std::string>& signing_key, const std::string& body) {
+    static const std::string kMember = ",\"hmac_signature\":\"";
+    constexpr std::size_t kHexLength = 64;
+    const std::size_t tail = kMember.size() + kHexLength + 2;  // 2: the closing quote and brace
+    if (body.size() < tail) return false;
+    const std::size_t member_at = body.size() - tail;
+    const std::size_t hex_at = member_at + kMember.size();
+    if (body.compare(member_at, kMember.size(), kMember) != 0 ||
+        body.compare(hex_at + kHexLength, 2, "\"}") != 0) {
+        return false;
+    }
+    const std::string presented = body.substr(hex_at, kHexLength);
+    if (presented.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    const std::string signed_bytes = body.substr(0, hex_at - 1) + "null}";
+    return constant_time_equals(presented,
+                                hmac_sha256_hex(detail::reveal(signing_key), signed_bytes));
+}
+
+/// §22.2's one decoding: a single JSON object with nothing after it, no top-level name twice,
+/// and an object as its payload.
+std::optional<json> decode_event(const std::string& body) {
+    // The parser reads a NUL byte as the end of its input.
+    if (body.find('\0') != std::string::npos) return std::nullopt;
+    std::set<std::string> names;
+    bool duplicate = false;
+    json message = json::parse(
+        body,
+        [&](int depth, json::parse_event_t event, json& parsed) {
+            if (depth == 1 && event == json::parse_event_t::key) {
+                duplicate = !names.insert(parsed.get<std::string>()).second || duplicate;
+            }
+            return true;
+        },
+        false);
+    if (duplicate || !message.is_object()) return std::nullopt;
+    const auto payload = message.find("payload");
+    if (payload == message.end() || !payload->is_object()) return std::nullopt;
+    return std::optional<json>(std::move(message));
 }
 
 /// std::map is byte-ordered, which is what the server's BTreeMap emits. An
@@ -209,6 +266,70 @@ void require_signing_key(const Sensitive<std::string>& key, const char* option) 
         throw std::invalid_argument(std::string(option) +
                                     " is empty (CONTRACT.md §8 rule 1)");
     }
+}
+
+/// One handler run. The serving thread waits for it no longer than the event's window; a
+/// handler cannot be stopped in C++, so an overdue one runs on and its result is dropped.
+struct HandlerRun {
+    std::mutex mutex;
+    std::condition_variable ended;
+    bool done = false;
+    bool overdue = false;
+    bool failed = false;
+    ReactorAnswer answer;
+};
+
+/// Runs `handler` and returns its answer, or no answer with `*why` set to the warning.
+ReactorAnswer run_handler(const ReactorHandler& handler, const ReactorEvent& event,
+                          std::chrono::steady_clock::time_point received,
+                          const std::shared_ptr<std::atomic<int>>& overdue, const char** why) {
+    if (event.timeout_ms <= 0) {
+        try {
+            return handler(event);
+        } catch (...) {
+            *why = "the handler threw";
+            return std::nullopt;
+        }
+    }
+    if (overdue->load() >= kMaxOverdueHandlers) {
+        *why = "too many overdue handlers are still running; event not dispatched";
+        return std::nullopt;
+    }
+
+    auto run = std::make_shared<HandlerRun>();
+    std::thread([run, handler, event, overdue] {
+        ReactorAnswer answer;
+        bool failed = false;
+        try {
+            answer = handler(event);
+        } catch (...) {
+            failed = true;
+        }
+        std::lock_guard<std::mutex> lock(run->mutex);
+        run->answer = std::move(answer);
+        run->failed = failed;
+        run->done = true;
+        if (run->overdue) --*overdue;
+        run->ended.notify_all();
+    }).detach();
+
+    constexpr std::int64_t kDayMs = 86400000;  // keeps the deadline arithmetic in range
+    const auto deadline =
+        received + std::chrono::milliseconds(std::min(event.timeout_ms, kDayMs));
+    std::unique_lock<std::mutex> lock(run->mutex);
+    run->ended.wait_until(lock, deadline, [&run] { return run->done; });
+    // §22.10 rule 4: an answer after the window is abandoned rather than sent late. The server
+    // has already resolved the event by its failure_policy.
+    if (!run->done || std::chrono::steady_clock::now() > deadline) {
+        if (!run->done) {
+            run->overdue = true;
+            ++*overdue;
+        }
+        *why = "the handler exceeded the event's timeout_ms";
+        return std::nullopt;
+    }
+    if (run->failed) *why = "the handler threw";
+    return std::move(run->answer);
 }
 
 }  // namespace
@@ -370,41 +491,36 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
         return result;
     };
 
-    const json message = json::parse(body, nullptr, false);
-    if (message.is_discarded() || !message.is_object()) {
+    // The order is §22.3's: size, depth, the ending and the MAC, one decoding, key_version,
+    // tenant, freshness, nonce. Nothing is decoded before the MAC has passed.
+    if (body.size() > kMaxEventBytes || nests_too_deeply(body)) {
         return refuse(ReactorRefusal::kMalformed);
     }
+    if (!event_signature_verifies(signing_key, body)) {
+        return refuse(ReactorRefusal::kBadSignature);
+    }
+    const std::optional<json> decoded = decode_event(body);
+    if (!decoded) return refuse(ReactorRefusal::kMalformed);
+    const json& message = *decoded;
 
-    // 1. key_version, before anything else about the body is considered.
     if (!message.contains("key_version") || !message["key_version"].is_number_integer() ||
         message["key_version"].get<std::int64_t>() < kKeyVersion) {
         return refuse(ReactorRefusal::kKeyVersionTooOld);
     }
-
-    // Every field canonical_event() reads has to be there before it reads them;
-    // a body missing one is malformed, not badly signed.
-    for (const char* key : {"tenant_id", "event", "correlation_id", "payload", "timeout_ms",
-                            "nonce", "issued_at"}) {
-        if (!message.contains(key)) return refuse(ReactorRefusal::kMalformed);
+    for (const char* key : {"tenant_id", "event", "correlation_id", "nonce", "issued_at"}) {
+        if (!message.contains(key) || !message[key].is_string()) {
+            return refuse(ReactorRefusal::kMalformed);
+        }
     }
-    if (!message["tenant_id"].is_string() || !message["event"].is_string() ||
-        !message["correlation_id"].is_string() || !message["nonce"].is_string() ||
-        !message["issued_at"].is_string() || !message["timeout_ms"].is_number_integer()) {
+    if (!message.contains("timeout_ms") || !message["timeout_ms"].is_number_integer()) {
         return refuse(ReactorRefusal::kMalformed);
     }
 
-    // 2. The MAC, over the body with hmac_signature set to null.
-    if (!message.contains("hmac_signature") || !message["hmac_signature"].is_string()) {
-        return refuse(ReactorRefusal::kBadSignature);
-    }
-    const std::string presented = message["hmac_signature"].get<std::string>();
-    const std::string expected =
-        hmac_sha256_hex(detail::reveal(signing_key), canonical_event(message));
-    if (!constant_time_equals(presented, expected)) {
-        return refuse(ReactorRefusal::kBadSignature);
-    }
+    ReactorEvent event;
+    event.tenant_id = message.at("tenant_id").get<std::string>();
+    if (event.tenant_id != expected_tenant) return refuse(ReactorRefusal::kTenantMismatch);
 
-    // 3. Freshness, in BOTH directions.
+    // Freshness, in BOTH directions.
     const std::int64_t issued_at = parse_rfc3339_utc(message.at("issued_at").get<std::string>());
     if (issued_at < 0) return refuse(ReactorRefusal::kMalformed);
     const std::int64_t drift = now - issued_at;
@@ -412,7 +528,7 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
         return refuse(ReactorRefusal::kStale);
     }
 
-    // 4. The nonce, against the seen-set.
+    // The nonce, against the seen-set.
     const std::string nonce = message.at("nonce").get<std::string>();
     if (seen_nonces != nullptr) {
         for (auto it = seen_nonces->begin(); it != seen_nonces->end();) {
@@ -423,12 +539,6 @@ ReactorVerification reactor_verify_event(const Sensitive<std::string>& signing_k
         (*seen_nonces)[nonce] = now + 2 * kFreshnessSkewSecs;
     }
 
-    // Identity and registry membership come AFTER the MAC: neither is
-    // cryptography, and spending them on unauthenticated bytes tells an
-    // unauthenticated party what this reactor accepts.
-    ReactorEvent event;
-    event.tenant_id = message.at("tenant_id").get<std::string>();
-    if (event.tenant_id != expected_tenant) return refuse(ReactorRefusal::kTenantMismatch);
     event.event = message.at("event").get<std::string>();
     if (spec_for(event.event) == nullptr) {
         // Also how §22.7's exclusion refuses: those operations are in no
@@ -463,61 +573,56 @@ void reactor_serve(const ReactorConfig& config, ReactorTransport& transport,
     // ONE seen-set for this call's whole lifetime. A fresh one per delivery
     // defeats replay dedup entirely, which is the failure §22.3 rule 4 names.
     std::map<std::string, std::int64_t> seen_nonces;
+    const auto overdue = std::make_shared<std::atomic<int>>(0);
+
+    // Fixed texts only: no warning holds a byte of the delivery (§22.3).
+    const auto warn = [&config](const char* why) noexcept {
+        try {
+            if (config.on_warning) {
+                config.on_warning(why);
+            } else {
+                std::clog << "axiam reactor: " << why << std::endl;
+            }
+        } catch (...) {  // a broken warning sink must not end the consumer loop
+        }
+    };
+
+    // Verify, dispatch, sign, publish. Every way out other than a published reply is
+    // "no reply", so that the registration's failure_policy decides (§22.10 rule 2).
+    const auto serve_one = [&](const ReactorDelivery& delivery) {
+        // The dispatch budget is a duration, so it is measured on a monotonic clock;
+        // `clock` counts whole seconds and serves freshness and timestamps.
+        const auto received = std::chrono::steady_clock::now();
+        const ReactorVerification verified = reactor_verify_event(
+            config.signing_key, delivery.body, config.tenant_id, clock(), &seen_nonces);
+        if (!verified.ok) {
+            warn("delivery refused: it did not pass verification");
+            return;
+        }
+
+        const char* why = nullptr;
+        const ReactorAnswer answer =
+            run_handler(handler, verified.event, received, overdue, &why);
+        if (why != nullptr) warn(why);
+        if (!answer) return;  // refused above, or the handler abstained (§22.14 rule 4)
+
+        const std::string reply = reactor_build_reply(
+            config.signing_key, verified.event.correlation_id, verified.event.tenant_id,
+            verified.event.event, *answer, nonce_source(), rfc3339_utc(clock()));
+        const std::string destination =
+            delivery.reply_to.empty() ? std::string("axiam.reactor.replies") : delivery.reply_to;
+        transport.publish_reply(destination, verified.event.correlation_id, reply);
+    };
 
     while (true) {
         const auto delivery = transport.next_delivery();
         if (!delivery) return;
-
-        // The dispatch budget is a duration, so it is measured on a monotonic clock;
-        // `clock` counts whole seconds and serves freshness and timestamps.
-        const auto received = std::chrono::steady_clock::now();
-        const std::int64_t received_at = clock();
-        const ReactorVerification verified = reactor_verify_event(
-            config.signing_key, delivery->body, config.tenant_id, received_at, &seen_nonces);
-        if (!verified.ok) {
-            // §22.10 rule 2: NO REPLY. A body this runtime could not verify is
-            // not a body it may answer on the handler's behalf — the
-            // registration's failure_policy decides.
-            continue;
-        }
-
-        ReactorAnswer answer;
+        // §22.10 rule 5: nothing about one delivery ends the loop.
         try {
-            answer = handler(verified.event);
+            serve_one(*delivery);
         } catch (...) {
-            // Same rule, the other source. A runtime that answered `allow` for a
-            // handler that crashed would have overridden the operator's
-            // fail_closed setting from inside the library.
-            continue;
+            warn("delivery dropped: the reply was not built or not published");
         }
-        if (!answer) continue;  // the handler abstained (§22.14 rule 4)
-
-        // §22.10 rule 4: work whose window has closed is abandoned rather than
-        // answered late. The server has already resolved the event by its
-        // failure_policy, and a reply arriving after that is at best ignored and
-        // at worst applied to a decision nobody is waiting on.
-        if (verified.event.timeout_ms > 0) {
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - received);
-            if (elapsed.count() > verified.event.timeout_ms) continue;
-        }
-
-        std::string reply;
-        try {
-            reply = reactor_build_reply(config.signing_key, verified.event.correlation_id,
-                                        verified.event.tenant_id, verified.event.event, *answer,
-                                        nonce_source(), rfc3339_utc(clock()));
-        } catch (...) {
-            // A refusal from the reply builder — `require_mfa` on the wrong
-            // event, an empty mutate — is the runtime's own error, and rule 2
-            // applies to it exactly as to a handler that threw.
-            continue;
-        }
-
-        const std::string destination =
-            delivery->reply_to.empty() ? std::string("axiam.reactor.replies")
-                                       : delivery->reply_to;
-        transport.publish_reply(destination, verified.event.correlation_id, reply);
     }
 }
 

@@ -6,7 +6,20 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follow
 
 ## [Unreleased]
 
+Contract 1.77.
+
 ### Security
+
+- **Breaking.** The reactor verifies an event over the body as received, not over a
+  re-serialization: it must end in the `hmac_signature` member, hold one JSON object with no
+  top-level name twice and an object as `payload`, and be at most 1,048,576 bytes and 128
+  levels deep. A deeply nested payload could exhaust the stack (F-22), and events whose
+  payload the server ordered or wrote differently were refused. The order is now size, depth,
+  MAC, decoding, `key_version`, tenant, freshness, nonce.
+- The reactor runtime survives every delivery, a throwing `publish_reply` included, and bounds
+  the handler: one with a `timeout_ms` runs on its own thread and is no longer waited for after
+  it. What it captures must stay alive until it ends. New `ReactorConfig::on_warning`.
+- The sample reactor denies a `grant.pre_assign` whose `grantee_kind` it does not know.
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - CI: the SonarQube job, which holds an OIDC token, no longer runs `cmake` on the checkout;
