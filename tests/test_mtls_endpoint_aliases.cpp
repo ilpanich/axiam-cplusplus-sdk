@@ -139,6 +139,17 @@ const char* kDiscoveryDowngradeAlias = R"({
 // build_mtls_aliases supports and which must keep working.
 const char* kDiscoveryHttpForHttp = R"({
   "issuer":"http://issuer.test",
+  "authorization_endpoint":"http://localhost:8081/oauth2/authorize",
+  "token_endpoint":"http://localhost:8081/oauth2/token",
+  "jwks_uri":"http://localhost:8081/oauth2/jwks",
+  "mtls_endpoint_aliases":{
+    "token_endpoint":"http://localhost:8443/oauth2/token"
+  }
+})";
+
+// The same pair on a host that is not loopback: §6 refuses it for every discovered endpoint.
+const char* kDiscoveryHttpForHttpElsewhere = R"({
+  "issuer":"http://issuer.test",
   "authorization_endpoint":"http://iam.example.com/oauth2/authorize",
   "token_endpoint":"http://iam.example.com/oauth2/token",
   "jwks_uri":"http://iam.example.com/oauth2/jwks",
@@ -427,7 +438,19 @@ AXIAM_TEST("§21.3.1 vector C a scheme downgrade is refused") {
     AXIAM_REQUIRE_THROWS_AS(client.login_client_credentials(), axiam::AuthError);
 }
 
-AXIAM_TEST("§21.3.1 vector C an http alias for an http endpoint is accepted") {
+AXIAM_TEST("§6 an http alias on another host than loopback is refused, whatever it replaces") {
+    Fixture f;
+    f.discovery = kDiscoveryHttpForHttpElsewhere;
+    auto client = make_client(f, /*mtls=*/true);
+
+    AXIAM_REQUIRE_THROWS_AS(client.login_client_credentials(), axiam::AuthError);
+    std::lock_guard<std::mutex> lock(f.st->mtx);
+    for (const auto& request : f.st->requests) {
+        AXIAM_REQUIRE(request.url.find("/oauth2/token") == std::string::npos);
+    }
+}
+
+AXIAM_TEST("§21.3.1 vector C an http alias for an http endpoint is accepted on loopback") {
     // The I4 twin of the downgrade refusal, and the reason the rule compares
     // like with like rather than demanding https outright: this is a
     // development deployment, which AXIAM's own build_mtls_aliases supports. A
@@ -444,7 +467,7 @@ AXIAM_TEST("§21.3.1 vector C an http alias for an http endpoint is accepted") {
     std::lock_guard<std::mutex> lock(f.st->mtx);
     bool reached_the_alias = false;
     for (const auto& request : f.st->requests) {
-        if (request.url.rfind("http://mtls.iam.example.com/oauth2/token", 0) == 0) {
+        if (request.url.rfind("http://localhost:8443/oauth2/token", 0) == 0) {
             reached_the_alias = true;
         }
     }

@@ -173,7 +173,7 @@ std::optional<std::string> preferred_endpoint(
         if (alias && !alias->empty()) {
             assert_usable_mtls_alias(*alias, top_level ? std::string_view(*top_level)
                                                        : std::string_view{});
-            return alias;
+            return judged(*alias);
         }
     }
     if (top_level && !top_level->empty()) return judged(*top_level);

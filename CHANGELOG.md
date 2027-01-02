@@ -58,7 +58,7 @@ Contract 1.77.
 - `sso_complete` takes the optional `callback_config_id` and `iss` (§12.1 rule 12e).
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
-  endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and
+  endpoints OIDC and UMA discovery name, `mtls_endpoint_aliases` included. `http` remains for `localhost`, `127.0.0.0/8` and
   `[::1]`. An address that does not parse or has no host, such as `https://`, is refused too.
   `JwksVerifier` and `RevocationFeed` now throw `std::invalid_argument` where they took any
   string.
