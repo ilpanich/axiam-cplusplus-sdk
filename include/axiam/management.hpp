@@ -15,6 +15,7 @@
 
 #include "axiam/errors.hpp"
 #include "axiam/management_models.hpp"
+#include "axiam/second_factor.hpp"
 
 namespace axiam {
 class Client;
@@ -399,7 +400,9 @@ public:
     /// @param user_id The `{user_id}` path parameter.
     /// @param method_id The `{method_id}` path parameter.
     /// @param current_password The caller's current password (§5.2 rule 4): sent as `{"current_password": ...}` when given, no body otherwise.
-    void delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
+    /// @param step_up_token The step-up token, instead of the password (contract 1.77).
+    /// @param factor_proof Proof of a second factor, beside the first proof (contract 1.77).
+    void delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt, const std::optional<Sensitive<std::string>>& step_up_token = std::nullopt, const std::optional<SecondFactorProof>& factor_proof = std::nullopt);
 
     /// `POST /api/v1/users/{user_id}/reset-mfa`
     ///
@@ -409,7 +412,9 @@ public:
     ///
     /// @param user_id The `{user_id}` path parameter.
     /// @param current_password The caller's current password (§5.2 rule 4): sent as `{"current_password": ...}` when given, no body otherwise.
-    void reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
+    /// @param step_up_token The step-up token, instead of the password (contract 1.77).
+    /// @param factor_proof Proof of a second factor, beside the first proof (contract 1.77).
+    void reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password = std::nullopt, const std::optional<Sensitive<std::string>>& step_up_token = std::nullopt, const std::optional<SecondFactorProof>& factor_proof = std::nullopt);
 
     /// `POST /api/v1/users/{user_id}/unlock`
     ///

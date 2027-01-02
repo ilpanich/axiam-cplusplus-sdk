@@ -673,6 +673,8 @@ def sensitive_map() -> dict[str, set[str]]:
             if op["response"]["schema"] and op["sensitive_response_fields"]:
                 key = op["response"]["schema"].lstrip("[]")
                 out.setdefault(key, set()).update(op["sensitive_response_fields"])
+    # §5.2 rule 4 (contract 1.77): the registry does not name the two secrets of a factor proof.
+    out.setdefault("FactorProof", set()).update({"totp_code", "state_token"})
     return out
 
 
@@ -1754,9 +1756,9 @@ def paginated_models() -> list[str]:
 
 
 # CONTRACT.md §5.2 rule 4 / §27.16 (d): the registry says `untyped` for these two (the spec's body
-# is a nullable StepUpRequest {current_password}). The surface is ONE optional Sensitive argument;
-# the body `{"current_password": ...}` is sent only when it is given, and no body (hence no
-# Content-Type) otherwise. Overridden here, not hand-edited, so --check does not revert it.
+# is a nullable StepUpRequest). The surface is three optional arguments (current_password,
+# step_up_token, factor_proof); each is sent only when given, and no body (hence no
+# Content-Type) when none is. Overridden here, not hand-edited, so --check does not revert it.
 STEP_UP_OPS = {("DELETE", "/api/v1/users/{user_id}/mfa-methods/{method_id}"),   # users.delete_mfa_method
                ("POST", "/api/v1/users/{user_id}/reset-mfa")}                   # users.reset_mfa
 
@@ -1797,6 +1799,14 @@ def op_params(namespace: str, op: dict[str, Any]) -> list[dict[str, str]]:
                        "kind": "stepup", "wire": "current_password", "required": "",
                        "text": "The caller's current password (§5.2 rule 4): sent as "
                                "`{\"current_password\": ...}` when given, no body otherwise."})
+        params.append({"name": "step_up_token",
+                       "decl": "const std::optional<Sensitive<std::string>>&",
+                       "kind": "stepup", "wire": "step_up_token", "required": "",
+                       "text": "The step-up token, instead of the password (contract 1.77)."})
+        params.append({"name": "factor_proof",
+                       "decl": "const std::optional<SecondFactorProof>&",
+                       "kind": "stepup", "wire": "factor_proof", "required": "",
+                       "text": "Proof of a second factor, beside the first proof (contract 1.77)."})
 
     if op["paginated"]:
         params.append({"name": "page", "decl": "const PageRequest&", "kind": "page",
@@ -1913,6 +1923,7 @@ def emit_api_header() -> str:
     out.append("")
     out.append('#include "axiam/errors.hpp"')
     out.append('#include "axiam/management_models.hpp"')
+    out.append('#include "axiam/second_factor.hpp"')
     out.append("")
     out.append("namespace axiam {")
     out.append("class Client;")
@@ -2281,10 +2292,8 @@ def emit_op_body(namespace: str, opname: str, op: dict[str, Any]) -> list[str]:
     step_up = next((p for p in params if p["kind"] == "stepup"), None)
     if step_up:
         # §5.2 rule 4: the body exists only when the password was given.
-        out.append("    std::optional<nlohmann::json> payload = std::nullopt;")
-        out.append("    if (current_password) {")
-        out.append('        payload = nlohmann::json{{"current_password", current_password->expose()}};')
-        out.append("    }")
+        out.append("    const std::optional<nlohmann::json> payload =")
+        out.append("        checks::step_up_body(current_password, step_up_token, factor_proof);")
     elif body_param:
         out.append("    const std::optional<nlohmann::json> payload = nlohmann::json(body);")
     else:

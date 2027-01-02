@@ -34,6 +34,11 @@ Contract 1.77.
   the UMA resource id, must be the whole hyphenated `8-4-4-4-12` form, or the call throws
   `std::invalid_argument` and nothing is sent. `{client_id}`, `{method_id}` and the export
   `{token}` stay text.
+- The second factor (§2, §5.2 rule 4, §24.1, §25.1). `SecondFactorRequired` (an `AuthzError`)
+  for `403 step_up_required` / `second_factor`; `AuthzError::reason_code()`;
+  `webauthn_step_up_start()`; `SecondFactorProof` and `step_up_token` as optional arguments of
+  `mfa_confirm`, `webauthn_register_finish`, `users.delete_mfa_method` and `users.reset_mfa`.
+  The generated `FactorProof::totp_code` and `state_token` are `Sensitive`.
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

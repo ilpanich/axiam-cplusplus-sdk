@@ -3322,10 +3322,10 @@ struct FactorProof {
     /// The authenticator's answer to that challenge. Optional.
     std::optional<std::string> response = std::nullopt;
     /// The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`. Optional.
-    std::optional<std::string> state_token = std::nullopt;
+    std::optional<Sensitive<std::string>> state_token = std::nullopt;
     /// A code of the account's authenticator app. Each works once, so the one used to sign in
     /// does not. Optional.
-    std::optional<std::string> totp_code = std::nullopt;
+    std::optional<Sensitive<std::string>> totp_code = std::nullopt;
 };
 
 /// Native sign-in trust as returned to an administrator. Nothing here is secret; it is never

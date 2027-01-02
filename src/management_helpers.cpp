@@ -219,4 +219,19 @@ void tenant_scope_not_empty(const AssignRoleToServiceAccountRequest& body) {
     refuse_empty_tenant_scope(body.tenant_scope);
 }
 
+std::optional<nlohmann::json> step_up_body(
+    const std::optional<Sensitive<std::string>>& current_password,
+    const std::optional<Sensitive<std::string>>& step_up_token,
+    const std::optional<SecondFactorProof>& factor_proof) {
+    if (!current_password && !step_up_token && !factor_proof) return std::nullopt;
+    nlohmann::json body = nlohmann::json::object();
+    if (current_password) body["current_password"] = current_password->expose();
+    if (step_up_token) body["step_up_token"] = step_up_token->expose();
+    if (factor_proof) {
+        body["factor_proof"] =
+            nlohmann::json::parse(::axiam::detail::reveal(factor_proof->wire_json()));
+    }
+    return body;
+}
+
 }  // namespace axiam::management::checks

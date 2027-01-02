@@ -28,17 +28,31 @@ public:
     explicit AuthzError(const std::string& message) : AxiamError(message) {}
 
     AuthzError(const std::string& message, std::optional<std::string> action,
-               std::optional<std::string> resource_id)
+               std::optional<std::string> resource_id,
+               std::optional<std::string> reason_code = std::nullopt)
         : AxiamError(message),
           action_(std::move(action)),
-          resource_id_(std::move(resource_id)) {}
+          resource_id_(std::move(resource_id)),
+          reason_code_(std::move(reason_code)) {}
 
     const std::optional<std::string>& action() const noexcept { return action_; }
     const std::optional<std::string>& resource_id() const noexcept { return resource_id_; }
+    /// The refusal body's `reason_code`, as it came.
+    const std::optional<std::string>& reason_code() const noexcept { return reason_code_; }
 
 private:
     std::optional<std::string> action_;
     std::optional<std::string> resource_id_;
+    std::optional<std::string> reason_code_;
+};
+
+/// CONTRACT.md §2 (contract 1.77): a change on the caller's own account needs a proof of a second
+/// factor it already has (`403`, `error` `step_up_required`, `reason_code` `second_factor`). The
+/// sign-in stands and nothing was spent: ask the person, then repeat the call with the first proof
+/// **and** a SecondFactorProof.
+class SecondFactorRequired : public AuthzError {
+public:
+    using AuthzError::AuthzError;
 };
 
 /// An authorization failure that additionally names where to obtain authority

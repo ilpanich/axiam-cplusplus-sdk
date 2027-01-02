@@ -573,7 +573,15 @@ struct Client::Impl {
             if (j.contains("action") && j["action"].is_string()) action = j["action"].get<std::string>();
             if (j.contains("resource_id") && j["resource_id"].is_string())
                 resource = j["resource_id"].get<std::string>();
-            throw AuthzError(msg + " (" + std::to_string(s) + ")", action, resource);
+            std::optional<std::string> reason;
+            if (j.contains("reason_code") && j["reason_code"].is_string())
+                reason = j["reason_code"].get<std::string>();
+            const std::string text = msg + " (" + std::to_string(s) + ")";
+            if (s == 403 && reason == "second_factor" &&
+                detail::str_or(j, "error") == "step_up_required") {
+                throw SecondFactorRequired(text, action, resource, reason);
+            }
+            throw AuthzError(text, action, resource, reason);
         } else if (s == 400) {
             throw NetworkError("malformed request (400)", "http_400");
         } else if (s == 408 || s == 429) {

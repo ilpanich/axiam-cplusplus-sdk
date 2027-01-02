@@ -132,13 +132,17 @@ MfaEnrollment Client::mfa_enroll() {
 }
 
 bool Client::mfa_confirm(const std::string& totp_code,
-                         const std::optional<Sensitive<std::string>>& current_password) {
+                         const std::optional<Sensitive<std::string>>& current_password,
+                         const std::optional<Sensitive<std::string>>& step_up_token,
+                         const std::optional<SecondFactorProof>& factor_proof) {
     p_->ensure_open();
     p_->ensure_not_logged_out();
     json body = json::object();
     body["totp_code"] = totp_code;
     // §5.2 rule 4: present only when the caller gave one.
     if (current_password) body["current_password"] = current_password->expose();
+    if (step_up_token) body["step_up_token"] = step_up_token->expose();
+    if (factor_proof) body["factor_proof"] = json::parse(detail::reveal(factor_proof->wire_json()));
     const HttpResponse resp = post(*p_, kMfaConfirm, detail::to_body(body));
     const json j = json::parse(resp.body, nullptr, false);
     // The SERVER's answer, not the status code: a 200 that says

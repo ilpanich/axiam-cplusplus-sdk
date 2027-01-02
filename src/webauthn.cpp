@@ -142,17 +142,8 @@ void require_session(Client::Impl& impl, const char* operation) {
     }
 }
 
-/// Build a *_finish body as TEXT, splicing `response` in verbatim (§24.0,
-/// §24.6a rule 2).
-///
-/// The one thing validated is that the string IS a JSON object, and it is
-/// validated client-side so no unverifiable body is ever POSTed.
-std::string finish_body(const std::string& state_token,
-                        const std::optional<std::string>& credential_name,
-                        const std::string& response, const char* operation,
-                        const std::optional<std::string>& setup_token = std::nullopt,
-                        const std::optional<Sensitive<std::string>>& current_password =
-                            std::nullopt) {
+/// The authenticator's answer, ready to splice: a JSON object, its text untouched.
+std::string checked_response(const std::string& response, const char* operation) {
     // Trim leading whitespace so the object check sees the first real byte; the
     // spliced text keeps whatever the platform produced from there on.
     std::size_t b = 0;
@@ -171,6 +162,24 @@ std::string finish_body(const std::string& state_token,
                         ": the authenticator response must be a JSON object "
                         "(CONTRACT.md §24.6a)");
     }
+
+    return trimmed;
+}
+
+/// Build a *_finish body as TEXT, splicing `response` in verbatim (§24.0,
+/// §24.6a rule 2).
+///
+/// The one thing validated is that the string IS a JSON object, and it is
+/// validated client-side so no unverifiable body is ever POSTed.
+std::string finish_body(const std::string& state_token,
+                        const std::optional<std::string>& credential_name,
+                        const std::string& response, const char* operation,
+                        const std::optional<std::string>& setup_token = std::nullopt,
+                        const std::optional<Sensitive<std::string>>& current_password =
+                            std::nullopt,
+                        const std::optional<Sensitive<std::string>>& step_up_token = std::nullopt,
+                        const std::optional<SecondFactorProof>& factor_proof = std::nullopt) {
+    const std::string trimmed = checked_response(response, operation);
 
     std::string body = "{";
     // §24.1 (contract 1.45): setup/register/finish's wire shape is
@@ -194,6 +203,14 @@ std::string finish_body(const std::string& state_token,
         // §5.2 rule 4 (contract 1.74): trails the spliced response, only when given.
         body += ",\"current_password\":";
         body += detail::to_body(current_password->expose());
+    }
+    if (step_up_token) {
+        body += ",\"step_up_token\":";
+        body += detail::to_body(step_up_token->expose());
+    }
+    if (factor_proof) {
+        body += ",\"factor_proof\":";
+        body += detail::reveal(factor_proof->wire_json());
     }
     body += "}";
     return body;
@@ -330,6 +347,16 @@ std::string workspace_body(const Client::Impl& impl,
 
 }  // namespace
 
+Sensitive<std::string> SecondFactorProof::wire_json() const {
+    if (response_.empty()) {
+        return Sensitive<std::string>("{\"totp_code\":" + detail::to_body(detail::reveal(secret_)) +
+                                      "}");
+    }
+    return Sensitive<std::string>("{\"state_token\":" + detail::to_body(detail::reveal(secret_)) +
+                                  ",\"response\":" +
+                                  checked_response(response_, "factor_proof") + "}");
+}
+
 // ---------------------------------------------------------------------------
 // §24.6a — the JSON bridge
 // ---------------------------------------------------------------------------
@@ -395,11 +422,24 @@ WebauthnChallenge Client::webauthn_register_start() {
     return read_challenge(p_->execute("POST", kRegisterStart, "{}", /*allow_refresh=*/true));
 }
 
+WebauthnChallenge Client::webauthn_step_up_start() {
+    p_->ensure_open();
+    p_->ensure_not_logged_out();
+    require_session(*p_, "webauthn_step_up_start");
+    // Nothing is spent, so a 401 refreshes once like a read (§9 rule 1). Adopts nothing.
+    return read_challenge(
+        p_->execute("POST", "/api/v1/auth/webauthn/step-up/start", "", /*allow_refresh=*/true));
+}
+
 WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>& state_token,
                                                     const std::string& credential_name,
                                                     const std::string& response,
                                                     const std::optional<Sensitive<std::string>>&
-                                                        current_password) {
+                                                        current_password,
+                                                    const std::optional<Sensitive<std::string>>&
+                                                        step_up_token,
+                                                    const std::optional<SecondFactorProof>&
+                                                        factor_proof) {
     p_->ensure_open();
     p_->ensure_not_logged_out();
     require_session(*p_, "webauthn_register_finish");
@@ -411,7 +451,8 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
     }
 
     const std::string body = finish_body(detail::reveal(state_token), credential_name, response,
-                                         "webauthn_register_finish", std::nullopt, current_password);
+                                         "webauthn_register_finish", std::nullopt, current_password,
+                                         step_up_token, factor_proof);
     const HttpResponse resp = p_->send_current("POST", kRegisterFinish, body);
 
     if (resp.status == 403) {
@@ -423,11 +464,13 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
         // accepted. Only the named `message` field is read; the rest of the body
         // is still discarded.
         const json j = json::parse(resp.body, nullptr, false);
-        std::string message = "the tenant's attestation policy rejected this authenticator";
-        if (!j.is_discarded() && j.contains("message") && j["message"].is_string()) {
-            message = j["message"].get<std::string>();
-        }
-        throw AuthzError("webauthn_register_finish: " + message);
+        // A refusal for want of a proof is not about the authenticator (§2).
+        if (detail::str_or(j, "error") == "step_up_required") Client::Impl::raise_for_status(resp);
+        throw AuthzError("webauthn_register_finish: " +
+                             detail::str_or(j, "message",
+                                            "the tenant's attestation policy rejected this "
+                                            "authenticator"),
+                         std::nullopt, std::nullopt);
     }
     // The RFC status for a created credential. A success predicate written
     // `== 200` fails every real enrolment while passing everything else.

@@ -2052,6 +2052,25 @@ above is not enough on its own: an engaged `std::optional<std::string>` holding
 
 Worked example: [`examples/account_lifecycle.cpp`](examples/account_lifecycle.cpp).
 
+### The second factor (contract 1.77)
+
+An account with an authenticator app, a passkey or a security key proves it for
+each change of its sign-in factors. Without the proof the call throws
+`SecondFactorRequired`; the sign-in stands and nothing was spent.
+
+```cpp
+try {
+    client.mfa_confirm(new_code, current_password);
+} catch (const axiam::SecondFactorRequired&) {
+    client.mfa_confirm(new_code, current_password, std::nullopt,
+                       axiam::SecondFactorProof::totp(axiam::Sensitive<std::string>(old_code)));
+}
+```
+
+With a passkey, call `webauthn_step_up_start()`, run the ceremony, and pass
+`SecondFactorProof::webauthn(challenge.state_token, response_json)`. An account
+without a password sends `step_up_token` in place of `current_password`.
+
 ## §26 Pushed Authorization Requests (RFC 9126)
 
 PAR moves the authorization request off the browser. Instead of putting `scope`,

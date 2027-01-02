@@ -215,24 +215,20 @@ std::vector<MfaMethodResponse> UsersApi::list_mfa_methods(const std::string& use
     return Transport::decode<std::vector<MfaMethodResponse>>(response, "users.list_mfa_methods");
 }
 
-void UsersApi::delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password) {
+void UsersApi::delete_mfa_method(const std::string& user_id, const std::string& method_id, const std::optional<Sensitive<std::string>>& current_password, const std::optional<Sensitive<std::string>>& step_up_token, const std::optional<SecondFactorProof>& factor_proof) {
     const std::vector<PathValue> values{{"user_id", user_id}, {"method_id", method_id}};
     const std::vector<QueryValue> query{};
-    std::optional<nlohmann::json> payload = std::nullopt;
-    if (current_password) {
-        payload = nlohmann::json{{"current_password", current_password->expose()}};
-    }
+    const std::optional<nlohmann::json> payload =
+        checks::step_up_body(current_password, step_up_token, factor_proof);
     transport_->send("users.delete_mfa_method", "DELETE", "/api/v1/users/{user_id}/mfa-methods/{method_id}",
                                             values, query, payload);
 }
 
-void UsersApi::reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password) {
+void UsersApi::reset_mfa(const std::string& user_id, const std::optional<Sensitive<std::string>>& current_password, const std::optional<Sensitive<std::string>>& step_up_token, const std::optional<SecondFactorProof>& factor_proof) {
     const std::vector<PathValue> values{{"user_id", user_id}};
     const std::vector<QueryValue> query{};
-    std::optional<nlohmann::json> payload = std::nullopt;
-    if (current_password) {
-        payload = nlohmann::json{{"current_password", current_password->expose()}};
-    }
+    const std::optional<nlohmann::json> payload =
+        checks::step_up_body(current_password, step_up_token, factor_proof);
     transport_->send("users.reset_mfa", "POST", "/api/v1/users/{user_id}/reset-mfa",
                                             values, query, payload);
 }

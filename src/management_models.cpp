@@ -3959,10 +3959,10 @@ void to_json(nlohmann::json& j, const FactorProof& value) {
         if (!parsed.is_discarded()) j["response"] = parsed;
     }
     if (value.state_token) {
-        j["state_token"] = *value.state_token;
+        j["state_token"] = detail::reveal(*value.state_token);
     }
     if (value.totp_code) {
-        j["totp_code"] = *value.totp_code;
+        j["totp_code"] = detail::reveal(*value.totp_code);
     }
 }
 
@@ -3971,10 +3971,10 @@ void from_json(const nlohmann::json& j, FactorProof& value) {
         value.response = it->dump();
     }
     if (auto it = j.find("state_token"); it != j.end() && !it->is_null()) {
-        value.state_token = it->get<std::string>();
+        value.state_token = Sensitive<std::string>(it->get<std::string>());
     }
     if (auto it = j.find("totp_code"); it != j.end() && !it->is_null()) {
-        value.totp_code = it->get<std::string>();
+        value.totp_code = Sensitive<std::string>(it->get<std::string>());
     }
 }
 

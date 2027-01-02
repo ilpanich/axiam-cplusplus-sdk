@@ -15,6 +15,7 @@
 
 #include "axiam/account.hpp"
 #include "axiam/errors.hpp"
+#include "axiam/second_factor.hpp"
 #include "axiam/jwks.hpp"
 #include "axiam/oidc.hpp"
 #include "axiam/opaque.hpp"
@@ -1147,7 +1148,16 @@ public:
                                                 const std::string& credential_name,
                                                 const std::string& response,
                                                 const std::optional<Sensitive<std::string>>&
-                                                    current_password = std::nullopt);
+                                                    current_password = std::nullopt,
+                                                const std::optional<Sensitive<std::string>>&
+                                                    step_up_token = std::nullopt,
+                                                const std::optional<SecondFactorProof>&
+                                                    factor_proof = std::nullopt);
+
+    /// `POST /api/v1/auth/webauthn/step-up/start` (§24.1, contract 1.77) — a challenge for a
+    /// passkey or security key the signed-in account already has. It signs nobody in: pass its
+    /// `state_token` and the ceremony's response to SecondFactorProof::webauthn().
+    WebauthnChallenge webauthn_step_up_start();
 
     /// `POST /api/v1/auth/webauthn/authenticate/start` (§24.1) — begin the
     /// SECOND-FACTOR ceremony.
@@ -1239,8 +1249,13 @@ public:
     /// `current_password` member only when given; the server requires it (400) when the
     /// account already has a confirmed factor and answers a wrong one with 401, which counts
     /// toward lockout. One attempt, never re-sent. Sensitive: never logged.
+    ///
+    /// Contract 1.77: `step_up_token` replaces `current_password` for an account without one, and
+    /// `factor_proof` proves the factor the account already has (`totp_code` is the new app's).
     bool mfa_confirm(const std::string& totp_code,
-                     const std::optional<Sensitive<std::string>>& current_password = std::nullopt);
+                     const std::optional<Sensitive<std::string>>& current_password = std::nullopt,
+                     const std::optional<Sensitive<std::string>>& step_up_token = std::nullopt,
+                     const std::optional<SecondFactorProof>& factor_proof = std::nullopt);
 
     /// `POST /api/v1/auth/mfa/setup/enroll` (§25.1) — start the enrolment a
     /// login() demanded.

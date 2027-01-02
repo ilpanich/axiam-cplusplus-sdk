@@ -1,11 +1,13 @@
 // CONTRACT.md §34.21 (contract 1.77): what the shared vectors cannot express for this SDK.
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "assert.hpp"
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
+#include "axiam/management.hpp"
 #include "axiam/mcp.hpp"
 #include "fake_transport.hpp"
 
@@ -97,4 +99,60 @@ AXIAM_TEST("only a well-known resource-metadata path is exempt from authenticati
     AXIAM_CHECK(!exempt("https://h.example.test", "/"));
     AXIAM_CHECK(!exempt("https://h.example.test/.well-known/oauth-protected-resources",
                         "/.well-known/oauth-protected-resources"));
+}
+
+AXIAM_TEST("§5.2 rule 4: the proofs go out in the wire's form, and only when given") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest& req, FakeState&) {
+        if (req.url.find("/auth/login") != std::string::npos) {
+            return json_response(200, R"({"session_id":"s","expires_in":900})");
+        }
+        if (req.url.find("step-up/start") != std::string::npos) {
+            return json_response(200, R"({"challenge":{"publicKey":{}},"state_token":"st2"})");
+        }
+        if (req.url.find("register/finish") != std::string::npos) {
+            return json_response(201, R"({"id":"c","name":"key"})");
+        }
+        return json_response(200, R"({"mfa_enabled":true})");
+    };
+    Client c = Client::builder()
+                   .base_url("https://api.example.test")
+                   .tenant_slug("acme")
+                   .transport(axtest::make_fake(st))
+                   .build();
+    c.login("a", "b");
+    const std::string user = "9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c";
+    const std::optional<Sensitive<std::string>> none;
+    const Sensitive<std::string> token("tok");
+    const auto totp = SecondFactorProof::totp(Sensitive<std::string>("111111"));
+    const auto key =
+        SecondFactorProof::webauthn(Sensitive<std::string>("st2"), R"( {"id":"a"})");
+
+    const WebauthnChallenge challenge = c.webauthn_step_up_start();
+    AXIAM_CHECK(st->last().method == "POST" && st->last().body.empty());
+    AXIAM_CHECK(st->last().url ==
+                "https://api.example.test/api/v1/auth/webauthn/step-up/start");
+
+    c.mfa_confirm("222222", none, token, totp);
+    AXIAM_CHECK(st->last().body ==
+                R"({"factor_proof":{"totp_code":"111111"},"step_up_token":"tok","totp_code":"222222"})");
+    c.mfa_confirm("222222");
+    AXIAM_CHECK(st->last().body == R"({"totp_code":"222222"})");
+
+    c.webauthn_register_finish(Sensitive<std::string>("st"), "key", R"({"id":"n"})", none, token,
+                               key);
+    AXIAM_CHECK(st->last().body.find(
+                    R"(,"step_up_token":"tok","factor_proof":{"state_token":"st2","response":{"id":"a"}}})") !=
+                std::string::npos);
+
+    c.management().users().delete_mfa_method(user, "totp", none, token, key);
+    AXIAM_CHECK(st->last().body ==
+                R"({"factor_proof":{"response":{"id":"a"},"state_token":"st2"},"step_up_token":"tok"})");
+    c.management().users().reset_mfa(user);
+    AXIAM_CHECK(st->last().body.empty());
+
+    AXIAM_REQUIRE_THROWS_AS(
+        c.mfa_confirm("1", none, none,
+                      SecondFactorProof::webauthn(Sensitive<std::string>("s"), "not json")),
+        AuthError);
 }

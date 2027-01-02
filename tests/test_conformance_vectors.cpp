@@ -104,7 +104,7 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection", "management_ids",
+        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection", "management_ids", "second_factor",
         "manifest_grants", "dpop_algorithms",
         // pending
         "authz_limits", "second_factor", "introspection",
@@ -495,4 +495,56 @@ AXIAM_TEST("conformance management_ids: a path id is a whole UUID, or nothing is
     client.management().users().delete_mfa_method("9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c", "totp");
     client.management().privacy().withdraw_scope_consent("https://app.example.test/client");
     AXIAM_CHECK(sent == before + 2);
+}
+
+AXIAM_TEST("conformance second_factor: the refusal that asks for one, and the sign-in stands") {
+    for (const json& c : group("second_factor").at("cases")) {
+        const std::string name = c.at("name").get<std::string>();
+        const std::string expected = c.at("expect").get<std::string>();
+        AXIAM_REQUIRE(expected == "SecondFactorRequired" || expected == "AuthzError" ||
+                      expected == "AuthError");
+        std::vector<std::string> asked;
+        auto client = axiam::Client::builder()
+                          .base_url("https://iam.example.test")
+                          .tenant_slug("acme")
+                          .transport([&](const axiam::HttpRequest& req) {
+                              asked.push_back(req.url);
+                              axiam::HttpResponse r;
+                              r.status = 200;
+                              if (req.url.find("/auth/login") != std::string::npos) {
+                                  r.body = R"({"session_id":"s","expires_in":900})";
+                              } else {
+                                  r.status = c.at("status").get<long>();
+                                  r.body = c.at("body").dump();
+                              }
+                              return r;
+                          })
+                          .build();
+        client.login("a", "b");
+        const std::vector<std::function<void()>> operations = {
+            [&] { client.mfa_confirm("123456"); },
+            [&] {
+                client.webauthn_register_finish(axiam::Sensitive<std::string>("st"), "key",
+                                                R"({"id":"a"})");
+            },
+            [&] {
+                client.management().users().reset_mfa("9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c");
+            }};
+        for (const auto& operation : operations) {
+            asked.clear();
+            std::string seen = "admitted";
+            try {
+                operation();
+            } catch (const axiam::SecondFactorRequired&) {
+                seen = "SecondFactorRequired";
+            } catch (const axiam::AuthzError&) {
+                seen = "AuthzError";
+            } catch (const axiam::AuthError&) {
+                seen = "AuthError";
+            }
+            AXIAM_CHECK_IMPL(seen == expected, false, name + ": " + seen);
+            if (c.at("status") == 403) AXIAM_CHECK_IMPL(asked.size() == 1, false, name);
+            AXIAM_CHECK_IMPL(client.has_session(), false, name);
+        }
+    }
 }
