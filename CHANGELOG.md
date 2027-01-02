@@ -20,6 +20,9 @@ Contract 1.77.
   the handler: one with a `timeout_ms` runs on its own thread and is no longer waited for after
   it. What it captures must stay alive until it ends. New `ReactorConfig::on_warning`.
 - The sample reactor denies a `grant.pre_assign` whose `grantee_kind` it does not know.
+- ES384 (ECDSA P-384) is accepted beside EdDSA for access, ID, logout and security event
+  tokens. The key's type decides the algorithm and the token's header must agree; a JWKS key of
+  another type, curve or length, a point off the curve, or a contradicting `alg` is skipped.
 - The revocation feed polls in the background in one flight, so a slow feed no longer holds
   guarded requests one after another (F-26). Only checks made before the first poll ends wait,
   at most 5 s (`HttpRequest::timeout_ms`, new). The held set ages out after the document's

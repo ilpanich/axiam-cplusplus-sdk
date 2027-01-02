@@ -852,7 +852,7 @@ IdTokenClaims check_id_claims(const Client::Impl& impl, const json& j,
     // past exp, absent exp, absent or future iat, future nbf — reports the
     // single code `token_expired`. The vocabulary is closed at seven; there is
     // no `missing_exp` and no `token_not_yet_valid` to reach for.
-    const std::int64_t now = now_seconds();
+    const std::int64_t now = impl.wall_now_fn();
     const std::int64_t skew = clock_skew(impl);
     const auto exp = opt_time(j, "exp");
     const auto iat = opt_time(j, "iat");
@@ -1769,10 +1769,10 @@ VerifiedLogoutToken Client::verify_logout_token(const std::string& logout_token)
     if (j.contains("nbf") && !nbf) {
         throw AuthError("logout token nbf is not a usable time");
     }
-    if (!exp || now_seconds() > *exp + clock_skew(*p_)) {
+    if (!exp || p_->wall_now_fn() > *exp + clock_skew(*p_)) {
         throw AuthError("logout token has expired or carries no usable exp");
     }
-    if (nbf && *nbf > now_seconds() + clock_skew(*p_)) {
+    if (nbf && *nbf > p_->wall_now_fn() + clock_skew(*p_)) {
         throw AuthError("logout token is not yet valid");
     }
 

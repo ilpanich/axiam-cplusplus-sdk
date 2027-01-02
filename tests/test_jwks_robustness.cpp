@@ -244,21 +244,18 @@ AXIAM_TEST("JWKS adopts only Ed25519 OKP keys with a non-empty x") {
 AXIAM_TEST("JWKS refuses a key whose x does not decode to 32 bytes") {
     TestKey key;
     auto st = std::make_shared<FakeState>();
-    // Structurally a valid JWK, and the kid matches the token -- but the public key is
-    // the wrong length for Ed25519. OpenSSL is never asked: a raw-key import of the wrong
-    // size is a configuration error, and the size check is what keeps it from becoming an
-    // OpenSSL error the caller has to interpret.
+    // The kid matches the token, but the public key is the wrong length for Ed25519: the
+    // key is skipped like any other this SDK cannot use (contract 1.77), so the token names
+    // a key the set does not hold.
     const std::string doc =
         R"({"keys":[{"kty":"OKP","crv":"Ed25519","kid":"key-1","x":"QUJD"}]})";
     JwksVerifier v = verifier_serving(st, doc);
     v.refresh_keys();
 
-    // The JWK is ADOPTED -- nothing about its shape says it is unusable -- and rejected
-    // only when the key material itself is imported.
-    AXIAM_CHECK(v.cached_key_count() == 1);
+    AXIAM_CHECK(v.cached_key_count() == 0);
     const JwtVerification r = v.verify_with_reason(key.make_jwt("EdDSA", R"({"sub":"u"})"));
     AXIAM_CHECK_FALSE(r.ok);
-    AXIAM_CHECK(r.reason == OidcValidationReason::kInvalidSignature);
+    AXIAM_CHECK(r.reason == OidcValidationReason::kUnknownKid);
 }
 
 AXIAM_TEST("JWKS keeps the cached key set rather than refetching on every verification") {

@@ -106,7 +106,7 @@ struct SsfReceiver::State {
     std::mutex keys_mtx;  // held across a fetch: one fetch at a time, no stampede
     bool have_keys = false;
     std::optional<std::string> jwks_uri;  // resolved from the key source, once
-    std::map<std::string, std::string> keys;  // kid -> raw Ed25519 public key
+    std::map<std::string, detail::VerificationKey> keys;  // by kid
     /// The last fetch that counts toward step 4's once-a-minute limit: every
     /// unknown-kid refetch, and every FAILED fetch — the cold-cache fill
     /// included (§34.2 P6). A successful fill does not count: it is not "the
@@ -177,18 +177,14 @@ struct SsfReceiver::State {
 
     void load_keys(std::chrono::steady_clock::time_point at) {
         const auto doc = fetch_object(resolve_jwks_uri(), "JWKS");
-        std::map<std::string, std::string> fresh;
+        std::map<std::string, detail::VerificationKey> fresh;
         const auto list = doc.find("keys");
         if (list != doc.end() && list->is_array()) {
             for (const auto& k : *list) {
-                // Ed25519 only, and only the public half: a JWKS member that is
-                // anything else cannot verify an EdDSA SET (step 3 refused the rest).
-                if (!k.is_object() || string_member(k, "kty") != "OKP" ||
-                    string_member(k, "crv") != "Ed25519" || !detail::jose::jwk_alg_accepted(k)) {
-                    continue;
+                // Only a key this SDK can verify with, bound to its one algorithm.
+                if (const auto key = detail::jose::key_from_jwk(k)) {
+                    fresh[string_member(k, "kid")] = *key;
                 }
-                const auto raw = detail::jose::decode_b64url(string_member(k, "x"));
-                if (raw && raw->size() == 32) fresh[string_member(k, "kid")] = *raw;
             }
         }
         keys = std::move(fresh);
@@ -197,7 +193,7 @@ struct SsfReceiver::State {
     }
 
     /// Step 4: the key for `kid`, with at most one limited fetch per minute.
-    std::optional<std::string> key_for(const std::string& kid) {
+    std::optional<detail::VerificationKey> key_for(const std::string& kid) {
         std::lock_guard<std::mutex> lock(keys_mtx);
         const auto at = now();
         const bool limited =
@@ -284,9 +280,12 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     // 2.
     if (!typ_is_secevent(*header)) refuse(SetFailureReason::kInvalidType, "typ is not secevent+jwt");
 
-    // 3. EdDSA, exactly: `none`, every HS* and every other value end here, before
+    // 3. EdDSA or ES384, exactly: `none`, every HS* and every other value end here, before
     //    any key is consulted.
-    if (string_member(*header, "alg") != detail::jose::kAcceptedAlg) refuse(SetFailureReason::kInvalidKey, "alg is not EdDSA");
+    const std::string alg = string_member(*header, "alg");
+    if (!detail::jose::alg_accepted(alg)) {
+        refuse(SetFailureReason::kInvalidKey, "alg is neither EdDSA nor ES384");
+    }
 
     // 4. Only the configured JWKS — a `jwk` or `x5c` header member is never read.
     const std::string kid = string_member(*header, "kid");
@@ -295,7 +294,8 @@ SecurityEvent SsfReceiver::State::verify(const std::string& set,
     if (!key) refuse(SetFailureReason::kInvalidKey, "no key for the kid in the JWKS");
 
     // 5.
-    if (!detail::jose::ed25519_verify(*key, signing_input, *signature)) {
+    if (key->alg != alg) refuse(SetFailureReason::kInvalidKey, "alg is not the key's algorithm");
+    if (!detail::jose::verify_with_key(*key, signing_input, *signature)) {
         refuse(SetFailureReason::kInvalidKey, "the signature does not verify");
     }
 

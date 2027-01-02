@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <condition_variable>
@@ -356,6 +357,10 @@ struct Client::Impl {
     // whole seconds, so a grant never ends early by a rounding (C164-48). A test seam like the two
     // above: a recorded sleeper does not advance the real clock, so a test that checks "nothing is
     // sent after the deadline" moves this one itself.
+    // Unix seconds, for the time claims of ID and logout tokens.
+    std::function<std::int64_t()> wall_now_fn = [] {
+        return static_cast<std::int64_t>(std::time(nullptr));
+    };
     std::function<std::int64_t()> now_ms_fn = [] {
         return static_cast<std::int64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(

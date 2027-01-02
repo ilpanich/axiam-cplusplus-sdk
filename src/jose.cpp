@@ -6,9 +6,11 @@
 
 #include <openssl/bio.h>
 #include <openssl/bn.h>
+#include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
+#include <openssl/params.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
 #include <openssl/rsa.h>
@@ -109,6 +111,8 @@ std::string sha256_b64url(const std::string& bytes) {
     return b64url_encode(std::string(digest.begin(), digest.begin() + digest_len));
 }
 
+namespace {
+
 bool ed25519_verify(const std::string& raw_public_key, const std::string& input,
                     const std::string& signature) {
     if (raw_public_key.size() != 32 || signature.size() != 64) return false;
@@ -125,6 +129,94 @@ bool ed25519_verify(const std::string& raw_public_key, const std::string& input,
     EVP_MD_CTX_free(ctx);
     EVP_PKEY_free(pkey);
     return ok;
+}
+
+/// The P-384 key of an uncompressed point, or null: OpenSSL refuses a point off the curve.
+EVP_PKEY* p384_public_key(const std::string& point) {
+    char group[] = "secp384r1";
+    std::string bytes = point;  // OSSL_PARAM takes mutable pointers
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY, &bytes[0], bytes.size()),
+        OSSL_PARAM_construct_end()};
+    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr);
+    EVP_PKEY* pkey = nullptr;
+    if (ctx == nullptr || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &pkey, EVP_PKEY_PUBLIC_KEY, params) != 1) {
+        pkey = nullptr;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return pkey;
+}
+
+/// JOSE writes an ECDSA signature as r || s; OpenSSL verifies the DER form.
+bool es384_verify(const std::string& point, const std::string& input,
+                  const std::string& signature) {
+    if (signature.size() != 96) return false;
+    const auto* raw = reinterpret_cast<const unsigned char*>(signature.data());
+    ECDSA_SIG* sig = ECDSA_SIG_new();
+    BIGNUM* r = BN_bin2bn(raw, 48, nullptr);
+    BIGNUM* s = BN_bin2bn(raw + 48, 48, nullptr);
+    if (sig == nullptr || r == nullptr || s == nullptr || ECDSA_SIG_set0(sig, r, s) != 1) {
+        BN_free(r);
+        BN_free(s);
+        ECDSA_SIG_free(sig);
+        return false;
+    }
+    unsigned char* der = nullptr;
+    const int der_len = i2d_ECDSA_SIG(sig, &der);  // sig owns r and s now
+    ECDSA_SIG_free(sig);
+    EVP_PKEY* pkey = p384_public_key(point);
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+    const bool ok =
+        der_len > 0 && pkey != nullptr && ctx != nullptr &&
+        EVP_DigestVerifyInit(ctx, nullptr, EVP_sha384(), nullptr, pkey) == 1 &&
+        EVP_DigestVerify(ctx, der, static_cast<std::size_t>(der_len),
+                         reinterpret_cast<const unsigned char*>(input.data()), input.size()) == 1;
+    EVP_MD_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    OPENSSL_free(der);
+    return ok;
+}
+
+}  // namespace
+
+std::optional<VerificationKey> key_from_jwk(const nlohmann::json& jwk) {
+    if (!jwk.is_object()) return std::nullopt;
+    // find() plus is_string() throughout: value() throws on a member of another type.
+    const auto member = [&jwk](const char* name) {
+        const auto it = jwk.find(name);
+        return it != jwk.end() && it->is_string() ? it->get<std::string>() : std::string();
+    };
+    const auto coordinate = [&member](const char* name, std::size_t size) {
+        auto raw = decode_b64url(member(name));
+        return raw && raw->size() == size ? raw : std::nullopt;
+    };
+
+    std::optional<VerificationKey> key;
+    const std::string kty = member("kty");
+    const std::string crv = member("crv");
+    if (kty == "OKP" && crv == "Ed25519") {
+        if (const auto x = coordinate("x", 32)) key = VerificationKey{"EdDSA", *x};
+    } else if (kty == "EC" && crv == "P-384") {
+        const auto x = coordinate("x", 48);
+        const auto y = coordinate("y", 48);
+        if (x && y) {
+            const std::string point = "\x04" + *x + *y;
+            if (EVP_PKEY* checked = p384_public_key(point)) {
+                EVP_PKEY_free(checked);
+                key = VerificationKey{"ES384", point};
+            }
+        }
+    }
+    if (!key || (jwk.contains("alg") && member("alg") != key->alg)) return std::nullopt;
+    return key;
+}
+
+bool verify_with_key(const VerificationKey& key, const std::string& input,
+                     const std::string& signature) {
+    if (key.alg == "EdDSA") return ed25519_verify(key.public_key, input, signature);
+    return key.alg == "ES384" && es384_verify(key.public_key, input, signature);
 }
 
 std::string random_hex(std::size_t bytes) {

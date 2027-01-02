@@ -1,8 +1,9 @@
-// JWKS fetch + Ed25519 (EdDSA) JWT *signature* verification.
+// JWKS fetch + EdDSA / ES384 JWT *signature* verification.
 //
 // Fetches GET {base}/oauth2/jwks, caches the key set for 300s, and verifies a
-// compact JWS using OpenSSL raw Ed25519 keys. Only alg == "EdDSA" is accepted;
-// any other alg is rejected before signature work.
+// compact JWS with OpenSSL. Only alg "EdDSA" (an Ed25519 key) and "ES384" (a P-384
+// key) are accepted; any other alg is rejected before signature work, and the header
+// has to agree with the key's type (contract 1.77).
 //
 // !! This is an EXPERT-ONLY primitive. !!
 // It checks the signature and NOTHING ELSE — no `exp`, no `nbf`, no `iss`, no
@@ -28,6 +29,16 @@
 #include "axiam/transport.hpp"
 
 namespace axiam {
+
+namespace detail {
+
+/// A usable key of a JWK set, bound to the one algorithm its type allows.
+struct VerificationKey {
+    std::string alg;         // "EdDSA" (Ed25519) or "ES384" (P-384)
+    std::string public_key;  // 32 raw bytes, or the uncompressed point 0x04 || x || y
+};
+
+}  // namespace detail
 
 /// One Ed25519 (OKP) public key from the JWK set.
 struct Ed25519Jwk {
@@ -142,8 +153,8 @@ public:
                  TelemetryHook telemetry = {});
 
     /// EXPERT PRIMITIVE — signature only. Verifies a compact JWS against the
-    /// cached Ed25519 key set (EdDSA only) and returns the decoded payload.
-    /// Returns nullopt if the alg is not EdDSA, the kid is unknown, the token is
+    /// cached key set (EdDSA or ES384) and returns the decoded payload.
+    /// Returns nullopt if the alg is neither, the kid is unknown, the token is
     /// malformed, or the signature does not verify.
     ///
     /// It performs NO claim validation whatsoever: an expired token, a
@@ -220,7 +231,7 @@ private:
     std::mutex mtx_;
     std::condition_variable idle_cv_;
     bool in_flight_ = false;
-    std::map<std::string, Ed25519Jwk> keys_;  // kid -> jwk
+    std::map<std::string, detail::VerificationKey> keys_;  // by kid
     std::function<std::chrono::steady_clock::time_point()> clock_ =
         [] { return std::chrono::steady_clock::now(); };
     std::chrono::steady_clock::time_point fetched_at_{};

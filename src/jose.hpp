@@ -2,7 +2,7 @@
 // over OpenSSL 3's EVP interface.
 //
 // Internal; not installed. This SDK has no JOSE library dependency and adds
-// none: verifying an Ed25519 JWS and signing one under PS256, ES256 or EdDSA is
+// none: verifying an EdDSA or ES384 JWS and signing one under PS256, ES256 or EdDSA is
 // a few EVP calls each, and OpenSSL is already a PUBLIC link dependency.
 
 #ifndef AXIAM_JOSE_HPP
@@ -14,22 +14,24 @@
 
 #include <nlohmann/json.hpp>
 
+#include "axiam/jwks.hpp"
 #include "axiam/oidc.hpp"
 
 namespace axiam::detail::jose {
 
-/// CONTRACT.md §12.4 rule 1 (a): the signature algorithms accepted from the
-/// server, fixed at compile time.
-inline constexpr const char* kAcceptedAlg = "EdDSA";
+/// §12.4 rule 1: `EdDSA` and, from contract 1.77, `ES384`. Every other value is refused
+/// before any key is looked up.
+inline bool alg_accepted(const std::string& alg) { return alg == "EdDSA" || alg == "ES384"; }
 
-/// §12.4 rule 1 (c) for an OKP/Ed25519 JWK: its algorithm is its `alg` member,
-/// or the one the key type implies when the member is ABSENT. A present member
-/// that is not the accepted name (`""`, `null` and a non-string included) makes
-/// the key unusable.
-inline bool jwk_alg_accepted(const nlohmann::json& jwk) {
-    const auto alg = jwk.find("alg");
-    return alg == jwk.end() || (alg->is_string() && alg->get<std::string>() == kAcceptedAlg);
-}
+/// The key a JWK holds, bound to the algorithm its type allows: OKP/Ed25519 to EdDSA, EC/P-384
+/// to ES384. Nullopt for anything else, which a caller skips: another type or curve, a
+/// coordinate of the wrong length, a point off the curve, or an `alg` member that is present
+/// and is not that algorithm.
+std::optional<VerificationKey> key_from_jwk(const nlohmann::json& jwk);
+
+/// Verify `signature` (for ES384 the 96 bytes r || s) over `input` with `key`'s algorithm.
+bool verify_with_key(const VerificationKey& key, const std::string& input,
+                     const std::string& signature);
 
 /// base64url without padding (RFC 4648 §5).
 std::string b64url_encode(const std::string& bytes);
@@ -42,11 +44,6 @@ std::optional<std::string> decode_b64url(const std::string& text);
 /// cannot be computed -- never throws. The shape of an RFC 8705 `x5t#S256`
 /// thumbprint and of a §31 revocation-feed entry alike.
 std::string sha256_b64url(const std::string& bytes);
-
-/// Ed25519 verification of `signature` (64 raw bytes) over `input` with a raw
-/// 32-byte public key. False on any malformed input — never throws.
-bool ed25519_verify(const std::string& raw_public_key, const std::string& input,
-                    const std::string& signature);
 
 /// `bytes` CSPRNG bytes as lower-case hex. Throws NetworkError when the CSPRNG
 /// fails, which no caller can recover from by retrying.

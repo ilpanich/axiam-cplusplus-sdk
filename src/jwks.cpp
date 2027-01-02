@@ -71,32 +71,6 @@ bool split_jwt(const std::string& jwt, std::string& header, std::string& payload
     return !header.empty() && !payload.empty() && !signature.empty();
 }
 
-bool ed25519_verify(const std::string& raw_pubkey, const std::string& signing_input,
-                    const std::string& signature) {
-    if (raw_pubkey.size() != 32 || signature.size() != 64) return false;
-
-    EVP_PKEY* pkey = EVP_PKEY_new_raw_public_key(
-        EVP_PKEY_ED25519, nullptr,
-        reinterpret_cast<const unsigned char*>(raw_pubkey.data()), raw_pubkey.size());
-    if (pkey == nullptr) return false;
-
-    bool ok = false;
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    if (ctx != nullptr) {
-        if (EVP_DigestVerifyInit(ctx, nullptr, nullptr, nullptr, pkey) == 1) {
-            const int rc = EVP_DigestVerify(
-                ctx, reinterpret_cast<const unsigned char*>(signature.data()),
-                signature.size(),
-                reinterpret_cast<const unsigned char*>(signing_input.data()),
-                signing_input.size());
-            ok = (rc == 1);
-        }
-        EVP_MD_CTX_free(ctx);
-    }
-    EVP_PKEY_free(pkey);
-    return ok;
-}
-
 }  // namespace
 
 namespace {
@@ -156,14 +130,14 @@ JwksVerifier::JwksVerifier(Transport transport, std::string base_url,
 }
 
 bool JwksVerifier::load_from_json(const std::string& body) {
-    std::map<std::string, Ed25519Jwk> parsed;
+    std::map<std::string, detail::VerificationKey> parsed;
     auto doc = nlohmann::json::parse(body, nullptr, /*allow_exceptions=*/false);
     if (doc.is_discarded() || !doc.contains("keys") || !doc["keys"].is_array()) {
         return false;
     }
     // §12.4 rule 2: "a JWKS document holding at least one key". A `keys` array none of whose
     // members is a JWK object with a string `kty` (`[{}]`, `[0]`, `[null]`) is not one. A set of
-    // valid JWKs with no Ed25519 key IS one (a success that verifies nothing): the contract
+    // valid JWKs with no usable key IS one (a success that verifies nothing): the contract
     // does not go further, and neither does this.
     bool any_jwk = false;
     for (const auto& k : doc["keys"]) {
@@ -173,39 +147,13 @@ bool JwksVerifier::load_from_json(const std::string& body) {
         }
     }
     if (!any_jwk) return false;
+    // A key this build cannot use (another type or curve, an algorithm it does not accept) is
+    // skipped; it never fails the set. Only a key with a `kid` can be selected.
     for (const auto& k : doc["keys"]) {
-        // A JWKS whose `keys` array holds a non-object member — `{"keys":["x"]}` —
-        // used to reach `k.value("kty", ...)` and throw
-        // `nlohmann::detail::type_error`. That input arrives from the ISSUER's key
-        // endpoint, not from the caller, so a broken or hostile JWKS turned every
-        // `refresh_keys()` and `verify_signature_only_unchecked()` in the process
-        // into an uncatchable throw of a VENDORED exception type — against a
-        // documented contract that says this path returns `nullopt` on malformed
-        // input, and one the caller cannot name to catch. Skipping the member is
-        // the same treatment the loop already gives a key with the wrong `kty`.
-        if (!k.is_object()) continue;
-        // The same applies one level down (C4): `k.value("kty", "")` throws
-        // `type_error.302` when the member holds a non-string, so `{"kty":1}`
-        // escaped `refresh_keys()` as a vendored exception. Read each member with
-        // `find()` and skip the key unless all four are strings.
-        const auto kty_it = k.find("kty");
-        const auto crv_it = k.find("crv");
-        const auto kid_it = k.find("kid");
-        const auto x_it = k.find("x");
-        if (kty_it == k.end() || !kty_it->is_string() || crv_it == k.end() ||
-            !crv_it->is_string() || kid_it == k.end() || !kid_it->is_string() ||
-            x_it == k.end() || !x_it->is_string()) {
-            continue;
-        }
-        if (kty_it->get<std::string>() != "OKP" || crv_it->get<std::string>() != "Ed25519" ||
-            !detail::jose::jwk_alg_accepted(k)) {
-            continue;  // Ed25519 only, and not one published for another algorithm
-        }
-        Ed25519Jwk jwk;
-        jwk.kid = kid_it->get<std::string>();
-        jwk.x_b64url = x_it->get<std::string>();
-        if (jwk.x_b64url.empty()) continue;
-        parsed[jwk.kid] = jwk;
+        const auto key = detail::jose::key_from_jwk(k);
+        if (!key) continue;
+        const auto kid = k.find("kid");
+        if (kid != k.end() && kid->is_string()) parsed[kid->get<std::string>()] = *key;
     }
     keys_ = std::move(parsed);
     return true;
@@ -414,7 +362,7 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
     // either. `find()` plus `is_string()`: `value()` throws on a non-string.
     const auto alg_it = header.find("alg");
     if (alg_it == header.end() || !alg_it->is_string() ||
-        alg_it->get<std::string>() != detail::jose::kAcceptedAlg) {
+        !detail::jose::alg_accepted(alg_it->get<std::string>())) {
         return fail(OidcValidationReason::kInvalidAlg);
     }
     const auto kid_it = header.find("kid");
@@ -448,7 +396,7 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
         }
     }
 
-    Ed25519Jwk jwk;
+    detail::VerificationKey key;
     {
         Lock lk(mtx_);
         if (in_flight_) {
@@ -481,15 +429,16 @@ JwtVerification JwksVerifier::verify_impl_unguarded(const std::string& jwt, bool
                 return fail(OidcValidationReason::kUnknownKid);
             }
         }
-        jwk = it->second;
+        key = it->second;
     }
+    // The key's type decides the algorithm; the header only has to agree with it.
+    if (key.alg != alg_it->get<std::string>()) return fail(OidcValidationReason::kInvalidAlg);
 
-    const auto raw_pub = detail::jose::decode_b64url(jwk.x_b64url);
     const auto sig = detail::jose::decode_b64url(sig_b64);
-    if (!raw_pub || !sig) return fail(OidcValidationReason::kInvalidSignature);
+    if (!sig) return fail(OidcValidationReason::kInvalidSignature);
 
     const std::string signing_input = header_b64 + "." + payload_b64;
-    if (!ed25519_verify(*raw_pub, signing_input, *sig)) {
+    if (!detail::jose::verify_with_key(key, signing_input, *sig)) {
         return fail(OidcValidationReason::kInvalidSignature);
     }
 

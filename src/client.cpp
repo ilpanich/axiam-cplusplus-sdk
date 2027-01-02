@@ -1279,6 +1279,10 @@ void Client::_set_retry_test_seams(std::function<double()> jitter,
     p_->sleeper = std::move(sleeper);
 }
 
+void Client::_set_wall_clock_test_seam(std::function<std::int64_t()> now_seconds) {
+    p_->wall_now_fn = std::move(now_seconds);
+}
+
 void Client::_set_clock_test_seam(std::function<std::int64_t()> now_milliseconds) {
     p_->now_ms_fn = std::move(now_milliseconds);
 }

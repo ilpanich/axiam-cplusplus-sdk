@@ -13,7 +13,7 @@
 // TokenAuthenticator closes that gap. Every successful authenticate() has
 // established, in order:
 //
-//   1. the compact JWS is well formed and `alg` is EdDSA;
+//   1. the compact JWS is well formed and `alg` is EdDSA or ES384;
 //   2. the signature verifies against the cached JWKS;
 //   3. `exp` is present, is an integer, and has not passed (allowing a small,
 //      named clock skew);

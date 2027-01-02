@@ -3093,7 +3093,7 @@ for (;;) {
 `verify_set` runs the nine steps in §32.7's order and refuses at the first with a
 `SetVerificationError` (an `AuthError`) whose `reason_code()` is `malformed`,
 `invalid_type`, `invalid_key`, `invalid_issuer`, `invalid_audience`, `invalid_request`
-or `replayed`. Only `EdDSA`, only keys from the configured JWKS (or from a discovery
+or `replayed`. Only `EdDSA` and `ES384`, only keys from the configured JWKS (or from a discovery
 document whose `issuer` matches) — a `jwk` / `x5c` header is never read; an unknown
 `kid` triggers one refetch at most once a minute; a JWKS fetch failure is a
 `NetworkError`, not a verdict, and — the first fill of an empty cache included — holds

@@ -1482,6 +1482,9 @@ public:
     /// monotonic origin), so a recorded sleeper can advance it (§14.2 rule 4). NEVER called in
     /// production; nothing in src/ writes it.
     void _set_clock_test_seam(std::function<std::int64_t()> now_milliseconds);
+    /// Test seam for the wall clock ID and logout tokens are judged against (Unix seconds).
+    /// NEVER called in production; nothing in src/ writes it.
+    void _set_wall_clock_test_seam(std::function<std::int64_t()> now_seconds);
     /// Currently-stored CSRF token, if any (§3).
     std::optional<std::string> csrf_token() const;
     /// Whether a session has been established (login/verify_mfa succeeded).

@@ -15,9 +15,13 @@
 #include <openssl/evp.h>
 
 #include "assert.hpp"
+#include "axiam/authenticator.hpp"
+#include "axiam/client.hpp"
 #include "axiam/errors.hpp"
+#include "axiam/jwks.hpp"
 #include "axiam/reactor.hpp"
 #include "axiam/revocation.hpp"
+#include "axiam/ssf.hpp"
 
 namespace {
 
@@ -99,10 +103,10 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed",
+        "reactor_events", "revocation_feed", "jws",
         "manifest_grants", "dpop_algorithms",
         // pending
-        "jws", "url_policy", "authz_limits", "management_ids", "second_factor", "introspection",
+        "url_policy", "authz_limits", "management_ids", "second_factor", "introspection",
         "possession", "guard_input", "mailed_links",
     };
     for (const auto& item : document().at("groups").items()) {
@@ -193,5 +197,118 @@ AXIAM_TEST("conformance revocation_feed: matching, and the documents that keep t
             AXIAM_CHECK_IMPL(!feed.is_revoked(sid.get<std::string>()), false,
                              c.at("name").get<std::string>() + ": an admitted sid was refused");
         }
+    }
+}
+
+namespace {
+
+/// A deployment at the vectors' issuer: discovery, the case's JWKS and the case's token as the
+/// ID token of a code exchange.
+struct Issuer {
+    std::string issuer;
+    std::string jwks;
+    std::string id_token;
+    int jwks_fetches = 0;
+
+    axiam::Transport transport() {
+        return [this](const axiam::HttpRequest& req) {
+            axiam::HttpResponse r;
+            r.status = 200;
+            if (req.url.find("/.well-known/openid-configuration") != std::string::npos) {
+                r.body = json{{"issuer", issuer},
+                              {"authorization_endpoint", issuer + "/oauth2/authorize"},
+                              {"token_endpoint", issuer + "/oauth2/token"},
+                              {"userinfo_endpoint", issuer + "/oauth2/userinfo"},
+                              {"jwks_uri", issuer + "/oauth2/jwks"},
+                              {"revocation_endpoint", issuer + "/oauth2/revoke"},
+                              {"introspection_endpoint", issuer + "/oauth2/introspect"},
+                              {"response_types_supported", {"code"}},
+                              {"subject_types_supported", {"public"}},
+                              {"id_token_signing_alg_values_supported", {"EdDSA", "ES384"}},
+                              {"scopes_supported", {"openid"}},
+                              {"token_endpoint_auth_methods_supported", {"client_secret_post"}},
+                              {"claims_supported", {"sub"}},
+                              {"grant_types_supported", {"authorization_code"}}}
+                             .dump();
+            } else if (req.url.find("jwks") != std::string::npos) {
+                ++jwks_fetches;
+                r.body = jwks;
+            } else if (req.url.find("/oauth2/token") != std::string::npos) {
+                r.body = json{{"access_token", "a"},
+                              {"token_type", "Bearer"},
+                              {"expires_in", 900},
+                              {"id_token", id_token}}
+                             .dump();
+            } else {
+                r.status = 404;
+            }
+            return r;
+        };
+    }
+};
+
+bool accepts_token(const json& g, const json& c, Issuer& server) {
+    const std::string kind = c.at("kind").get<std::string>();
+    const std::string token = c.at("token").get<std::string>();
+    const std::string tenant = g.at("tenant_id").get<std::string>();
+    const std::string audience = g.at("audience").at(kind).get<std::string>();
+    const std::int64_t now = g.at("now").get<std::int64_t>();
+    server.id_token = token;
+    try {
+        if (kind == "access_token") {
+            axiam::JwksVerifier verifier(server.transport(), server.issuer);
+            axiam::AuthenticatorOptions options;
+            options.expected_issuer = server.issuer;
+            options.expected_audience = audience;
+            options.now = [now] { return now; };
+            (void)axiam::TokenAuthenticator(verifier, tenant, options).authenticate(token);
+            return true;
+        }
+        auto client = axiam::Client::builder()
+                          .base_url(server.issuer)
+                          .tenant_id(tenant)
+                          .oidc_client_id(kind == "set" ? "portal" : audience)
+                          .transport(server.transport())
+                          .build();
+        client._set_wall_clock_test_seam([now] { return now; });
+        if (kind == "id_token") {
+            axiam::OidcExchangeParams params;
+            params.code = "code";
+            params.code_verifier = axiam::Sensitive<std::string>("verifier");
+            params.redirect_uri = "https://app.example.test/callback";
+            params.nonce = g.at("nonce").get<std::string>();
+            (void)client.oidc_exchange(params);
+        } else if (kind == "logout_token") {
+            (void)client.verify_logout_token(token);
+        } else {
+            AXIAM_REQUIRE(kind == "set");
+            axiam::ssf::SsfReceiverConfig config;
+            config.issuer = server.issuer;
+            config.audience = audience;
+            config.keys = axiam::ssf::SsfKeySource::jwks_uri(server.issuer + "/oauth2/jwks");
+            axiam::ssf::SsfReceiver receiver(client, config);
+            receiver._set_wall_clock_for_testing([now] {
+                return std::chrono::system_clock::time_point(std::chrono::seconds(now));
+            });
+            (void)receiver.verify_set(token);
+        }
+        return true;
+    } catch (const axiam::AxiamError&) {
+        return false;
+    }
+}
+
+}  // namespace
+
+AXIAM_TEST("conformance jws: access, ID, logout and security event tokens") {
+    const json& g = group("jws");
+    for (const json& c : g.at("cases")) {
+        const bool accept = expects(c, "accept", "refuse");
+        Issuer server;
+        server.issuer = g.at("issuer").get<std::string>();
+        server.jwks = c.at("jwks").dump();
+        const std::string name = c.at("name").get<std::string>();
+        AXIAM_CHECK_IMPL(accepts_token(g, c, server) == accept, false,
+                         name + (accept ? " was refused" : " was accepted"));
     }
 }

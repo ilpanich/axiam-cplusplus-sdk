@@ -264,7 +264,7 @@ public:
     ///
     ///  1. three base64url parts, a JSON object header and payload [malformed];
     ///  2. `typ` `secevent+jwt` or `application/secevent+jwt`, any case [invalid_type];
-    ///  3. `alg` exactly `EdDSA` [invalid_key];
+    ///  3. `alg` exactly `EdDSA` or `ES384`, agreeing with the key's type [invalid_key];
     ///  4. the `kid` in the configured JWKS — on a miss, ONE refetch, at most once
     ///     a minute [invalid_key]. A FAILED fetch, the one that fills an empty
     ///     cache included, also waits out the minute: until it has passed, a SET
