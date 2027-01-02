@@ -623,6 +623,10 @@ struct Client::Impl {
         req.headers["X-Tenant-ID"] = tenant_header;  // §5
         req.headers["Accept"] = "application/json";
         req.headers["Authorization"] = "Bearer " + detail::reveal(pat);
+        // §20.2 rule 1 (contract 1.77): the PAT is the only credential. No cookie goes out,
+        // and none that comes back is kept.
+        req.sessionless = true;
+        req.no_stored_cookies = true;
         if (!body.empty()) {
             req.headers["Content-Type"] = "application/json";
             req.body = body;

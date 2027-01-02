@@ -44,6 +44,8 @@ Contract 1.77.
   rules 3 and 16).
 - Limits of a check (§11.2 rule 15): more than 100 checks in one `batch_check`, or an action or
   scope over 256 bytes, is a `NetworkError` before any request. The list is not split.
+- The UMA Protection API calls send the PAT and no other credential: they carried the
+  client's session cookies while it was signed in.
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

@@ -194,9 +194,6 @@ std::string preferred_token_endpoint(const Client::Impl& impl, const OidcConfigu
 /// unreachable through preferred_endpoint() rather than merely unused.
 namespace alias_of {
 const std::optional<std::string>& token(const MtlsEndpointAliases& a) { return a.token_endpoint; }
-const std::optional<std::string>& userinfo(const MtlsEndpointAliases& a) {
-    return a.userinfo_endpoint;
-}
 const std::optional<std::string>& revocation(const MtlsEndpointAliases& a) {
     return a.revocation_endpoint;
 }

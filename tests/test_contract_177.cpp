@@ -173,3 +173,36 @@ AXIAM_TEST("§12.1 rule 12e: sso_complete passes callback_config_id and iss as g
     AXIAM_CHECK(st->last().body ==
                 R"({"callback_config_id":"cfg","code":"c","iss":"https://idp.example.test","state":"s"})");
 }
+
+AXIAM_TEST("the Protection API takes the PAT and no other credential, also while signed in") {
+    std::vector<HttpRequest> seen;
+    Client c = Client::builder()
+                   .base_url("https://api.example.test")
+                   .tenant_slug("acme")
+                   .transport([&seen](const HttpRequest& req) {
+                       seen.push_back(req);
+                       if (req.url.find("/auth/login") != std::string::npos) {
+                           auto r = json_response(200, R"({"session_id":"s","expires_in":900})");
+                           r.set_cookies = {"axiam_access=a; Path=/", "axiam_csrf=c; Path=/"};
+                           return r;
+                       }
+                       if (req.url.find("/.well-known/") != std::string::npos) {
+                           return json_response(
+                               200,
+                               R"({"issuer":"https://api.example.test",)"
+                               R"("token_endpoint":"https://api.example.test/oauth2/token",)"
+                               R"("permission_endpoint":"https://api.example.test/uma2/permission",)"
+                               R"("resource_registration_endpoint":"https://api.example.test/uma2/rreg"})");
+                       }
+                       return json_response(200, "[]");
+                   })
+                   .build();
+    c.login("a", "b");
+    (void)c.uma_list_resources(Sensitive<std::string>("pat"));
+    const HttpRequest& sent = seen.back();
+    AXIAM_CHECK(sent.sessionless && sent.no_stored_cookies);
+    AXIAM_CHECK(sent.cookie_jar == nullptr);
+    AXIAM_CHECK(sent.headers.count("Cookie") == 0);
+    AXIAM_CHECK(sent.headers.count("X-CSRF-Token") == 0);
+    AXIAM_CHECK(sent.headers.at("Authorization") == "Bearer pat");
+}
