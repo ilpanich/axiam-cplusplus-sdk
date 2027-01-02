@@ -507,7 +507,7 @@ void handler(axiam::Client& client, const std::optional<axiam::AxiamUser>& user)
     axiam::require_auth(user);                        // 401 if unauthenticated
     axiam::require_role(user, {"editor", "admin"});   // local check of the `roles` claim, 403
     axiam::require_scope(user, {"orders:write"});     // local check of the `scope` claim, 403
-    AXIAM_REQUIRE_ACCESS(client, user, "read", "resource-uuid");  // 403 if denied
+    AXIAM_REQUIRE_ACCESS(client, user, "read", "9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c");  // 403 if denied
     // ... proceed ...
 }
 ```
@@ -2776,7 +2776,7 @@ carries a challenge:
 
 ```cpp
 try {
-    axiam::require_access(client, user, "mcp:invoke", "tool-1", auth.mcp_challenges(), "mcp:tools");
+    axiam::require_access(client, user, "mcp:invoke", tool_id, auth.mcp_challenges(), "mcp:tools");
 } catch (const axiam::AuthzChallengeError& denial) {
     response.set_header("WWW-Authenticate", denial.challenge());
     response.status(403);

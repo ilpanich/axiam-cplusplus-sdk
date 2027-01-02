@@ -81,6 +81,17 @@ void require_resource_id(const char* operation, const std::string& id) {
     }
 }
 
+/// §11.2 rule 15: the server evaluates nothing above these, so neither is sent.
+constexpr std::size_t kMaxBatchItems = 100;
+constexpr std::size_t kMaxNameBytes = 256;
+
+void require_name_limit(const std::string& action, const std::optional<std::string>& scope) {
+    if (action.size() > kMaxNameBytes || (scope && scope->size() > kMaxNameBytes)) {
+        throw NetworkError("validation: an action or scope is longer than 256 bytes",
+                           "validation_error");
+    }
+}
+
 }  // namespace
 
 
@@ -998,6 +1009,7 @@ AccessDecision Client::check_access(const std::string& action, const std::string
                                     std::optional<std::string> scope,
                                     std::optional<std::string> subject_id) {
     p_->ensure_open();
+    require_name_limit(action, scope);
 
     // §17: consulted before the wire, written only after a decision the server
     // actually returned.
@@ -1049,6 +1061,10 @@ AccessDecision Client::can(const std::string& action, const std::string& resourc
 
 std::vector<AccessDecision> Client::batch_check(const std::vector<AccessCheck>& checks) {
     p_->ensure_open();
+    if (checks.size() > kMaxBatchItems) {
+        throw NetworkError("validation: batch_check takes at most 100 checks", "validation_error");
+    }
+    for (const auto& c : checks) require_name_limit(c.action, c.scope);
     json body;
     json arr = json::array();
     for (const auto& c : checks) {

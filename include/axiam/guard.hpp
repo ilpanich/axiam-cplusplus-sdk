@@ -197,6 +197,18 @@ inline void require_subject(const AxiamUser& user) {
         throw AuthzError("authorization_denied: the identity has no subject");
     }
 }
+/// §11.2 rules 3 and 16: a resource id is a hyphenated UUID. Anything else, invalid UTF-8
+/// included, is the application's 400 `invalid_request` and no request is made.
+inline void require_resource(const std::string& resource_id) {
+    bool ok = resource_id.size() == 36;
+    for (std::size_t i = 0; ok && i < resource_id.size(); ++i) {
+        const char c = resource_id[i];
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        ok = (i == 8 || i == 13 || i == 18 || i == 23) ? c == '-' : hex;
+    }
+    // §11.3: unresolvable resource id is a programming error (400).
+    if (!ok) throw std::invalid_argument("invalid_request: unresolved resource id");
+}
 }  // namespace detail
 
 /// §11 require_access — authorize the REQUEST's user (subject propagation:
@@ -214,10 +226,7 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
                            std::optional<std::string> scope = std::nullopt) {
     const AxiamUser& u = require_auth(user);
     detail::require_subject(u);
-    if (resource_id.empty()) {
-        // §11.3: unresolvable resource id is a programming error (400).
-        throw std::invalid_argument("invalid_request: unresolved resource id");
-    }
+    detail::require_resource(resource_id);
     if (u.is_permission_token() && !u.is_permitted(action, resource_id)) {
         throw AuthzError("authorization_denied");
     }
@@ -335,9 +344,7 @@ inline void require_access(Client& client, const std::optional<AxiamUser>& user,
                            std::optional<std::string> scope = std::nullopt) {
     const AxiamUser& u = require_auth(user);
     detail::require_subject(u);
-    if (resource_id.empty()) {
-        throw std::invalid_argument("invalid_request: unresolved resource id");
-    }
+    detail::require_resource(resource_id);
     if (u.is_permission_token() && !u.is_permitted(action, resource_id)) {
         throw AuthzError("authorization_denied");  // no decision asked: no §28 challenge
     }

@@ -1549,7 +1549,9 @@ void adopt_federation_session(Client::Impl& impl, const Client::Impl::SignIn& si
 
 }  // namespace
 
-SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state) {
+SsoCompleteResult Client::sso_complete(const std::string& code, const std::string& state,
+                                       const std::optional<std::string>& callback_config_id,
+                                       const std::optional<std::string>& iss) {
     p_->ensure_open();
     const Impl::SignIn sign_in = p_->begin_sign_in();
     // §5.2 rule 1 / §17.1 rule 9: this call completes a NEW session on success --
@@ -1562,6 +1564,9 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     json body;
     body["code"] = code;
     body["state"] = state;
+    // §12.1 rule 12e: passed through as given, omitted when not given.
+    if (callback_config_id) body["callback_config_id"] = *callback_config_id;
+    if (iss) body["iss"] = *iss;
 
     const HttpResponse resp = p_->send_in(sign_in.session, "POST",
                                           "/api/v1/auth/federation/oidc/callback", detail::to_body(body));

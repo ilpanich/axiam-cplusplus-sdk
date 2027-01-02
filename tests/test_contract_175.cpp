@@ -245,7 +245,7 @@ AXIAM_TEST("1.75 A: the §11 helpers on a permission token") {
     allow = true;
     const std::optional<McpChallenges> no_challenges;
     AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "write", kDoc), AuthzError);
-    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "read", "other"), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "read", "b0000000-0000-4000-8000-000000000003"), AuthzError);
     AXIAM_REQUIRE_THROWS_AS(
         require_access(client, rpt, "read", "99999999-0000-0000-0000-000000000000"), AuthzError);
     AXIAM_REQUIRE_THROWS_AS(require_access(client, rpt, "write", kDoc, no_challenges), AuthzError);

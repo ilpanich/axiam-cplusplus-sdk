@@ -191,7 +191,7 @@ AXIAM_TEST("require_access throws AuthzError for both refusals alike") {
         Client c = make_client(st);
         std::optional<AxiamUser> u = AxiamUser{"end-user-42", "t-1", {}};
 
-        AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "res-1"), AuthzError);
+        AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "b0000000-0000-4000-8000-000000000001"), AuthzError);
     }
 }
 
@@ -203,5 +203,5 @@ AXIAM_TEST("require_access still allows when the code is one it has never seen")
     Client c = make_client(st);
     std::optional<AxiamUser> u = AxiamUser{"end-user-42", "t-1", {}};
 
-    AXIAM_REQUIRE_NOTHROW(require_access(c, u, "read", "res-1"));
+    AXIAM_REQUIRE_NOTHROW(require_access(c, u, "read", "b0000000-0000-4000-8000-000000000001"));
 }

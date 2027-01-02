@@ -74,7 +74,7 @@ AXIAM_TEST("require_access propagates subject_id = authenticated user and allows
     };
     Client c = guard_client(st);
     std::optional<AxiamUser> u = AxiamUser{"end-user-42", "t-1", {}};
-    AXIAM_REQUIRE_NOTHROW(require_access(c, u, "read", "res-1"));
+    AXIAM_REQUIRE_NOTHROW(require_access(c, u, "read", "b0000000-0000-4000-8000-000000000001"));
 }
 
 AXIAM_TEST("require_access denies (allowed=false) -> AuthzError (403)") {
@@ -82,7 +82,7 @@ AXIAM_TEST("require_access denies (allowed=false) -> AuthzError (403)") {
     st->router = [](const HttpRequest&, FakeState&) { return json_response(200, R"({"allowed":false})"); };
     Client c = guard_client(st);
     std::optional<AxiamUser> u = AxiamUser{"u-1", "t-1", {}};
-    AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "res-1"), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "b0000000-0000-4000-8000-000000000001"), AuthzError);
 }
 
 AXIAM_TEST("require_access unauthenticated -> AuthError (401)") {
@@ -90,7 +90,7 @@ AXIAM_TEST("require_access unauthenticated -> AuthError (401)") {
     st->router = [](const HttpRequest&, FakeState&) { return json_response(200, R"({"allowed":true})"); };
     Client c = guard_client(st);
     std::optional<AxiamUser> none;
-    AXIAM_REQUIRE_THROWS_AS(require_access(c, none, "read", "res-1"), AuthError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(c, none, "read", "b0000000-0000-4000-8000-000000000001"), AuthError);
 }
 
 AXIAM_TEST("require_access empty resource id -> invalid_argument (400)") {
@@ -110,7 +110,7 @@ AXIAM_TEST("require_access fails closed on NetworkError -> AuthzError (§11.5)")
     };
     Client c = guard_client(st);
     std::optional<AxiamUser> u = AxiamUser{"u-1", "t-1", {}};
-    AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "res-1"), AuthzError);
+    AXIAM_REQUIRE_THROWS_AS(require_access(c, u, "read", "b0000000-0000-4000-8000-000000000001"), AuthzError);
 }
 
 AXIAM_TEST("AXIAM_REQUIRE_ACCESS macro composes over the guard") {
@@ -118,19 +118,19 @@ AXIAM_TEST("AXIAM_REQUIRE_ACCESS macro composes over the guard") {
     st->router = [](const HttpRequest&, FakeState&) { return json_response(200, R"({"allowed":true})"); };
     Client c = guard_client(st);
     std::optional<AxiamUser> u = AxiamUser{"u-1", "t-1", {}};
-    AXIAM_REQUIRE_NOTHROW(AXIAM_REQUIRE_ACCESS(c, u, "read", "res-1"));
+    AXIAM_REQUIRE_NOTHROW(AXIAM_REQUIRE_ACCESS(c, u, "read", "b0000000-0000-4000-8000-000000000001"));
 }
 
 AXIAM_TEST("resolver overload resolves resource id from a request object") {
     auto st = std::make_shared<FakeState>();
     st->router = [](const HttpRequest& req, FakeState&) {
-        AXIAM_CHECK(req.body.find("\"resource_id\":\"from-resolver\"") != std::string::npos);
+        AXIAM_CHECK(req.body.find("\"resource_id\":\"b0000000-0000-4000-8000-000000000009\"") != std::string::npos);
         return json_response(200, R"({"allowed":true})");
     };
     Client c = guard_client(st);
     std::optional<AxiamUser> u = AxiamUser{"u-1", "t-1", {}};
     struct Req { std::string id; };
-    Req request{"from-resolver"};
+    Req request{"b0000000-0000-4000-8000-000000000009"};
     std::function<std::string(const Req&)> resolver = [](const Req& r) { return r.id; };
     AXIAM_REQUIRE_NOTHROW(require_access<Req>(c, u, "read", resolver, request));
 }

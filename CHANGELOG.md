@@ -39,6 +39,11 @@ Contract 1.77.
   `webauthn_step_up_start()`; `SecondFactorProof` and `step_up_token` as optional arguments of
   `mfa_confirm`, `webauthn_register_finish`, `users.delete_mfa_method` and `users.reset_mfa`.
   The generated `FactorProof::totp_code` and `state_token` are `Sensitive`.
+- **Breaking.** `require_access` takes only a UUID as the resource id; anything else, invalid
+  UTF-8 included, is `std::invalid_argument("invalid_request: ...")` with no request (§11.2
+  rules 3 and 16).
+- Limits of a check (§11.2 rule 15): more than 100 checks in one `batch_check`, or an action or
+  scope over 256 bytes, is a `NetworkError` before any request. The list is not split.
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

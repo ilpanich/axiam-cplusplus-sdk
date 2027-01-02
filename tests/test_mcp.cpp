@@ -484,7 +484,7 @@ AXIAM_TEST("mcp: a no_grant denial with a scope answers vector 3, message unchan
 
     bool threw = false;
     try {
-        require_access(client, user, "mcp:invoke", "tool-1", fixture_challenges(),
+        require_access(client, user, "mcp:invoke", "b0000000-0000-4000-8000-000000000002", fixture_challenges(),
                        std::string("mcp:tools"));
     } catch (const AuthzChallengeError& e) {
         threw = true;
@@ -502,7 +502,7 @@ AXIAM_TEST("mcp: names the scope the route asked for, verbatim") {
     std::optional<AxiamUser> user = AxiamUser{"u-1", "acme", {}};
 
     try {
-        require_access(client, user, "mcp:invoke", "tool-1", fixture_challenges(),
+        require_access(client, user, "mcp:invoke", "b0000000-0000-4000-8000-000000000002", fixture_challenges(),
                        std::string("urn:example:tools.invoke"));
     } catch (const AuthzChallengeError& e) {
         AXIAM_CHECK(e.challenge() ==
@@ -523,7 +523,7 @@ AXIAM_TEST("mcp: carries no challenge on denied_by_rule, an absent/unrecognised 
 
     auto assert_plain = [&](Client& c, std::optional<std::string> scope) {
         try {
-            require_access(c, user, "mcp:invoke", "tool-1", fixture_challenges(), std::move(scope));
+            require_access(c, user, "mcp:invoke", "b0000000-0000-4000-8000-000000000002", fixture_challenges(), std::move(scope));
         } catch (const AuthzChallengeError&) {
             AXIAM_CHECK(false && "denied_by_rule/absent/unknown reason_code must not challenge");
             return;
@@ -554,7 +554,7 @@ AXIAM_TEST("mcp: touches no other response — an allow gains nothing") {
     auto client = denial_client(st, R"({"allowed":true,"reason_code":"allowed"})");
     std::optional<AxiamUser> user = AxiamUser{"u-1", "acme", {}};
 
-    AXIAM_REQUIRE_NOTHROW(require_access(client, user, "mcp:invoke", "tool-1", fixture_challenges(),
+    AXIAM_REQUIRE_NOTHROW(require_access(client, user, "mcp:invoke", "b0000000-0000-4000-8000-000000000002", fixture_challenges(),
                                         std::string("mcp:tools")));
 }
 
@@ -680,7 +680,7 @@ AXIAM_TEST("mcp off: require_access's plain overload is untouched by the §28 ov
     // The two-argument-scope overload from BEFORE §28 existed: no way to
     // reach a challenge at all.
     AXIAM_REQUIRE_THROWS_AS(
-        require_access(c, user, "mcp:invoke", "tool-1", std::string("mcp:tools")), AuthzError);
+        require_access(c, user, "mcp:invoke", "b0000000-0000-4000-8000-000000000002", std::string("mcp:tools")), AuthzError);
 }
 
 // ---------------------------------------------------------------------------

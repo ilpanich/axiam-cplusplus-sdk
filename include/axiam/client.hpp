@@ -454,6 +454,9 @@ public:
     AccessDecision can(const std::string& action, const std::string& resource_id,
                        std::optional<std::string> scope = std::nullopt,
                        std::optional<std::string> subject_id = std::nullopt);
+    /// At most 100 checks: a longer list is refused with NetworkError before any request, it is
+    /// not split (§11.2 rule 15). So is an `action` or `scope` over 256 bytes, here and in
+    /// check_access(). The result holds one decision per check, in order, or the call throws.
     std::vector<AccessDecision> batch_check(const std::vector<AccessCheck>& checks);
 
     /// `POST /api/v1/auth/device` — device / service-account authentication via
@@ -752,7 +755,15 @@ public:
     ///
     /// The session arrives as `Set-Cookie` (§12.1 note 6), so the §4 cookie-jar
     /// requirement applies verbatim.
-    SsoCompleteResult sso_complete(const std::string& code, const std::string& state);
+    ///
+    /// Contract 1.77 (§12.1 rule 12e): an application with its own callback page passes
+    /// `callback_config_id`, the id of the provider whose address the browser came back to, and
+    /// the return's `iss` parameter as it came. Both are sent only when given; a return at
+    /// another provider's address or with another issuer is refused with AuthError.
+    SsoCompleteResult sso_complete(const std::string& code, const std::string& state,
+                                   const std::optional<std::string>& callback_config_id =
+                                       std::nullopt,
+                                   const std::optional<std::string>& iss = std::nullopt);
 
     /// `GET /api/v1/auth/federation/providers` (§12.1) — which "Sign in with X"
     /// buttons to render for a workspace.

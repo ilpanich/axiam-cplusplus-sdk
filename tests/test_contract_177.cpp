@@ -156,3 +156,20 @@ AXIAM_TEST("§5.2 rule 4: the proofs go out in the wire's form, and only when gi
                       SecondFactorProof::webauthn(Sensitive<std::string>("s"), "not json")),
         AuthError);
 }
+
+AXIAM_TEST("§12.1 rule 12e: sso_complete passes callback_config_id and iss as given, or not at all") {
+    auto st = std::make_shared<FakeState>();
+    st->router = [](const HttpRequest&, FakeState&) {
+        return json_response(200, R"({"user_id":"u","session_id":"s","expires_in":900})");
+    };
+    Client c = Client::builder()
+                   .base_url("https://api.example.test")
+                   .tenant_slug("acme")
+                   .transport(axtest::make_fake(st))
+                   .build();
+    c.sso_complete("c", "s");
+    AXIAM_CHECK(st->last().body == R"({"code":"c","state":"s"})");
+    c.sso_complete("c", "s", "cfg", "https://idp.example.test");
+    AXIAM_CHECK(st->last().body ==
+                R"({"callback_config_id":"cfg","code":"c","iss":"https://idp.example.test","state":"s"})");
+}

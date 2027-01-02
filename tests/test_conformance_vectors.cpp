@@ -18,6 +18,7 @@
 #include "axiam/authenticator.hpp"
 #include "axiam/client.hpp"
 #include "axiam/errors.hpp"
+#include "axiam/guard.hpp"
 #include "axiam/jwks.hpp"
 #include "axiam/management.hpp"
 #include "axiam/reactor.hpp"
@@ -104,11 +105,11 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection", "management_ids", "second_factor",
+        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection", "management_ids", "second_factor", "guard_input", "authz_limits",
         "manifest_grants", "dpop_algorithms",
         // pending
-        "authz_limits", "second_factor", "introspection",
-        "possession", "guard_input", "mailed_links",
+        "second_factor", "introspection",
+        "possession", "mailed_links",  // no helper here takes a verdict or a link
     };
     for (const auto& item : document().at("groups").items()) {
         AXIAM_CHECK(known.count(item.key()) == 1);
@@ -545,6 +546,118 @@ AXIAM_TEST("conformance second_factor: the refusal that asks for one, and the si
             AXIAM_CHECK_IMPL(seen == expected, false, name + ": " + seen);
             if (c.at("status") == 403) AXIAM_CHECK_IMPL(asked.size() == 1, false, name);
             AXIAM_CHECK_IMPL(client.has_session(), false, name);
+        }
+    }
+}
+
+AXIAM_TEST("conformance guard_input: a guard ends in its documented error, whatever arrives") {
+    const json& g = group("jws");
+    Issuer server;
+    server.issuer = g.at("issuer").get<std::string>();
+    server.jwks = g.at("cases").at(0).at("jwks").dump();
+    axiam::JwksVerifier verifier(server.transport(), server.issuer);
+    axiam::AuthenticatorOptions options;
+    options.expected_issuer = server.issuer;
+    options.expected_audience = g.at("audience").at("access_token").get<std::string>();
+    const axiam::TokenAuthenticator authenticator(verifier, g.at("tenant_id").get<std::string>(),
+                                                  options);
+    auto client = axiam::Client::builder()
+                      .base_url("https://iam.example.test")
+                      .tenant_slug("acme")
+                      .transport([](const axiam::HttpRequest&) {
+                          AXIAM_CHECK(false);  // refused before any request
+                          return axiam::HttpResponse{};
+                      })
+                      .build();
+    for (const json& c : group("guard_input").at("cases")) {
+        const std::string name = c.at("name").get<std::string>();
+        const std::string where = c.at("where").get<std::string>();
+        const std::string value = base64_decode(c.at("value_b64").get<std::string>());
+        AXIAM_REQUIRE(where == "bearer_token" || where == "session_cookie" ||
+                      where == "resource_id");
+        int status = 200;
+        try {
+            if (where == "resource_id") {
+                const axiam::AxiamUser user{"22222222-2222-4222-8222-222222222222",
+                                            "11111111-1111-4111-8111-111111111111",
+                                            {}};
+                axiam::require_access(client, user, "read", value);
+            } else if (where == "bearer_token") {
+                (void)authenticator.authenticate(value);
+            } else {
+                const auto token = axiam::TokenAuthenticator::token_from_cookie_header(
+                    "axiam_access=" + value, "GET", "");
+                (void)axiam::require_auth(token ? authenticator.try_authenticate(*token)
+                                                : std::nullopt);
+            }
+        } catch (const axiam::AuthError&) {
+            status = 401;
+        } catch (const std::invalid_argument&) {
+            status = 400;
+        } catch (const std::exception& e) {
+            AXIAM_CHECK_IMPL(false, false, name + " escaped: " + e.what());
+        }
+        AXIAM_CHECK_IMPL(status == c.at("status").get<int>(), false,
+                         name + ": " + std::to_string(status));
+    }
+}
+
+AXIAM_TEST("conformance authz_limits: nothing above the server's limits is sent") {
+    const json& g = group("authz_limits");
+    std::size_t requests = 0, items = 0;
+    auto client = axiam::Client::builder()
+                      .base_url("https://iam.example.test")
+                      .tenant_slug("acme")
+                      .transport([&](const axiam::HttpRequest& req) {
+                          ++requests;
+                          const json body = json::parse(req.body);
+                          json answer = {{"allowed", true}};
+                          if (body.contains("checks")) {
+                              items = body.at("checks").size();
+                              answer = {{"results", json(items, answer)}};
+                          }
+                          axiam::HttpResponse r;
+                          r.status = 200;
+                          r.body = answer.dump();
+                          return r;
+                      })
+                      .build();
+    const auto refused = [&](const std::function<void()>& call) {
+        const std::size_t before = requests;
+        try {
+            call();
+        } catch (const axiam::NetworkError&) {
+            return requests == before;
+        }
+        return false;
+    };
+    // This SDK refuses a long list, so the `without_split` column is the one that binds it.
+    for (const json& c : g.at("batches")) {
+        const std::size_t count = c.at("items").get<std::size_t>();
+        const std::vector<axiam::AccessCheck> checks(count,
+                                                     {"read", "r", std::nullopt, std::nullopt});
+        if (expects_member(c, "without_split", "accept", "refuse")) {
+            AXIAM_CHECK(client.batch_check(checks).size() == count && items == count);
+        } else {
+            AXIAM_CHECK(refused([&] { client.batch_check(checks); }));
+        }
+    }
+    for (const json& c : g.at("cases")) {
+        const std::string value = c.at("value").get<std::string>();
+        AXIAM_CHECK(value.size() == c.at("utf8_bytes").get<std::size_t>());
+        const std::vector<std::function<void()>> calls = {
+            [&] { client.check_access(value, "r"); },
+            [&] { client.check_access("read", "r", value); },
+            [&] { client.batch_check({{value, "r", std::nullopt, std::nullopt}}); },
+            [&] { client.batch_check({{"read", "r", value, std::nullopt}}); }};
+        for (const auto& call : calls) {
+            const std::size_t before = requests;
+            if (expects(c, "accept", "refuse")) {
+                call();
+                AXIAM_CHECK(requests == before + 1);
+            } else {
+                AXIAM_CHECK_IMPL(refused(call), false, c.at("name").get<std::string>());
+            }
         }
     }
 }
