@@ -10,7 +10,7 @@
 #include "axiam/management.hpp"
 #include "management_test_util.hpp"
 
-// One case per CONTRACT.md §27 operation -- all 216 of them. Each asserts the operation issues
+// One case per CONTRACT.md §27 operation -- all 218 of them. Each asserts the operation issues
 // the METHOD the registry names against the PATH the registry names, and that the response
 // decodes into the model without throwing. The fake transport sits at the BOTTOM of the real
 // client, so a §27.8 violation (an operation opening its own request path) fails these rather
@@ -1055,7 +1055,7 @@ AXIAM_TEST("management webhooks.delete reaches its route") {
 
 AXIAM_TEST("management oauth2_clients.list reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+        R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
     const auto result = fixture.client.management().oauth2_clients().list();
     (void) result;
 
@@ -1076,7 +1076,7 @@ AXIAM_TEST("management oauth2_clients.create reaches its route") {
 
 AXIAM_TEST("management oauth2_clients.get reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
     const auto result = fixture.client.management().oauth2_clients().get("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -1086,7 +1086,7 @@ AXIAM_TEST("management oauth2_clients.get reaches its route") {
 
 AXIAM_TEST("management oauth2_clients.update reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
     UpdateOAuth2ClientRequest body{};
     const auto result = fixture.client.management().oauth2_clients().update("11111111-1111-4111-8111-111111111111", body);
     (void) result;
@@ -1134,7 +1134,7 @@ AXIAM_TEST("management oauth2_clients.revoke_registration_token reaches its rout
 
 AXIAM_TEST("management federation.list_configs reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
+        R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
     const auto result = fixture.client.management().federation().list_configs();
     (void) result;
 
@@ -1144,7 +1144,7 @@ AXIAM_TEST("management federation.list_configs reaches its route") {
 
 AXIAM_TEST("management federation.create_config reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
     CreateFederationConfigRequest body{};
     const auto result = fixture.client.management().federation().create_config(body);
     (void) result;
@@ -1155,7 +1155,7 @@ AXIAM_TEST("management federation.create_config reaches its route") {
 
 AXIAM_TEST("management federation.get_config reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
     const auto result = fixture.client.management().federation().get_config("11111111-1111-4111-8111-111111111111");
     (void) result;
 
@@ -1165,7 +1165,7 @@ AXIAM_TEST("management federation.get_config reaches its route") {
 
 AXIAM_TEST("management federation.update_config reaches its route") {
     auto fixture = axtest::mgmt::signed_in(200,
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
     UpdateFederationConfigRequest body{};
     const auto result = fixture.client.management().federation().update_config("11111111-1111-4111-8111-111111111111", body);
     (void) result;
@@ -2048,6 +2048,26 @@ AXIAM_TEST("management audit.list_system reaches its route") {
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/audit-logs/system");
 }
 
+AXIAM_TEST("management audit.verify reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"batches_verified": 1, "findings": [{"kind": "row_changed", "row_id": "11111111-1111-4111-8111-111111111111", "sequence": 1, "timestamp": "2026-08-26T00:00:00Z"}], "head": {"digest": "example", "sequence": 1, "signed_at": "2026-08-26T00:00:00Z"}, "next_cursor": "example", "oldest_pending_at": "2026-08-26T00:00:00Z", "rows_aged_out": 1, "rows_pending": 1, "rows_verified": 1, "signing_enabled": true})json");
+    const auto result = fixture.client.management().audit().verify();
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/audit-logs/verify");
+}
+
+AXIAM_TEST("management audit.verify_system reaches its route") {
+    auto fixture = axtest::mgmt::signed_in(200,
+        R"json({"batches_verified": 1, "findings": [{"kind": "row_changed", "row_id": "11111111-1111-4111-8111-111111111111", "sequence": 1, "timestamp": "2026-08-26T00:00:00Z"}], "head": {"digest": "example", "sequence": 1, "signed_at": "2026-08-26T00:00:00Z"}, "next_cursor": "example", "oldest_pending_at": "2026-08-26T00:00:00Z", "rows_aged_out": 1, "rows_pending": 1, "rows_verified": 1, "signing_enabled": true})json");
+    const auto result = fixture.client.management().audit().verify_system();
+    (void) result;
+
+    AXIAM_CHECK(fixture.state->last().method == "GET");
+    AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/audit-logs/system/verify");
+}
+
 AXIAM_TEST("management privacy.request_export reaches its route") {
     auto fixture = axtest::mgmt::signed_in(204, "");
     fixture.client.management().privacy().request_export();
@@ -2157,11 +2177,11 @@ AXIAM_TEST("management platform.mds_refresh reaches its route") {
     AXIAM_CHECK(axtest::mgmt::path_of(fixture.state->last().url) == "/api/v1/mds/refresh");
 }
 
-// §27.9: all 216 registry operations are covered by a case above. Counted from the test
-// registry rather than written as a literal on both sides. `AXIAM_CHECK(216 == 216)` is a
+// §27.9: all 218 registry operations are covered by a case above. Counted from the test
+// registry rather than written as a literal on both sides. `AXIAM_CHECK(218 == 218)` is a
 // tautology, and a case removed by a bad regeneration would still pass it -- this fails
 // instead.
-AXIAM_TEST("management surface covers all 216 registry operations") {
+AXIAM_TEST("management surface covers all 218 registry operations") {
     int reached = 0;
     for (const auto& test : axtest::registry()) {
         if (test.name.rfind("management ", 0) == 0 &&
@@ -2169,7 +2189,7 @@ AXIAM_TEST("management surface covers all 216 registry operations") {
             ++reached;
         }
     }
-    AXIAM_CHECK(reached == 216);
+    AXIAM_CHECK(reached == 218);
 }
 
 }  // namespace

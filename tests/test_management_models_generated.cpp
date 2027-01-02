@@ -172,6 +172,36 @@ AXIAM_TEST("management model AttributeMapping round-trips without losing a field
     AXIAM_CHECK(again == encoded);
 }
 
+AXIAM_TEST("management model AuditChainHead round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"digest": "example", "sequence": 1, "signed_at": "2026-08-26T00:00:00Z"})json");
+
+    const auto value = wire.get<AuditChainHead>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<AuditChainHead>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model AuditFinding round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"kind": "row_changed", "row_id": "11111111-1111-4111-8111-111111111111", "sequence": 1, "timestamp": "2026-08-26T00:00:00Z"})json");
+
+    const auto value = wire.get<AuditFinding>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<AuditFinding>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model AuditLogEntry round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
         R"json({"action": "example", "actor_id": "11111111-1111-4111-8111-111111111111", "actor_type": "User", "id": "11111111-1111-4111-8111-111111111111", "ip_address": "example", "metadata": {}, "organization_id": "11111111-1111-4111-8111-111111111111", "outcome": "Success", "resource_id": "11111111-1111-4111-8111-111111111111", "tenant_id": "11111111-1111-4111-8111-111111111111", "timestamp": "2026-08-26T00:00:00Z"})json");
@@ -184,6 +214,21 @@ AXIAM_TEST("management model AuditLogEntry round-trips without losing a field") 
 
     // And encoding is a fixed point -- a second pass changes nothing.
     const nlohmann::json again = encoded.get<AuditLogEntry>();
+    AXIAM_CHECK(again == encoded);
+}
+
+AXIAM_TEST("management model AuditVerification round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"batches_verified": 1, "findings": [{"kind": "row_changed", "row_id": "11111111-1111-4111-8111-111111111111", "sequence": 1, "timestamp": "2026-08-26T00:00:00Z"}], "head": {"digest": "example", "sequence": 1, "signed_at": "2026-08-26T00:00:00Z"}, "next_cursor": "example", "oldest_pending_at": "2026-08-26T00:00:00Z", "rows_aged_out": 1, "rows_pending": 1, "rows_verified": 1, "signing_enabled": true})json");
+
+    const auto value = wire.get<AuditVerification>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<AuditVerification>();
     AXIAM_CHECK(again == encoded);
 }
 
@@ -384,7 +429,7 @@ AXIAM_TEST("management model TokenExchangeTrustRequest round-trips without losin
 
 AXIAM_TEST("management model CreateFederationConfigRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "client_secret": "example", "idp_metadata_signing_cert_pem": "example", "idp_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "require_pkce": true, "scopes": ["example"], "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "client_secret": "example", "extra_acs_urls": ["example"], "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "idp_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "require_pkce": true, "scopes": ["example"], "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "userinfo_endpoint": "example"})json");
 
     const auto value = wire.get<CreateFederationConfigRequest>();
     const nlohmann::json encoded = value;
@@ -504,7 +549,7 @@ AXIAM_TEST("management model CreateNotificationRuleRequest round-trips without l
 
 AXIAM_TEST("management model CreateOAuth2ClientRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "example", "backchannel_client_notification_endpoint": "example", "backchannel_logout_uri": "example", "backchannel_token_delivery_mode": "example", "backchannel_user_code_parameter": true, "browser_sso": true, "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "jwks": "example", "jwks_uri": "example", "name": "example", "post_logout_redirect_uris": ["example"], "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post"})json");
+        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "example", "backchannel_client_notification_endpoint": "example", "backchannel_logout_uri": "example", "backchannel_token_delivery_mode": "example", "backchannel_user_code_parameter": true, "browser_sso": true, "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id_token_signed_response_alg": "example", "jwks": "example", "jwks_uri": "example", "name": "example", "post_logout_redirect_uris": ["example"], "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post"})json");
 
     const auto value = wire.get<CreateOAuth2ClientRequest>();
     const nlohmann::json encoded = value;
@@ -967,6 +1012,21 @@ AXIAM_TEST("management model EncryptedExport round-trips without losing a field"
     AXIAM_CHECK(again == encoded);
 }
 
+AXIAM_TEST("management model FactorProof round-trips without losing a field") {
+    const auto wire = nlohmann::json::parse(
+        R"json({"response": {}, "state_token": "example", "totp_code": "example"})json");
+
+    const auto value = wire.get<FactorProof>();
+    const nlohmann::json encoded = value;
+    // Exact equality, not "the fields I remembered to check". The wire object above carries
+    // every property the spec declares, so a dropped field and an invented one both fail here.
+    AXIAM_CHECK(encoded == wire);
+
+    // And encoding is a fixed point -- a second pass changes nothing.
+    const nlohmann::json again = encoded.get<FactorProof>();
+    AXIAM_CHECK(again == encoded);
+}
+
 AXIAM_TEST("management model NativeLoginTrustResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
         R"json({"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1})json");
@@ -999,7 +1059,7 @@ AXIAM_TEST("management model TokenExchangeTrustResponse round-trips without losi
 
 AXIAM_TEST("management model FederationConfigResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"})json");
 
     const auto value = wire.get<FederationConfigResponse>();
     const nlohmann::json encoded = value;
@@ -1104,7 +1164,7 @@ AXIAM_TEST("management model GrantPermissionRequest round-trips without losing a
 
 AXIAM_TEST("management model GrantScopeConsent round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"client_id": "example", "scopes": ["example"]})json");
+        R"json({"client_id": "example", "resource": "example", "scopes": ["example"]})json");
 
     const auto value = wire.get<GrantScopeConsent>();
     const nlohmann::json encoded = value;
@@ -1404,7 +1464,7 @@ AXIAM_TEST("management model OAuth2ClientCreatedResponse round-trips without los
 
 AXIAM_TEST("management model OAuth2ClientResponse round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
+        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"})json");
 
     const auto value = wire.get<OAuth2ClientResponse>();
     const nlohmann::json encoded = value;
@@ -1434,7 +1494,7 @@ AXIAM_TEST("management model OAuth2Policy round-trips without losing a field") {
 
 AXIAM_TEST("management model OidcAuthorizeRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"config_id": "11111111-1111-4111-8111-111111111111", "current_password": "example", "nonce": "example", "redirect_uri": "example", "state": "example"})json");
+        R"json({"config_id": "11111111-1111-4111-8111-111111111111", "current_password": "example", "factor_proof": {"response": {}, "state_token": "example", "totp_code": "example"}, "nonce": "example", "redirect_uri": "example", "state": "example"})json");
 
     const auto value = wire.get<OidcAuthorizeRequest>();
     const nlohmann::json encoded = value;
@@ -1464,7 +1524,7 @@ AXIAM_TEST("management model OidcAuthorizeResponse round-trips without losing a 
 
 AXIAM_TEST("management model OidcCallbackRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"code": "example", "config_id": "11111111-1111-4111-8111-111111111111", "nonce": "example", "redirect_uri": "example", "state": "example"})json");
+        R"json({"callback_config_id": "11111111-1111-4111-8111-111111111111", "code": "example", "config_id": "11111111-1111-4111-8111-111111111111", "iss": "example", "nonce": "example", "redirect_uri": "example", "state": "example"})json");
 
     const auto value = wire.get<OidcCallbackRequest>();
     const nlohmann::json encoded = value;
@@ -2409,7 +2469,7 @@ AXIAM_TEST("management model UpdateDirectoryConfig round-trips without losing a 
 
 AXIAM_TEST("management model UpdateFederationConfigRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "client_secret": "example", "enabled": true, "idp_metadata_signing_cert_pem": "example", "idp_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "provider": "example", "provider_slug": "example", "require_pkce": true, "scopes": ["example"], "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "userinfo_endpoint": "example"})json");
+        R"json({"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "client_secret": "example", "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "idp_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "provider": "example", "provider_slug": "example", "require_pkce": true, "scopes": ["example"], "shared_callback_url": true, "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "userinfo_endpoint": "example"})json");
 
     const auto value = wire.get<UpdateFederationConfigRequest>();
     const nlohmann::json encoded = value;
@@ -2454,7 +2514,7 @@ AXIAM_TEST("management model UpdateNotificationRuleRequest round-trips without l
 
 AXIAM_TEST("management model UpdateOAuth2ClientRequest round-trips without losing a field") {
     const auto wire = nlohmann::json::parse(
-        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "example", "backchannel_client_notification_endpoint": "example", "backchannel_logout_uri": "example", "backchannel_token_delivery_mode": "example", "backchannel_user_code_parameter": true, "browser_sso": true, "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "jwks": "example", "jwks_uri": "example", "name": "example", "post_logout_redirect_uris": ["example"], "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post"})json");
+        R"json({"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "example", "backchannel_client_notification_endpoint": "example", "backchannel_logout_uri": "example", "backchannel_token_delivery_mode": "example", "backchannel_user_code_parameter": true, "browser_sso": true, "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id_token_signed_response_alg": "example", "jwks": "example", "jwks_uri": "example", "name": "example", "post_logout_redirect_uris": ["example"], "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post"})json");
 
     const auto value = wire.get<UpdateOAuth2ClientRequest>();
     const nlohmann::json encoded = value;
@@ -2787,6 +2847,47 @@ AXIAM_TEST("management enum AttributeSource maps every value both ways") {
     AXIAM_CHECK(j.get<AttributeSource>() == AttributeSource::Username);
 }
 
+AXIAM_TEST("management enum AuditFindingKind maps every value both ways") {
+    AXIAM_CHECK(to_wire(AuditFindingKind::RowChanged) == "row_changed");
+    AXIAM_CHECK(audit_finding_kind_from_wire("row_changed") == AuditFindingKind::RowChanged);
+    AXIAM_CHECK(to_wire(AuditFindingKind::RowDeleted) == "row_deleted");
+    AXIAM_CHECK(audit_finding_kind_from_wire("row_deleted") == AuditFindingKind::RowDeleted);
+    AXIAM_CHECK(to_wire(AuditFindingKind::RowInserted) == "row_inserted");
+    AXIAM_CHECK(audit_finding_kind_from_wire("row_inserted") == AuditFindingKind::RowInserted);
+    AXIAM_CHECK(to_wire(AuditFindingKind::BatchInvalid) == "batch_invalid");
+    AXIAM_CHECK(audit_finding_kind_from_wire("batch_invalid") == AuditFindingKind::BatchInvalid);
+    AXIAM_CHECK(to_wire(AuditFindingKind::BatchUnknownKey) == "batch_unknown_key");
+    AXIAM_CHECK(audit_finding_kind_from_wire("batch_unknown_key") == AuditFindingKind::BatchUnknownKey);
+    AXIAM_CHECK(to_wire(AuditFindingKind::BatchMissing) == "batch_missing");
+    AXIAM_CHECK(audit_finding_kind_from_wire("batch_missing") == AuditFindingKind::BatchMissing);
+    AXIAM_CHECK(to_wire(AuditFindingKind::BatchChainBroken) == "batch_chain_broken");
+    AXIAM_CHECK(audit_finding_kind_from_wire("batch_chain_broken") == AuditFindingKind::BatchChainBroken);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(audit_finding_kind_from_wire("__not_a_audit_finding_kind__") == AuditFindingKind::Unknown);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::RowChanged);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::RowDeleted);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::RowInserted);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::BatchInvalid);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::BatchUnknownKey);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::BatchMissing);
+    AXIAM_CHECK(AuditFindingKind::Unknown != AuditFindingKind::BatchChainBroken);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(AuditFindingKind::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(AuditFindingKind::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = AuditFindingKind::RowChanged;
+    AXIAM_CHECK(j.get<std::string>() == "row_changed");
+    AXIAM_CHECK(j.get<AuditFindingKind>() == AuditFindingKind::RowChanged);
+}
+
 AXIAM_TEST("management enum AuditOutcome maps every value both ways") {
     AXIAM_CHECK(to_wire(AuditOutcome::Success) == "Success");
     AXIAM_CHECK(audit_outcome_from_wire("Success") == AuditOutcome::Success);
@@ -2974,6 +3075,8 @@ AXIAM_TEST("management enum CibaRequestSigningAlg maps every value both ways") {
     AXIAM_CHECK(ciba_request_signing_alg_from_wire("ES256") == CibaRequestSigningAlg::ES256);
     AXIAM_CHECK(to_wire(CibaRequestSigningAlg::EdDSA) == "EdDSA");
     AXIAM_CHECK(ciba_request_signing_alg_from_wire("EdDSA") == CibaRequestSigningAlg::EdDSA);
+    AXIAM_CHECK(to_wire(CibaRequestSigningAlg::ES384) == "ES384");
+    AXIAM_CHECK(ciba_request_signing_alg_from_wire("ES384") == CibaRequestSigningAlg::ES384);
 
     // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
     // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
@@ -2983,6 +3086,7 @@ AXIAM_TEST("management enum CibaRequestSigningAlg maps every value both ways") {
     AXIAM_CHECK(CibaRequestSigningAlg::Unknown != CibaRequestSigningAlg::PS256);
     AXIAM_CHECK(CibaRequestSigningAlg::Unknown != CibaRequestSigningAlg::ES256);
     AXIAM_CHECK(CibaRequestSigningAlg::Unknown != CibaRequestSigningAlg::EdDSA);
+    AXIAM_CHECK(CibaRequestSigningAlg::Unknown != CibaRequestSigningAlg::ES384);
     // The empty string, which no server value is -- for display only. Sending it is refused
     // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
     // body goes through throws.
@@ -3317,6 +3421,8 @@ AXIAM_TEST("management enum NotificationEventType maps every value both ways") {
     AXIAM_CHECK(notification_event_type_from_wire("service_account_deleted") == NotificationEventType::ServiceAccountDeleted);
     AXIAM_CHECK(to_wire(NotificationEventType::ScimDeliveryFailed) == "scim_delivery_failed");
     AXIAM_CHECK(notification_event_type_from_wire("scim_delivery_failed") == NotificationEventType::ScimDeliveryFailed);
+    AXIAM_CHECK(to_wire(NotificationEventType::AuditSigningFailed) == "audit_signing_failed");
+    AXIAM_CHECK(notification_event_type_from_wire("audit_signing_failed") == NotificationEventType::AuditSigningFailed);
 
     // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
     // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
@@ -3341,6 +3447,7 @@ AXIAM_TEST("management enum NotificationEventType maps every value both ways") {
     AXIAM_CHECK(NotificationEventType::Unknown != NotificationEventType::ServiceAccountCreated);
     AXIAM_CHECK(NotificationEventType::Unknown != NotificationEventType::ServiceAccountDeleted);
     AXIAM_CHECK(NotificationEventType::Unknown != NotificationEventType::ScimDeliveryFailed);
+    AXIAM_CHECK(NotificationEventType::Unknown != NotificationEventType::AuditSigningFailed);
     // The empty string, which no server value is -- for display only. Sending it is refused
     // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
     // body goes through throws.
@@ -3846,6 +3953,8 @@ AXIAM_TEST("management enum TemplateKind maps every value both ways") {
     AXIAM_CHECK(template_kind_from_wire("federation_unlinked") == TemplateKind::FederationUnlinked);
     AXIAM_CHECK(to_wire(TemplateKind::PasswordChanged) == "password_changed");
     AXIAM_CHECK(template_kind_from_wire("password_changed") == TemplateKind::PasswordChanged);
+    AXIAM_CHECK(to_wire(TemplateKind::SignInFactorChanged) == "sign_in_factor_changed");
+    AXIAM_CHECK(template_kind_from_wire("sign_in_factor_changed") == TemplateKind::SignInFactorChanged);
 
     // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
     // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
@@ -3864,6 +3973,7 @@ AXIAM_TEST("management enum TemplateKind maps every value both ways") {
     AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::FederationLinkInvitation);
     AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::FederationUnlinked);
     AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::PasswordChanged);
+    AXIAM_CHECK(TemplateKind::Unknown != TemplateKind::SignInFactorChanged);
     // The empty string, which no server value is -- for display only. Sending it is refused
     // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
     // body goes through throws.
@@ -3956,6 +4066,32 @@ AXIAM_TEST("management enum TenantStatus maps every value both ways") {
     const nlohmann::json j = TenantStatus::Active;
     AXIAM_CHECK(j.get<std::string>() == "Active");
     AXIAM_CHECK(j.get<TenantStatus>() == TenantStatus::Active);
+}
+
+AXIAM_TEST("management enum TokenSigningAlg maps every value both ways") {
+    AXIAM_CHECK(to_wire(TokenSigningAlg::EdDSA) == "EdDSA");
+    AXIAM_CHECK(token_signing_alg_from_wire("EdDSA") == TokenSigningAlg::EdDSA);
+    AXIAM_CHECK(to_wire(TokenSigningAlg::ES384) == "ES384");
+    AXIAM_CHECK(token_signing_alg_from_wire("ES384") == TokenSigningAlg::ES384);
+
+    // An unrecognised value DECODES, to an enumerator of its own -- it is not reported, and it
+    // is not mapped to whichever known enumerator happens to be first (§27.11 rule 1). Throwing
+    // here would fail the whole response the value arrived in, so one field of one record would
+    // take down the page it was on, including the records the caller did ask for.
+    AXIAM_CHECK(token_signing_alg_from_wire("__not_a_token_signing_alg__") == TokenSigningAlg::Unknown);
+    AXIAM_CHECK(TokenSigningAlg::Unknown != TokenSigningAlg::EdDSA);
+    AXIAM_CHECK(TokenSigningAlg::Unknown != TokenSigningAlg::ES384);
+    // The empty string, which no server value is -- for display only. Sending it is refused
+    // locally, with no request (§32.2, contract 1.59 §34.2 P12.2): the JSON hook every request
+    // body goes through throws.
+    AXIAM_CHECK(to_wire(TokenSigningAlg::Unknown).empty());
+    AXIAM_REQUIRE_THROWS_AS((void)nlohmann::json(TokenSigningAlg::Unknown), std::invalid_argument);
+
+    // The JSON hooks must agree with the wire functions, or a model carrying this enum encodes
+    // differently from the enum itself.
+    const nlohmann::json j = TokenSigningAlg::EdDSA;
+    AXIAM_CHECK(j.get<std::string>() == "EdDSA");
+    AXIAM_CHECK(j.get<TokenSigningAlg>() == TokenSigningAlg::EdDSA);
 }
 
 AXIAM_TEST("management enum UnknownAaguidAction maps every value both ways") {
@@ -4359,8 +4495,8 @@ AXIAM_TEST("management webhooks: re-scoping returns a new handle (§27.4 rule 3)
 }
 
 AXIAM_TEST("management oauth2_clients: re-scoping returns a new handle (§27.4 rule 3)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
     auto mgmt = fixture.client.management();
     auto handle = mgmt.oauth2_clients();
 
@@ -4379,8 +4515,8 @@ AXIAM_TEST("management oauth2_clients: re-scoping returns a new handle (§27.4 r
 }
 
 AXIAM_TEST("management federation: re-scoping returns a new handle (§27.4 rule 3)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
     auto mgmt = fixture.client.management();
     auto handle = mgmt.federation();
 
@@ -4913,8 +5049,8 @@ AXIAM_TEST("management webhooks: client.webhooks() and management().webhooks() a
 }
 
 AXIAM_TEST("management oauth2_clients: client.oauth2_clients() and management().oauth2_clients() are equivalent (§27.2 rule 4)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"allowed_resources": ["example"], "authn_request_params": "ignore", "backchannel_authentication_request_signing_alg": "PS256", "backchannel_client_notification_endpoint": "example", "backchannel_token_delivery_mode": "poll", "browser_sso": true, "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "default_idp": "11111111-1111-4111-8111-111111111111", "dpop_bound_access_tokens": true, "dpop_require_nonce": true, "grant_types": ["example"], "id": "11111111-1111-4111-8111-111111111111", "id_token_signed_response_alg": "EdDSA", "jwks": "example", "jwks_uri": "example", "last_authorized_at": "2026-08-26T00:00:00Z", "managed_by": "admin", "name": "example", "profile": "standard", "redirect_uris": ["example"], "require_par": true, "scopes": ["example"], "self_signed_tls_client_auth_thumbprints": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "tls_client_auth_san_dns": "example", "tls_client_auth_san_uri": "example", "tls_client_auth_subject_dn": "example", "tls_client_certificate_bound_access_tokens": true, "token_endpoint_auth_method": "client_secret_post", "updated_at": "2026-08-26T00:00:00Z"}], "total": 1, "offset": 0, "limit": 50})json");
 
     // §27.2 rule 4: "where an SDK offers both, the two MUST return equivalent handles".
     // Equivalent means the same request, not merely the same type -- so this compares the
@@ -4930,8 +5066,8 @@ AXIAM_TEST("management oauth2_clients: client.oauth2_clients() and management().
 }
 
 AXIAM_TEST("management federation: client.federation() and management().federation() are equivalent (§27.2 rule 4)") {
-    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json",
-                                              200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
+    auto fixture = axtest::mgmt::signed_in_two(200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json",
+                                              200, R"json({"items": [{"allow_sha1_signatures": true, "allow_tenant_inheritance": true, "allowed_algorithms": ["example"], "allowed_issuer_tenants": ["example"], "apple_key_id": "example", "apple_team_id": "example", "attribute_map": {}, "authorization_endpoint": "example", "button_icon": "example", "client_id": "example", "created_at": "2026-08-26T00:00:00Z", "effective_scopes": ["example"], "enabled": true, "enforce_idp_issuer": true, "extra_acs_urls": ["example"], "has_bundled_mark": true, "id": "11111111-1111-4111-8111-111111111111", "idp_entity_id": "example", "idp_metadata_signing_cert_pem": "example", "manages_accounts": true, "metadata_url": "example", "mints_client_secret": true, "native_login": {"client_ids": ["example"], "enabled": true, "max_token_age_secs": 1}, "pkce_required": true, "protocol": "example", "provider": "example", "provider_kind": "example", "provider_slug": "example", "scopes": ["example"], "shared_callback_url": true, "shared_callback_url_available": true, "tenant_id": "11111111-1111-4111-8111-111111111111", "token_endpoint": "example", "token_exchange": {"accepted_audiences": ["example"], "allowed_client_ids": ["example"], "enabled": true, "max_lifetime_secs": 1, "max_token_age_secs": 1, "scope_map": {}, "single_use": true, "subject_mapping": "example"}, "updated_at": "2026-08-26T00:00:00Z", "userinfo_endpoint": "example"}], "total": 1, "offset": 0, "limit": 50})json");
 
     // §27.2 rule 4: "where an SDK offers both, the two MUST return equivalent handles".
     // Equivalent means the same request, not merely the same type -- so this compares the
@@ -5201,7 +5337,7 @@ AXIAM_TEST("management platform: client.platform() and management().platform() a
     AXIAM_CHECK(direct_path == "/health");
 }
 
-// §27.9: 176 models, 48 enums and 30 namespaces are covered above. Counted from the test
+// §27.9: 180 models, 50 enums and 30 namespaces are covered above. Counted from the test
 // registry rather than restated as a literal on both sides -- a case dropped by a bad
 // regeneration would still satisfy a tautology, and fails this instead.
 AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
@@ -5220,8 +5356,8 @@ AXIAM_TEST("the generated model suite covers every model, enum and namespace") {
             ++equivalents;
         }
     }
-    AXIAM_CHECK(round_trips == 176);
-    AXIAM_CHECK(enum_maps == 48);
+    AXIAM_CHECK(round_trips == 180);
+    AXIAM_CHECK(enum_maps == 50);
     AXIAM_CHECK(rescopes == 30);
     AXIAM_CHECK(equivalents == 30);
 }

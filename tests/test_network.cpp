@@ -218,7 +218,7 @@ AXIAM_TEST("§36.8 (1): no method reaches POST /api/v1/network/decide, and the r
     // 216 operations across 30 namespaces (§34.6 (l), (s); contract 1.76).
     std::size_t total = 0;
     for (const auto& ns : registry.at("namespaces")) total += ns.at("operations").size();
-    AXIAM_CHECK(total == 216 && registry.at("namespaces").size() == 30);
+    AXIAM_CHECK(total == 218 && registry.at("namespaces").size() == 30);
 }
 
 AXIAM_TEST("§36.8 (1): the thirteen replace_* and sparse counts of §27.4 rule 5 are the registry's") {

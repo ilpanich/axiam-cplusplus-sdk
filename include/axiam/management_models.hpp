@@ -150,6 +150,39 @@ std::string to_wire(AttributeSource value);
 /// `switch` over this enum needs an `Unknown` arm.
 AttributeSource attribute_source_from_wire(const std::string& value);
 
+/// What is wrong with the signed evidence over the audit log (TA-25).
+enum class AuditFindingKind {
+    RowChanged,  ///< Wire value `row_changed`.
+    RowDeleted,  ///< Wire value `row_deleted`.
+    RowInserted,  ///< Wire value `row_inserted`.
+    BatchInvalid,  ///< Wire value `batch_invalid`.
+    BatchUnknownKey,  ///< Wire value `batch_unknown_key`.
+    BatchMissing,  ///< Wire value `batch_missing`.
+    BatchChainBroken,  ///< Wire value `batch_chain_broken`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a AuditFindingKind, for display and logs; never fails.
+///
+/// `AuditFindingKind::Unknown` spells as the empty string, which no server value is -- and it
+/// is never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(AuditFindingKind value);
+
+/// Parse a wire value into a AuditFindingKind.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `AuditFindingKind::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails
+/// the WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+AuditFindingKind audit_finding_kind_from_wire(const std::string& value);
+
 /// The `AuditOutcome` enumeration from the server's OpenAPI document.
 enum class AuditOutcome {
     Success,  ///< Wire value `Success`.
@@ -350,14 +383,15 @@ CibaDeliveryMode ciba_delivery_mode_from_wire(const std::string& value);
 /// The JWS algorithm a CIBA client signs its authentication requests with (CIBA Core §4
 /// `backchannel_authentication_request_signing_alg`, §7.1.1).
 ///
-/// Exactly the three algorithms AXIAM verifies on any client-signed JWT
-/// (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI 2.0 §5.3.1.1's list. A registration
-/// naming anything else — `RS256`, `HS256`, `none` — is refused rather than stored, so no row
-/// can hold an algorithm the verifier would not honour (D-61).
+/// Exactly the algorithms AXIAM verifies on any client-signed JWT
+/// (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI 2.0 §5.3.1.1's list and ES384. A
+/// registration naming anything else — `RS256`, `HS256`, `none` — is refused rather than
+/// stored, so no row can hold an algorithm the verifier would not honour (D-61).
 enum class CibaRequestSigningAlg {
     PS256,  ///< Wire value `PS256`.
     ES256,  ///< Wire value `ES256`.
     EdDSA,  ///< Wire value `EdDSA`.
+    ES384,  ///< Wire value `ES384`.
     Unknown,  ///< A value this SDK's copy of the spec does not list.
 };
 
@@ -749,6 +783,7 @@ enum class NotificationEventType {
     ServiceAccountCreated,  ///< Wire value `service_account_created`.
     ServiceAccountDeleted,  ///< Wire value `service_account_deleted`.
     ScimDeliveryFailed,  ///< Wire value `scim_delivery_failed`.
+    AuditSigningFailed,  ///< Wire value `audit_signing_failed`.
     Unknown,  ///< A value this SDK's copy of the spec does not list.
 };
 
@@ -1335,6 +1370,7 @@ enum class TemplateKind {
     FederationLinkInvitation,  ///< Wire value `federation_link_invitation`.
     FederationUnlinked,  ///< Wire value `federation_unlinked`.
     PasswordChanged,  ///< Wire value `password_changed`.
+    SignInFactorChanged,  ///< Wire value `sign_in_factor_changed`.
     Unknown,  ///< A value this SDK's copy of the spec does not list.
 };
 
@@ -1451,6 +1487,38 @@ std::string to_wire(TenantStatus value);
 /// turns a new server state into a wrong one, and on this surface these values gate access. A
 /// `switch` over this enum needs an `Unknown` arm.
 TenantStatus tenant_status_from_wire(const std::string& value);
+
+/// A JWS algorithm AXIAM can sign its own tokens with (#1109).
+///
+/// What a client may register as `id_token_signed_response_alg`, and what a key of the
+/// deployment signs: Ed25519 keys sign [`Self::EdDsa`], P-384 keys [`Self::Es384`], and neither
+/// the other.
+enum class TokenSigningAlg {
+    EdDSA,  ///< Wire value `EdDSA`.
+    ES384,  ///< Wire value `ES384`.
+    Unknown,  ///< A value this SDK's copy of the spec does not list.
+};
+
+/// The wire spelling of a TokenSigningAlg, for display and logs; never fails.
+///
+/// `TokenSigningAlg::Unknown` spells as the empty string, which no server value is -- and it is
+/// never SENT: a request carrying it is refused locally with std::invalid_argument (contract
+/// 1.60 B5) before any request, never written as `""` for the server to refuse (CONTRACT.md
+/// §34.2 P12.2, contract 1.59).
+std::string to_wire(TokenSigningAlg value);
+
+/// Parse a wire value into a TokenSigningAlg.
+///
+/// An **open** enum: a value this SDK's copy of the spec does not list becomes
+/// `TokenSigningAlg::Unknown` rather than throwing (CONTRACT.md §27.11 rule 1). Throwing fails
+/// the WHOLE response, so one field of one record would take down the page it arrived on --
+/// including the records the caller did ask for.
+///
+/// It is never mapped to one of the KNOWN enumerators, which is the trap this used to avoid by
+/// throwing: reading a state this SDK does not know as whichever enumerator happens to be first
+/// turns a new server state into a wrong one, and on this surface these values gate access. A
+/// `switch` over this enum needs an `Unknown` arm.
+TokenSigningAlg token_signing_alg_from_wire(const std::string& value);
 
 /// What to do with an AAGUID that has no MDS entry (i.e. FIDO Alliance has no metadata for it —
 /// not necessarily malicious, MDS coverage is incomplete for some legitimate authenticators).
@@ -1611,7 +1679,10 @@ struct AssignRoleToGroupRequest;
 struct AssignRoleToServiceAccountRequest;
 struct AssignRoleToUserRequest;
 struct AttributeMapping;
+struct AuditChainHead;
+struct AuditFinding;
 struct AuditLogEntry;
+struct AuditVerification;
 struct BindCertificate;
 struct CaCertificate;
 struct Certificate;
@@ -1654,6 +1725,7 @@ struct EmailTestResult;
 struct EmailVerificationPolicy;
 struct EncryptRequest;
 struct EncryptedExport;
+struct FactorProof;
 struct FederationConfigResponse;
 struct FederationLinkInvitationResponse;
 struct FederationLinkResponse;
@@ -1977,6 +2049,30 @@ struct AttributeMapping {
     AttributeSource source;
 };
 
+/// The newest signed batch. To notice that the newest batches were removed, compare it with an
+/// earlier answer or with the server's log.
+struct AuditChainHead {
+    /// Its SHA-256 digest, in hexadecimal.
+    std::string digest;
+    /// Its number, counted from 0.
+    std::int64_t sequence;
+    /// When it was signed.
+    std::string signed_at;
+};
+
+/// One discrepancy. It names rows and batches by id and number only.
+struct AuditFinding {
+    /// What is wrong.
+    AuditFindingKind kind;
+    /// The audit row, for a finding about a row. Optional.
+    std::optional<std::string> row_id = std::nullopt;
+    /// The number of the batch in its chain: the one that signed the row, or the one the
+    /// finding is about. Optional.
+    std::optional<std::int64_t> sequence = std::nullopt;
+    /// The time of the row, or of the batch. Optional.
+    std::optional<std::string> timestamp = std::nullopt;
+};
+
 /// The `AuditLogEntry` schema from the server's OpenAPI document.
 struct AuditLogEntry {
     /// The server's `action` field.
@@ -2009,6 +2105,30 @@ struct AuditLogEntry {
     std::string tenant_id;
     /// The server's `timestamp` field.
     std::string timestamp;
+};
+
+/// The result of comparing a part of the audit log with its signatures (TA-25).
+/// `axiam_core::audit_evidence` says what it proves and what not.
+struct AuditVerification {
+    /// Batches whose signature was checked and fits.
+    std::int64_t batches_verified;
+    /// What is wrong. Empty: nothing, in the part that was looked at.
+    std::vector<AuditFinding> findings;
+    /// The server's `head` field. Optional.
+    std::optional<AuditChainHead> head = std::nullopt;
+    /// Where to go on: pass it as `cursor`, with the same range. Absent when the range is done.
+    /// Optional.
+    std::optional<std::string> next_cursor = std::nullopt;
+    /// The time of the oldest of them. Optional.
+    std::optional<std::string> oldest_pending_at = std::nullopt;
+    /// Signed rows that retention deleted.
+    std::int64_t rows_aged_out;
+    /// Rows not signed yet.
+    std::int64_t rows_pending;
+    /// Rows that are what was signed.
+    std::int64_t rows_verified;
+    /// Whether this server has a key and signs new rows.
+    bool signing_enabled;
 };
 
 /// Request to bind a certificate to a service account.
@@ -2141,9 +2261,10 @@ struct Certificate {
 
 /// Certificate issuance constraints.
 struct CertificatePolicy {
-    /// The server's `default_cert_validity_days` field.
+    /// Validity of a certificate whose request names none, held to the cap.
     std::int64_t default_cert_validity_days;
-    /// The server's `max_cert_validity_days` field.
+    /// The longest validity an issued certificate may have; it only lowers the deployment's
+    /// ceiling.
     std::int64_t max_cert_validity_days;
     /// The names a `Server` certificate may be issued for (S-7, DF-001): DNS suffixes
     /// (`.lakeside.internal`, strictly below), exact hosts (`lakeside.internal`) and IP
@@ -2335,8 +2456,9 @@ struct CreateCertificateRequest {
     CertificateType cert_type;
     /// The server's `issuer_ca_id` field.
     std::string issuer_ca_id;
-    /// The server's `key_algorithm` field.
-    KeyAlgorithm key_algorithm;
+    /// `EcdsaP384` when omitted. `Ed25519` can still be chosen, but NIST disallows it for new
+    /// signatures after 2027-12-31. Optional.
+    std::optional<KeyAlgorithm> key_algorithm = std::nullopt;
     /// The server's `metadata` field. Optional.
     std::optional<std::string> metadata = std::nullopt;
     /// The certificate's common name, e.g. `device-001`: a bare name or one `CN=` component, at
@@ -2357,8 +2479,9 @@ struct CreateCertificateRequest {
     /// same request must agree with it. Revoking the account's certificates — directory
     /// linking, deletion, erasure — matches on it. Optional.
     std::optional<std::string> user_id = std::nullopt;
-    /// Validity duration in days.
-    std::int64_t validity_days;
+    /// Validity duration in days, at most the tenant's cap. Without it the tenant's
+    /// `default_cert_validity_days` applies, held to that cap. Optional.
+    std::optional<std::int64_t> validity_days = std::nullopt;
 };
 
 /// Native sign-in trust (G-A): which ID tokens this provider issued to an app are accepted as a
@@ -2454,6 +2577,13 @@ struct CreateFederationConfigRequest {
     std::string client_id;
     /// OAuth2 client secret registered with the external IdP.
     Sensitive<std::string> client_secret;
+    /// SAML only: Assertion Consumer Service URLs outside AXIAM that the signed-in link
+    /// (`/api/v1/federation/saml/authn-request`) may use, compared exactly. The server's own
+    /// ACS URL needs no entry. Optional.
+    std::optional<std::vector<std::string>> extra_acs_urls = std::nullopt;
+    /// SAML only: the IdP's entity ID, which the `Issuer` of its responses has to equal.
+    /// Omitted, it is taken from the metadata at the first sign-in. Optional.
+    std::optional<std::string> idp_entity_id = std::nullopt;
     /// SAML only: the PEM certificate the IdP signs its metadata document with (#530). When
     /// set, the metadata must carry one SHA-2 signature on its `EntityDescriptor` root that
     /// verifies against it, or no sign-in starts. Omitted: the metadata is not
@@ -2615,7 +2745,7 @@ struct CreateOAuth2ClientRequest {
     /// and the authorization endpoint — the two are different answers to the same question
     /// about what a request from this client means. Optional.
     std::optional<AuthnRequestParamsMode> authn_request_params = std::nullopt;
-    /// G-7 — CIBA Core §4: `PS256`, `ES256` or `EdDSA`. When set, every backchannel
+    /// G-7 — CIBA Core §4: `PS256`, `ES256`, `EdDSA` or `ES384`. When set, every backchannel
     /// authentication request must be a signed `request` JWT under this algorithm, verified
     /// against `jwks` or `jwks_uri` (exactly one is required; an inline `jwks` must hold a key
     /// of the algorithm). Required for a `fapi2` client holding the CIBA grant. Optional.
@@ -2667,6 +2797,12 @@ struct CreateOAuth2ClientRequest {
     std::optional<bool> dpop_require_nonce = std::nullopt;
     /// Grant types this client is authorized to use.
     std::vector<std::string> grant_types;
+    /// #1109 — OIDC Dynamic Client Registration §2: the algorithm of this client's ID and
+    /// logout tokens, `EdDSA` or `ES384`. `400` unless a key of this deployment signs it
+    /// (`id_token_signing_alg_values_supported`). Omit for the deployment's own choice. When
+    /// the deployment later stops signing it, the client's grants are refused with
+    /// `unauthorized_client`. Optional.
+    std::optional<std::string> id_token_signed_response_alg = std::nullopt;
     /// RFC 7591 §2 — the client's public key set, inline, for `private_key_jwt`. Exactly one of
     /// `jwks` and `jwks_uri` may be set. Optional.
     std::optional<std::string> jwks = std::nullopt;
@@ -2722,7 +2858,7 @@ struct CreateOAuth2ClientRequest {
 
 /// The `CreatePermissionRequest` schema from the server's OpenAPI document.
 struct CreatePermissionRequest {
-    /// The server's `action` field.
+    /// At most 256 bytes of UTF-8.
     std::string action;
     /// The server's `description` field.
     std::string description;
@@ -2730,8 +2866,9 @@ struct CreatePermissionRequest {
 
 /// The `CreatePgpKeyRequest` schema from the server's OpenAPI document.
 struct CreatePgpKeyRequest {
-    /// The server's `algorithm` field.
-    PgpKeyAlgorithm algorithm;
+    /// `Rsa4096` when omitted. `Ed25519` can still be chosen, but NIST disallows it for new
+    /// signatures after 2027-12-31. Optional.
+    std::optional<PgpKeyAlgorithm> algorithm = std::nullopt;
     /// Email for the OpenPGP User ID.
     std::string email;
     /// The server's `name` field.
@@ -2822,7 +2959,9 @@ struct CreateResourceRequest {
 struct CreateRoleRequest {
     /// The server's `description` field.
     std::string description;
-    /// The server's `is_global` field.
+    /// A global role applies to every resource, whatever resource its assignment names: in the
+    /// tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+    /// organization that the assignment's `tenant_scope` admits.
     bool is_global;
     /// The server's `name` field.
     std::string name;
@@ -2870,7 +3009,7 @@ struct CreateScimTokenResponse {
 struct CreateScopeRequest {
     /// The server's `description` field.
     std::string description;
-    /// The server's `name` field.
+    /// At most 256 bytes of UTF-8.
     std::string name;
 };
 
@@ -3152,12 +3291,10 @@ struct EmailTestResult {
 
 /// Email verification requirements.
 struct EmailVerificationPolicy {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
     std::int64_t email_verification_grace_period_hours;
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
     bool email_verification_required;
 };
 
@@ -3173,6 +3310,22 @@ struct EncryptedExport {
     std::string ciphertext_armored;
     /// The server's `recipient_key_id` field.
     std::string recipient_key_id;
+};
+
+/// Proof of a second factor the account already has: either `totp_code`, or `state_token` and
+/// `response`.
+///
+/// Every member is optional, so this is a SPARSE body: an engaged `std::optional` is sent and a
+/// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
+/// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
+struct FactorProof {
+    /// The authenticator's answer to that challenge. Optional.
+    std::optional<std::string> response = std::nullopt;
+    /// The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`. Optional.
+    std::optional<std::string> state_token = std::nullopt;
+    /// A code of the account's authenticator app. Each works once, so the one used to sign in
+    /// does not. Optional.
+    std::optional<std::string> totp_code = std::nullopt;
 };
 
 /// Native sign-in trust as returned to an administrator. Nothing here is secret; it is never
@@ -3240,12 +3393,21 @@ struct FederationConfigResponse {
     std::vector<std::string> effective_scopes;
     /// The server's `enabled` field.
     bool enabled;
+    /// SAML only: whether a response with another issuer is refused. `false` for a provider
+    /// from before 1.10.0 until it is turned on. A response that lacks it (a server older than
+    /// the field) decodes as `false`.
+    bool enforce_idp_issuer = false;
+    /// SAML only: the ACS URLs outside AXIAM the signed-in link may use. A response that lacks
+    /// it (a server older than the field) decodes as `{}`.
+    std::vector<std::string> extra_acs_urls = {};
     /// Whether AXIAM ships this provider's own mark. When true the button uses it and
     /// `button_icon` is refused; when false the button reads "Sign in with <provider>" and may
     /// carry a custom icon.
     bool has_bundled_mark;
     /// The server's `id` field.
     std::string id;
+    /// SAML only: the IdP's entity ID; `null` until the metadata was fetched. Optional.
+    std::optional<std::string> idp_entity_id = std::nullopt;
     /// SAML only: the certificate the IdP's metadata must be signed with (#530); `null` when
     /// the metadata is not signature-checked. Optional.
     std::optional<std::string> idp_metadata_signing_cert_pem = std::nullopt;
@@ -3274,6 +3436,13 @@ struct FederationConfigResponse {
     std::optional<std::string> provider_slug = std::nullopt;
     /// Scopes as stored. Empty means "use the per-kind default"; see `effective_scopes`.
     std::vector<std::string> scopes;
+    /// Whether the provider returns the browser to the callback URL that providers from before
+    /// 1.10.0 share, instead of to its own. A response that lacks it (a server older than the
+    /// field) decodes as `false`.
+    bool shared_callback_url = false;
+    /// Whether `shared_callback_url` may be turned on. A response that lacks it (a server older
+    /// than the field) decodes as `false`.
+    bool shared_callback_url_available = false;
     /// The server's `tenant_id` field.
     std::string tenant_id;
     /// OAuth2-variant token endpoint. Optional.
@@ -3498,6 +3667,9 @@ struct GrantPermissionRequest {
 struct GrantScopeConsent {
     /// The relying party the claims would be released to.
     std::string client_id;
+    /// The RFC 8707 `resource` of the authorization request, if it names one. Recorded for a
+    /// self-registered client only, whose consent covers that target and no other. Optional.
+    std::optional<std::string> resource = std::nullopt;
     /// The sensitive scopes being consented to. Order does not matter; the record is written in
     /// the canonical order so that the same consent has one name.
     std::vector<std::string> scopes;
@@ -3567,7 +3739,8 @@ struct IssueSamlIdpCredential {
     std::string issuer_ca_id;
     /// The slot to fill; it must be empty.
     SamlIdpSlot slot;
-    /// 1 to 730, default 365; never beyond the CA's own expiry. Optional.
+    /// 1 to 730, default 365, both lowered by the tenant's certificate settings; never beyond
+    /// the CA's own expiry. Optional.
     std::optional<std::int64_t> validity_days = std::nullopt;
 };
 
@@ -3635,8 +3808,8 @@ struct MfaMethodResponse {
 
 /// Multi-factor authentication policy.
 struct MfaPolicy {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
     std::int64_t mfa_challenge_lifetime_secs;
     /// The server's `mfa_enforced` field.
     bool mfa_enforced;
@@ -3774,8 +3947,7 @@ struct NetworkSegmentResponse {
 
 /// Admin notification preferences.
 struct NotificationPolicy {
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed.
+    /// Whether the tenant's notification rules send mail.
     bool admin_notifications_enabled;
 };
 
@@ -3866,6 +4038,8 @@ struct OAuth2ClientResponse {
     std::vector<std::string> grant_types;
     /// The server's `id` field.
     std::string id;
+    /// The server's `id_token_signed_response_alg` field. Optional.
+    std::optional<TokenSigningAlg> id_token_signed_response_alg = std::nullopt;
     /// X5.1 — echoed so an operator can confirm which key source is registered. The document
     /// itself is public key material, so returning it leaks nothing; a `jwks_uri` is likewise
     /// public by construction. Optional.
@@ -3938,6 +4112,8 @@ struct OidcAuthorizeRequest {
     /// U-2b — the caller's current password (step-up). Required: linking a provider adds a way
     /// to sign in to the caller's account. Optional.
     std::optional<Sensitive<std::string>> current_password = std::nullopt;
+    /// The server's `factor_proof` field. Optional.
+    std::optional<FactorProof> factor_proof = std::nullopt;
     /// Nonce for replay protection (generated by the caller). Ignored: the server generates and
     /// keeps its own.
     std::string nonce;
@@ -3962,10 +4138,16 @@ struct OidcAuthorizeResponse {
 
 /// The `OidcCallbackRequest` schema from the server's OpenAPI document.
 struct OidcCallbackRequest {
+    /// The provider id at the end of the callback path the browser came back to (T-65).
+    /// Required when the provider has a callback URL of its own. Optional.
+    std::optional<std::string> callback_config_id = std::nullopt;
     /// Authorization code returned by the external IdP.
     std::string code;
     /// ID of the federation config used in the authorization request.
     std::string config_id;
+    /// The `iss` parameter of the provider's answer (RFC 9207), as received. Required when the
+    /// provider announces that it sends it. Optional.
+    std::optional<std::string> iss = std::nullopt;
     /// Client-supplied nonce (SECHRD-07/D-04: retained for backward compatibility with older
     /// callers, but IGNORED for verification — `expected_nonce` always comes from the
     /// server-side `FederationLoginState` row looked up via `state`, never from this field).
@@ -4462,7 +4644,9 @@ struct Role {
     std::string description;
     /// The server's `id` field.
     std::string id;
-    /// Global roles grant permissions across all resources.
+    /// A global role applies to every resource, whatever resource its assignment names: in the
+    /// tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+    /// organization that the assignment's `tenant_scope` admits.
     bool is_global;
     /// The server's `name` field.
     std::string name;
@@ -4993,11 +5177,11 @@ struct Scope {
 
 /// Token lifetime configuration.
 struct TokenPolicy {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
     std::int64_t access_token_lifetime_secs;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
     std::int64_t refresh_token_lifetime_secs;
 };
 
@@ -5206,11 +5390,10 @@ struct SetOrgEmailConfig {
 
 /// Input for setting organization-level security settings.
 struct SetOrgSettings {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
     std::int64_t access_token_lifetime_secs;
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed.
+    /// Whether the tenant's notification rules send mail.
     bool admin_notifications_enabled;
     /// T21.5 — defaulted, so an API client written before this task lands on `enabled: false`,
     /// which is what every deployment did before client ID metadata documents existed (I1).
@@ -5232,12 +5415,10 @@ struct SetOrgSettings {
     std::optional<std::int64_t> deletion_grace_period_days = std::nullopt;
     /// The server's `dynamic_registration` field. Optional.
     std::optional<std::string> dynamic_registration = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
     std::int64_t email_verification_grace_period_hours;
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
     bool email_verification_required;
     /// The server's `external_client_allowed_resources` field. Optional.
     std::optional<std::vector<std::string>> external_client_allowed_resources = std::nullopt;
@@ -5253,8 +5434,8 @@ struct SetOrgSettings {
     std::int64_t max_failed_login_attempts;
     /// The server's `max_lockout_duration_secs` field.
     std::int64_t max_lockout_duration_secs;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
     std::int64_t mfa_challenge_lifetime_secs;
     /// The server's `mfa_enforced` field.
     bool mfa_enforced;
@@ -5274,8 +5455,8 @@ struct SetOrgSettings {
     /// organization on `refuse` back to `revoke_session` — the stricter direction (F4-W1-06).
     /// Optional.
     std::optional<RefreshReuseResponse> refresh_reuse_response = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
     std::int64_t refresh_token_lifetime_secs;
     /// The server's `require_digits` field.
     bool require_digits;
@@ -5330,8 +5511,8 @@ struct SignCertificateCsrRequest {
     std::optional<std::vector<SubjectAltName>> subject_alt_names = std::nullopt;
     /// See [`CreateCertificateRequest::user_id`]. Optional.
     std::optional<std::string> user_id = std::nullopt;
-    /// Validity duration in days.
-    std::int64_t validity_days;
+    /// See [`CreateCertificateRequest::validity_days`]. Optional.
+    std::optional<std::int64_t> validity_days = std::nullopt;
 };
 
 /// Body of `POST .../tenants/{tenant_id}/signing-cas/sign-csr`. Deliberately carries no key
@@ -5542,11 +5723,10 @@ struct Tenant {
 /// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
 /// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
 struct TenantSettingsOverride {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies. Optional.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`. Optional.
     std::optional<std::int64_t> access_token_lifetime_secs = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed. Optional.
+    /// Whether the tenant's notification rules send mail. Optional.
     std::optional<bool> admin_notifications_enabled = std::nullopt;
     /// The server's `cimd` field. Optional.
     std::optional<CimdPolicy> cimd = std::nullopt;
@@ -5567,12 +5747,11 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> deletion_grace_period_days = std::nullopt;
     /// The server's `dynamic_registration` field. Optional.
     std::optional<std::string> dynamic_registration = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies. Optional.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`. Optional.
     std::optional<std::int64_t> email_verification_grace_period_hours = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says. Optional.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
+    /// Optional.
     std::optional<bool> email_verification_required = std::nullopt;
     /// The server's `external_client_allowed_resources` field. Optional.
     std::optional<std::vector<std::string>> external_client_allowed_resources = std::nullopt;
@@ -5588,8 +5767,8 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> max_failed_login_attempts = std::nullopt;
     /// The server's `max_lockout_duration_secs` field. Optional.
     std::optional<std::int64_t> max_lockout_duration_secs = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies. Optional.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`. Optional.
     std::optional<std::int64_t> mfa_challenge_lifetime_secs = std::nullopt;
     /// The server's `mfa_enforced` field. Optional.
     std::optional<bool> mfa_enforced = std::nullopt;
@@ -5605,8 +5784,8 @@ struct TenantSettingsOverride {
     std::optional<std::int64_t> password_history_count = std::nullopt;
     /// The server's `refresh_reuse_response` field. Optional.
     std::optional<RefreshReuseResponse> refresh_reuse_response = std::nullopt;
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies. Optional.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`. Optional.
     std::optional<std::int64_t> refresh_token_lifetime_secs = std::nullopt;
     /// The server's `require_digits` field. Optional.
     std::optional<bool> require_digits = std::nullopt;
@@ -5749,6 +5928,15 @@ struct UpdateFederationConfigRequest {
     std::optional<Sensitive<std::string>> client_secret = std::nullopt;
     /// The server's `enabled` field. Optional.
     std::optional<bool> enabled = std::nullopt;
+    /// SAML only: `true` refuses responses with another issuer than `idp_entity_id`, for a
+    /// provider from before 1.10.0. It cannot be turned off again. Optional.
+    std::optional<bool> enforce_idp_issuer = std::nullopt;
+    /// SAML only: replaces the extra ACS URLs; see the create request. Optional.
+    std::optional<std::vector<std::string>> extra_acs_urls = std::nullopt;
+    /// SAML only: the IdP's entity ID. Explicit `null` clears it, and the next fetch of the
+    /// metadata fills it again; omitted leaves it. A change is audited
+    /// (`federation.identity_source_changed`). Optional.
+    std::optional<std::string> idp_entity_id = std::nullopt;
     /// SAML only: the IdP metadata signing certificate (#530). Explicit `null` clears it;
     /// omitted leaves it. Clearing it is audited (`federation.metadata_signing_cert_cleared`),
     /// and so is replacing it with a different certificate
@@ -5779,6 +5967,11 @@ struct UpdateFederationConfigRequest {
     std::optional<bool> require_pkce = std::nullopt;
     /// Scopes to request. Replaced wholesale; empty restores the per-kind default. Optional.
     std::optional<std::vector<std::string>> scopes = std::nullopt;
+    /// Migration flag for a provider from before 1.10.0: `true` keeps the callback URL such
+    /// providers share, `false` moves this one to its own, which has to be registered at the
+    /// provider first. `true` is refused for a provider created since. A change is audited
+    /// (`federation.shared_callback_url_changed`). Optional.
+    std::optional<bool> shared_callback_url = std::nullopt;
     /// OAuth2-variant token endpoint. Explicit `null` clears it. Tri-state (§27.4 rule 5, null
     /// is not absent): `std::nullopt` omits the member; an engaged value holding `std::nullopt`
     /// is JSON `null`; a value is a value.
@@ -5860,6 +6053,8 @@ struct UpdateOAuth2ClientRequest {
     std::optional<bool> dpop_require_nonce = std::nullopt;
     /// The server's `grant_types` field. Optional.
     std::optional<std::vector<std::string>> grant_types = std::nullopt;
+    /// #1109 — see the create DTO. `""` clears. Optional.
+    std::optional<std::string> id_token_signed_response_alg = std::nullopt;
     /// X5.1 — see the create DTO. `Some("")` clears, so a client can be migrated from an inline
     /// key set to a published one. Optional.
     std::optional<std::string> jwks = std::nullopt;
@@ -5913,7 +6108,7 @@ struct UpdateOrganizationRequest {
 /// disengaged one is OMITTED from the request entirely, rather than sent as null (§27.4 rule
 /// 5). On a sparse update those say opposite things, and only omission means "leave it alone".
 struct UpdatePermissionRequest {
-    /// The server's `action` field. Optional.
+    /// At most 256 bytes of UTF-8. Optional.
     std::optional<std::string> action = std::nullopt;
     /// The server's `description` field. Optional.
     std::optional<std::string> description = std::nullopt;
@@ -5967,7 +6162,8 @@ struct UpdateResourceRequest {
 struct UpdateRole {
     /// The server's `description` field. Optional.
     std::optional<std::string> description = std::nullopt;
-    /// The server's `is_global` field. Optional.
+    /// Whether the role is global: see [`Role::is_global`]. It reaches every tenant of the
+    /// organization when assigned in the organization scope. Optional.
     std::optional<bool> is_global = std::nullopt;
     /// The server's `name` field. Optional.
     std::optional<std::string> name = std::nullopt;
@@ -5981,7 +6177,7 @@ struct UpdateRole {
 struct UpdateScopeRequest {
     /// The server's `description` field. Optional.
     std::optional<std::string> description = std::nullopt;
-    /// The server's `name` field. Optional.
+    /// At most 256 bytes of UTF-8. Optional.
     std::optional<std::string> name = std::nullopt;
 };
 

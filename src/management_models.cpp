@@ -178,6 +178,54 @@ void from_json(const nlohmann::json& j, AttributeSource& value) {
     value = attribute_source_from_wire(j.get<std::string>());
 }
 
+std::string to_wire(AuditFindingKind value) {
+    switch (value) {
+        case AuditFindingKind::RowChanged: return "row_changed";
+        case AuditFindingKind::RowDeleted: return "row_deleted";
+        case AuditFindingKind::RowInserted: return "row_inserted";
+        case AuditFindingKind::BatchInvalid: return "batch_invalid";
+        case AuditFindingKind::BatchUnknownKey: return "batch_unknown_key";
+        case AuditFindingKind::BatchMissing: return "batch_missing";
+        case AuditFindingKind::BatchChainBroken: return "batch_chain_broken";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case AuditFindingKind::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "row_changed";
+}
+
+AuditFindingKind audit_finding_kind_from_wire(const std::string& value) {
+    if (value == "row_changed") return AuditFindingKind::RowChanged;
+    if (value == "row_deleted") return AuditFindingKind::RowDeleted;
+    if (value == "row_inserted") return AuditFindingKind::RowInserted;
+    if (value == "batch_invalid") return AuditFindingKind::BatchInvalid;
+    if (value == "batch_unknown_key") return AuditFindingKind::BatchUnknownKey;
+    if (value == "batch_missing") return AuditFindingKind::BatchMissing;
+    if (value == "batch_chain_broken") return AuditFindingKind::BatchChainBroken;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return AuditFindingKind::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(AuditFindingKind value) {
+    if (value == AuditFindingKind::Unknown) {
+        throw std::invalid_argument("AuditFindingKind: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const AuditFindingKind& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, AuditFindingKind& value) {
+    value = audit_finding_kind_from_wire(j.get<std::string>());
+}
+
 std::string to_wire(AuditOutcome value) {
     switch (value) {
         case AuditOutcome::Success: return "Success";
@@ -427,6 +475,7 @@ std::string to_wire(CibaRequestSigningAlg value) {
         case CibaRequestSigningAlg::PS256: return "PS256";
         case CibaRequestSigningAlg::ES256: return "ES256";
         case CibaRequestSigningAlg::EdDSA: return "EdDSA";
+        case CibaRequestSigningAlg::ES384: return "ES384";
         // The empty string, which no server value is. For display only: send_wire() below
         // refuses to put it on the wire.
         case CibaRequestSigningAlg::Unknown: return "";
@@ -440,6 +489,7 @@ CibaRequestSigningAlg ciba_request_signing_alg_from_wire(const std::string& valu
     if (value == "PS256") return CibaRequestSigningAlg::PS256;
     if (value == "ES256") return CibaRequestSigningAlg::ES256;
     if (value == "EdDSA") return CibaRequestSigningAlg::EdDSA;
+    if (value == "ES384") return CibaRequestSigningAlg::ES384;
     // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
     // whole response the value arrived in, so one field of one record takes down the page it
     // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
@@ -878,6 +928,7 @@ std::string to_wire(NotificationEventType value) {
         case NotificationEventType::ServiceAccountCreated: return "service_account_created";
         case NotificationEventType::ServiceAccountDeleted: return "service_account_deleted";
         case NotificationEventType::ScimDeliveryFailed: return "scim_delivery_failed";
+        case NotificationEventType::AuditSigningFailed: return "audit_signing_failed";
         // The empty string, which no server value is. For display only: send_wire() below
         // refuses to put it on the wire.
         case NotificationEventType::Unknown: return "";
@@ -906,6 +957,7 @@ NotificationEventType notification_event_type_from_wire(const std::string& value
     if (value == "service_account_created") return NotificationEventType::ServiceAccountCreated;
     if (value == "service_account_deleted") return NotificationEventType::ServiceAccountDeleted;
     if (value == "scim_delivery_failed") return NotificationEventType::ScimDeliveryFailed;
+    if (value == "audit_signing_failed") return NotificationEventType::AuditSigningFailed;
     // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
     // whole response the value arrived in, so one field of one record takes down the page it
     // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
@@ -1602,6 +1654,7 @@ std::string to_wire(TemplateKind value) {
         case TemplateKind::FederationLinkInvitation: return "federation_link_invitation";
         case TemplateKind::FederationUnlinked: return "federation_unlinked";
         case TemplateKind::PasswordChanged: return "password_changed";
+        case TemplateKind::SignInFactorChanged: return "sign_in_factor_changed";
         // The empty string, which no server value is. For display only: send_wire() below
         // refuses to put it on the wire.
         case TemplateKind::Unknown: return "";
@@ -1624,6 +1677,7 @@ TemplateKind template_kind_from_wire(const std::string& value) {
     if (value == "federation_link_invitation") return TemplateKind::FederationLinkInvitation;
     if (value == "federation_unlinked") return TemplateKind::FederationUnlinked;
     if (value == "password_changed") return TemplateKind::PasswordChanged;
+    if (value == "sign_in_factor_changed") return TemplateKind::SignInFactorChanged;
     // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
     // whole response the value arrived in, so one field of one record takes down the page it
     // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
@@ -1760,6 +1814,44 @@ static std::string send_wire(TenantStatus value) {
 void to_json(nlohmann::json& j, const TenantStatus& value) { j = send_wire(value); }
 void from_json(const nlohmann::json& j, TenantStatus& value) {
     value = tenant_status_from_wire(j.get<std::string>());
+}
+
+std::string to_wire(TokenSigningAlg value) {
+    switch (value) {
+        case TokenSigningAlg::EdDSA: return "EdDSA";
+        case TokenSigningAlg::ES384: return "ES384";
+        // The empty string, which no server value is. For display only: send_wire() below
+        // refuses to put it on the wire.
+        case TokenSigningAlg::Unknown: return "";
+    }
+    // Unreachable for a value produced by this SDK; present because a switch over an enum class
+    // with an out-of-range value is otherwise undefined.
+    return "EdDSA";
+}
+
+TokenSigningAlg token_signing_alg_from_wire(const std::string& value) {
+    if (value == "EdDSA") return TokenSigningAlg::EdDSA;
+    if (value == "ES384") return TokenSigningAlg::ES384;
+    // §27.11 rule 1: an unrecognised value decodes, it does not throw. Throwing here fails the
+    // whole response the value arrived in, so one field of one record takes down the page it
+    // was on. It is still never mapped to one of the KNOWN enumerators -- that would turn a new
+    // server state into a wrong one.
+    return TokenSigningAlg::Unknown;
+}
+
+// CONTRACT.md §34.2 P12.2 (contract 1.59): a value this SDK does not know is refused LOCALLY,
+// before any request -- never sent as "", never left for the server to refuse. Every
+// request-path serialization of this enum goes through here.
+static std::string send_wire(TokenSigningAlg value) {
+    if (value == TokenSigningAlg::Unknown) {
+        throw std::invalid_argument("TokenSigningAlg: a value this SDK does not know is never sent (CONTRACT.md §34.2 P12.2)");
+    }
+    return to_wire(value);
+}
+
+void to_json(nlohmann::json& j, const TokenSigningAlg& value) { j = send_wire(value); }
+void from_json(const nlohmann::json& j, TokenSigningAlg& value) {
+    value = token_signing_alg_from_wire(j.get<std::string>());
 }
 
 std::string to_wire(UnknownAaguidAction value) {
@@ -2216,6 +2308,46 @@ void from_json(const nlohmann::json& j, AttributeMapping& value) {
     value.source = attribute_source_from_wire(j.at("source").get<std::string>());
 }
 
+void to_json(nlohmann::json& j, const AuditChainHead& value) {
+    j = nlohmann::json::object();
+    j["digest"] = value.digest;
+    j["sequence"] = value.sequence;
+    j["signed_at"] = value.signed_at;
+}
+
+void from_json(const nlohmann::json& j, AuditChainHead& value) {
+    value.digest = j.at("digest").get<std::string>();
+    value.sequence = axiam::detail::require_int(j.at("sequence"));
+    value.signed_at = j.at("signed_at").get<std::string>();
+}
+
+void to_json(nlohmann::json& j, const AuditFinding& value) {
+    j = nlohmann::json::object();
+    j["kind"] = send_wire(value.kind);
+    if (value.row_id) {
+        j["row_id"] = *value.row_id;
+    }
+    if (value.sequence) {
+        j["sequence"] = *value.sequence;
+    }
+    if (value.timestamp) {
+        j["timestamp"] = *value.timestamp;
+    }
+}
+
+void from_json(const nlohmann::json& j, AuditFinding& value) {
+    value.kind = audit_finding_kind_from_wire(j.at("kind").get<std::string>());
+    if (auto it = j.find("row_id"); it != j.end() && !it->is_null()) {
+        value.row_id = it->get<std::string>();
+    }
+    if (auto it = j.find("sequence"); it != j.end() && !it->is_null()) {
+        value.sequence = axiam::detail::require_int(*it);
+    }
+    if (auto it = j.find("timestamp"); it != j.end() && !it->is_null()) {
+        value.timestamp = it->get<std::string>();
+    }
+}
+
 void to_json(nlohmann::json& j, const AuditLogEntry& value) {
     j = nlohmann::json::object();
     j["action"] = value.action;
@@ -2255,6 +2387,43 @@ void from_json(const nlohmann::json& j, AuditLogEntry& value) {
     }
     value.tenant_id = j.at("tenant_id").get<std::string>();
     value.timestamp = j.at("timestamp").get<std::string>();
+}
+
+void to_json(nlohmann::json& j, const AuditVerification& value) {
+    j = nlohmann::json::object();
+    j["batches_verified"] = value.batches_verified;
+    j["findings"] = value.findings;
+    if (value.head) {
+        j["head"] = *value.head;
+    }
+    if (value.next_cursor) {
+        j["next_cursor"] = *value.next_cursor;
+    }
+    if (value.oldest_pending_at) {
+        j["oldest_pending_at"] = *value.oldest_pending_at;
+    }
+    j["rows_aged_out"] = value.rows_aged_out;
+    j["rows_pending"] = value.rows_pending;
+    j["rows_verified"] = value.rows_verified;
+    j["signing_enabled"] = value.signing_enabled;
+}
+
+void from_json(const nlohmann::json& j, AuditVerification& value) {
+    value.batches_verified = axiam::detail::require_int(j.at("batches_verified"));
+    value.findings = j.at("findings").get<std::vector<AuditFinding>>();
+    if (auto it = j.find("head"); it != j.end() && !it->is_null()) {
+        value.head = it->get<AuditChainHead>();
+    }
+    if (auto it = j.find("next_cursor"); it != j.end() && !it->is_null()) {
+        value.next_cursor = it->get<std::string>();
+    }
+    if (auto it = j.find("oldest_pending_at"); it != j.end() && !it->is_null()) {
+        value.oldest_pending_at = it->get<std::string>();
+    }
+    value.rows_aged_out = axiam::detail::require_int(j.at("rows_aged_out"));
+    value.rows_pending = axiam::detail::require_int(j.at("rows_pending"));
+    value.rows_verified = axiam::detail::require_int(j.at("rows_verified"));
+    value.signing_enabled = j.at("signing_enabled").get<bool>();
 }
 
 void to_json(nlohmann::json& j, const BindCertificate& value) {
@@ -2578,7 +2747,9 @@ void to_json(nlohmann::json& j, const CreateCertificateRequest& value) {
     j = nlohmann::json::object();
     j["cert_type"] = send_wire(value.cert_type);
     j["issuer_ca_id"] = value.issuer_ca_id;
-    j["key_algorithm"] = send_wire(value.key_algorithm);
+    if (value.key_algorithm) {
+        j["key_algorithm"] = send_wire(*value.key_algorithm);
+    }
     if (value.metadata) {
         auto parsed = nlohmann::json::parse(*value.metadata, nullptr, false);
         if (!parsed.is_discarded()) j["metadata"] = parsed;
@@ -2590,13 +2761,17 @@ void to_json(nlohmann::json& j, const CreateCertificateRequest& value) {
     if (value.user_id) {
         j["user_id"] = *value.user_id;
     }
-    j["validity_days"] = value.validity_days;
+    if (value.validity_days) {
+        j["validity_days"] = *value.validity_days;
+    }
 }
 
 void from_json(const nlohmann::json& j, CreateCertificateRequest& value) {
     value.cert_type = certificate_type_from_wire(j.at("cert_type").get<std::string>());
     value.issuer_ca_id = j.at("issuer_ca_id").get<std::string>();
-    value.key_algorithm = key_algorithm_from_wire(j.at("key_algorithm").get<std::string>());
+    if (auto it = j.find("key_algorithm"); it != j.end() && !it->is_null()) {
+        value.key_algorithm = key_algorithm_from_wire(it->get<std::string>());
+    }
     if (auto it = j.find("metadata"); it != j.end() && !it->is_null()) {
         value.metadata = it->dump();
     }
@@ -2607,7 +2782,9 @@ void from_json(const nlohmann::json& j, CreateCertificateRequest& value) {
     if (auto it = j.find("user_id"); it != j.end() && !it->is_null()) {
         value.user_id = it->get<std::string>();
     }
-    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
+    if (auto it = j.find("validity_days"); it != j.end() && !it->is_null()) {
+        value.validity_days = axiam::detail::require_int(*it);
+    }
 }
 
 void to_json(nlohmann::json& j, const NativeLoginTrustRequest& value) {
@@ -2723,6 +2900,12 @@ void to_json(nlohmann::json& j, const CreateFederationConfigRequest& value) {
     }
     j["client_id"] = value.client_id;
     j["client_secret"] = detail::reveal(value.client_secret);
+    if (value.extra_acs_urls) {
+        j["extra_acs_urls"] = *value.extra_acs_urls;
+    }
+    if (value.idp_entity_id) {
+        j["idp_entity_id"] = *value.idp_entity_id;
+    }
     if (value.idp_metadata_signing_cert_pem) {
         j["idp_metadata_signing_cert_pem"] = *value.idp_metadata_signing_cert_pem;
     }
@@ -2793,6 +2976,12 @@ void from_json(const nlohmann::json& j, CreateFederationConfigRequest& value) {
     }
     value.client_id = j.at("client_id").get<std::string>();
     value.client_secret = Sensitive<std::string>(j.at("client_secret").get<std::string>());
+    if (auto it = j.find("extra_acs_urls"); it != j.end() && !it->is_null()) {
+        value.extra_acs_urls = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("idp_entity_id"); it != j.end() && !it->is_null()) {
+        value.idp_entity_id = it->get<std::string>();
+    }
     if (auto it = j.find("idp_metadata_signing_cert_pem"); it != j.end() && !it->is_null()) {
         value.idp_metadata_signing_cert_pem = it->get<std::string>();
     }
@@ -3017,6 +3206,9 @@ void to_json(nlohmann::json& j, const CreateOAuth2ClientRequest& value) {
         j["dpop_require_nonce"] = *value.dpop_require_nonce;
     }
     j["grant_types"] = value.grant_types;
+    if (value.id_token_signed_response_alg) {
+        j["id_token_signed_response_alg"] = *value.id_token_signed_response_alg;
+    }
     if (value.jwks) {
         j["jwks"] = *value.jwks;
     }
@@ -3090,6 +3282,9 @@ void from_json(const nlohmann::json& j, CreateOAuth2ClientRequest& value) {
         value.dpop_require_nonce = it->get<bool>();
     }
     value.grant_types = j.at("grant_types").get<std::vector<std::string>>();
+    if (auto it = j.find("id_token_signed_response_alg"); it != j.end() && !it->is_null()) {
+        value.id_token_signed_response_alg = it->get<std::string>();
+    }
     if (auto it = j.find("jwks"); it != j.end() && !it->is_null()) {
         value.jwks = it->get<std::string>();
     }
@@ -3141,14 +3336,18 @@ void from_json(const nlohmann::json& j, CreatePermissionRequest& value) {
 
 void to_json(nlohmann::json& j, const CreatePgpKeyRequest& value) {
     j = nlohmann::json::object();
-    j["algorithm"] = send_wire(value.algorithm);
+    if (value.algorithm) {
+        j["algorithm"] = send_wire(*value.algorithm);
+    }
     j["email"] = value.email;
     j["name"] = value.name;
     j["purpose"] = send_wire(value.purpose);
 }
 
 void from_json(const nlohmann::json& j, CreatePgpKeyRequest& value) {
-    value.algorithm = pgp_key_algorithm_from_wire(j.at("algorithm").get<std::string>());
+    if (auto it = j.find("algorithm"); it != j.end() && !it->is_null()) {
+        value.algorithm = pgp_key_algorithm_from_wire(it->get<std::string>());
+    }
     value.email = j.at("email").get<std::string>();
     value.name = j.at("name").get<std::string>();
     value.purpose = pgp_key_purpose_from_wire(j.at("purpose").get<std::string>());
@@ -3753,6 +3952,32 @@ void from_json(const nlohmann::json& j, EncryptedExport& value) {
     value.recipient_key_id = j.at("recipient_key_id").get<std::string>();
 }
 
+void to_json(nlohmann::json& j, const FactorProof& value) {
+    j = nlohmann::json::object();
+    if (value.response) {
+        auto parsed = nlohmann::json::parse(*value.response, nullptr, false);
+        if (!parsed.is_discarded()) j["response"] = parsed;
+    }
+    if (value.state_token) {
+        j["state_token"] = *value.state_token;
+    }
+    if (value.totp_code) {
+        j["totp_code"] = *value.totp_code;
+    }
+}
+
+void from_json(const nlohmann::json& j, FactorProof& value) {
+    if (auto it = j.find("response"); it != j.end() && !it->is_null()) {
+        value.response = it->dump();
+    }
+    if (auto it = j.find("state_token"); it != j.end() && !it->is_null()) {
+        value.state_token = it->get<std::string>();
+    }
+    if (auto it = j.find("totp_code"); it != j.end() && !it->is_null()) {
+        value.totp_code = it->get<std::string>();
+    }
+}
+
 void to_json(nlohmann::json& j, const NativeLoginTrustResponse& value) {
     j = nlohmann::json::object();
     j["client_ids"] = value.client_ids;
@@ -3822,8 +4047,13 @@ void to_json(nlohmann::json& j, const FederationConfigResponse& value) {
     j["created_at"] = value.created_at;
     j["effective_scopes"] = value.effective_scopes;
     j["enabled"] = value.enabled;
+    j["enforce_idp_issuer"] = value.enforce_idp_issuer;
+    j["extra_acs_urls"] = value.extra_acs_urls;
     j["has_bundled_mark"] = value.has_bundled_mark;
     j["id"] = value.id;
+    if (value.idp_entity_id) {
+        j["idp_entity_id"] = *value.idp_entity_id;
+    }
     if (value.idp_metadata_signing_cert_pem) {
         j["idp_metadata_signing_cert_pem"] = *value.idp_metadata_signing_cert_pem;
     }
@@ -3841,6 +4071,8 @@ void to_json(nlohmann::json& j, const FederationConfigResponse& value) {
         j["provider_slug"] = *value.provider_slug;
     }
     j["scopes"] = value.scopes;
+    j["shared_callback_url"] = value.shared_callback_url;
+    j["shared_callback_url_available"] = value.shared_callback_url_available;
     j["tenant_id"] = value.tenant_id;
     if (value.token_endpoint) {
         j["token_endpoint"] = *value.token_endpoint;
@@ -3877,8 +4109,19 @@ void from_json(const nlohmann::json& j, FederationConfigResponse& value) {
     value.created_at = j.at("created_at").get<std::string>();
     value.effective_scopes = j.at("effective_scopes").get<std::vector<std::string>>();
     value.enabled = j.at("enabled").get<bool>();
+    value.enforce_idp_issuer = false;
+    if (auto it = j.find("enforce_idp_issuer"); it != j.end() && !it->is_null()) {
+        value.enforce_idp_issuer = it->get<bool>();
+    }
+    value.extra_acs_urls = {};
+    if (auto it = j.find("extra_acs_urls"); it != j.end() && !it->is_null()) {
+        value.extra_acs_urls = it->get<std::vector<std::string>>();
+    }
     value.has_bundled_mark = j.at("has_bundled_mark").get<bool>();
     value.id = j.at("id").get<std::string>();
+    if (auto it = j.find("idp_entity_id"); it != j.end() && !it->is_null()) {
+        value.idp_entity_id = it->get<std::string>();
+    }
     if (auto it = j.find("idp_metadata_signing_cert_pem"); it != j.end() && !it->is_null()) {
         value.idp_metadata_signing_cert_pem = it->get<std::string>();
     }
@@ -3899,6 +4142,14 @@ void from_json(const nlohmann::json& j, FederationConfigResponse& value) {
         value.provider_slug = it->get<std::string>();
     }
     value.scopes = j.at("scopes").get<std::vector<std::string>>();
+    value.shared_callback_url = false;
+    if (auto it = j.find("shared_callback_url"); it != j.end() && !it->is_null()) {
+        value.shared_callback_url = it->get<bool>();
+    }
+    value.shared_callback_url_available = false;
+    if (auto it = j.find("shared_callback_url_available"); it != j.end() && !it->is_null()) {
+        value.shared_callback_url_available = it->get<bool>();
+    }
     value.tenant_id = j.at("tenant_id").get<std::string>();
     if (auto it = j.find("token_endpoint"); it != j.end() && !it->is_null()) {
         value.token_endpoint = it->get<std::string>();
@@ -4125,11 +4376,17 @@ void from_json(const nlohmann::json& j, GrantPermissionRequest& value) {
 void to_json(nlohmann::json& j, const GrantScopeConsent& value) {
     j = nlohmann::json::object();
     j["client_id"] = value.client_id;
+    if (value.resource) {
+        j["resource"] = *value.resource;
+    }
     j["scopes"] = value.scopes;
 }
 
 void from_json(const nlohmann::json& j, GrantScopeConsent& value) {
     value.client_id = j.at("client_id").get<std::string>();
+    if (auto it = j.find("resource"); it != j.end() && !it->is_null()) {
+        value.resource = it->get<std::string>();
+    }
     value.scopes = j.at("scopes").get<std::vector<std::string>>();
 }
 
@@ -4569,6 +4826,9 @@ void to_json(nlohmann::json& j, const OAuth2ClientResponse& value) {
     j["dpop_require_nonce"] = value.dpop_require_nonce;
     j["grant_types"] = value.grant_types;
     j["id"] = value.id;
+    if (value.id_token_signed_response_alg) {
+        j["id_token_signed_response_alg"] = send_wire(*value.id_token_signed_response_alg);
+    }
     if (value.jwks) {
         j["jwks"] = *value.jwks;
     }
@@ -4622,6 +4882,9 @@ void from_json(const nlohmann::json& j, OAuth2ClientResponse& value) {
     value.dpop_require_nonce = j.at("dpop_require_nonce").get<bool>();
     value.grant_types = j.at("grant_types").get<std::vector<std::string>>();
     value.id = j.at("id").get<std::string>();
+    if (auto it = j.find("id_token_signed_response_alg"); it != j.end() && !it->is_null()) {
+        value.id_token_signed_response_alg = token_signing_alg_from_wire(it->get<std::string>());
+    }
     if (auto it = j.find("jwks"); it != j.end() && !it->is_null()) {
         value.jwks = it->get<std::string>();
     }
@@ -4672,6 +4935,9 @@ void to_json(nlohmann::json& j, const OidcAuthorizeRequest& value) {
     if (value.current_password) {
         j["current_password"] = detail::reveal(*value.current_password);
     }
+    if (value.factor_proof) {
+        j["factor_proof"] = *value.factor_proof;
+    }
     j["nonce"] = value.nonce;
     j["redirect_uri"] = value.redirect_uri;
     if (value.state) {
@@ -4683,6 +4949,9 @@ void from_json(const nlohmann::json& j, OidcAuthorizeRequest& value) {
     value.config_id = j.at("config_id").get<std::string>();
     if (auto it = j.find("current_password"); it != j.end() && !it->is_null()) {
         value.current_password = Sensitive<std::string>(it->get<std::string>());
+    }
+    if (auto it = j.find("factor_proof"); it != j.end() && !it->is_null()) {
+        value.factor_proof = it->get<FactorProof>();
     }
     value.nonce = j.at("nonce").get<std::string>();
     value.redirect_uri = j.at("redirect_uri").get<std::string>();
@@ -4704,16 +4973,28 @@ void from_json(const nlohmann::json& j, OidcAuthorizeResponse& value) {
 
 void to_json(nlohmann::json& j, const OidcCallbackRequest& value) {
     j = nlohmann::json::object();
+    if (value.callback_config_id) {
+        j["callback_config_id"] = *value.callback_config_id;
+    }
     j["code"] = value.code;
     j["config_id"] = value.config_id;
+    if (value.iss) {
+        j["iss"] = *value.iss;
+    }
     j["nonce"] = value.nonce;
     j["redirect_uri"] = value.redirect_uri;
     j["state"] = value.state;
 }
 
 void from_json(const nlohmann::json& j, OidcCallbackRequest& value) {
+    if (auto it = j.find("callback_config_id"); it != j.end() && !it->is_null()) {
+        value.callback_config_id = it->get<std::string>();
+    }
     value.code = j.at("code").get<std::string>();
     value.config_id = j.at("config_id").get<std::string>();
+    if (auto it = j.find("iss"); it != j.end() && !it->is_null()) {
+        value.iss = it->get<std::string>();
+    }
     value.nonce = j.at("nonce").get<std::string>();
     value.redirect_uri = j.at("redirect_uri").get<std::string>();
     value.state = j.at("state").get<std::string>();
@@ -6281,7 +6562,9 @@ void to_json(nlohmann::json& j, const SignCertificateCsrRequest& value) {
     if (value.user_id) {
         j["user_id"] = *value.user_id;
     }
-    j["validity_days"] = value.validity_days;
+    if (value.validity_days) {
+        j["validity_days"] = *value.validity_days;
+    }
 }
 
 void from_json(const nlohmann::json& j, SignCertificateCsrRequest& value) {
@@ -6297,7 +6580,9 @@ void from_json(const nlohmann::json& j, SignCertificateCsrRequest& value) {
     if (auto it = j.find("user_id"); it != j.end() && !it->is_null()) {
         value.user_id = it->get<std::string>();
     }
-    value.validity_days = axiam::detail::require_int(j.at("validity_days"));
+    if (auto it = j.find("validity_days"); it != j.end() && !it->is_null()) {
+        value.validity_days = axiam::detail::require_int(*it);
+    }
 }
 
 void to_json(nlohmann::json& j, const SignIntermediateCsrRequest& value) {
@@ -6937,6 +7222,15 @@ void to_json(nlohmann::json& j, const UpdateFederationConfigRequest& value) {
     if (value.enabled) {
         j["enabled"] = *value.enabled;
     }
+    if (value.enforce_idp_issuer) {
+        j["enforce_idp_issuer"] = *value.enforce_idp_issuer;
+    }
+    if (value.extra_acs_urls) {
+        j["extra_acs_urls"] = *value.extra_acs_urls;
+    }
+    if (value.idp_entity_id) {
+        j["idp_entity_id"] = *value.idp_entity_id;
+    }
     if (value.idp_metadata_signing_cert_pem) {
         if (*value.idp_metadata_signing_cert_pem) j["idp_metadata_signing_cert_pem"] = **value.idp_metadata_signing_cert_pem;
         else j["idp_metadata_signing_cert_pem"] = nullptr;
@@ -6967,6 +7261,9 @@ void to_json(nlohmann::json& j, const UpdateFederationConfigRequest& value) {
     }
     if (value.scopes) {
         j["scopes"] = *value.scopes;
+    }
+    if (value.shared_callback_url) {
+        j["shared_callback_url"] = *value.shared_callback_url;
     }
     if (value.token_endpoint) {
         if (*value.token_endpoint) j["token_endpoint"] = **value.token_endpoint;
@@ -7022,6 +7319,15 @@ void from_json(const nlohmann::json& j, UpdateFederationConfigRequest& value) {
     if (auto it = j.find("enabled"); it != j.end() && !it->is_null()) {
         value.enabled = it->get<bool>();
     }
+    if (auto it = j.find("enforce_idp_issuer"); it != j.end() && !it->is_null()) {
+        value.enforce_idp_issuer = it->get<bool>();
+    }
+    if (auto it = j.find("extra_acs_urls"); it != j.end() && !it->is_null()) {
+        value.extra_acs_urls = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("idp_entity_id"); it != j.end() && !it->is_null()) {
+        value.idp_entity_id = it->get<std::string>();
+    }
     if (auto it = j.find("idp_metadata_signing_cert_pem"); it != j.end()) {
         if (it->is_null()) value.idp_metadata_signing_cert_pem.emplace(std::nullopt);
         else value.idp_metadata_signing_cert_pem.emplace(it->get<std::string>());
@@ -7052,6 +7358,9 @@ void from_json(const nlohmann::json& j, UpdateFederationConfigRequest& value) {
     }
     if (auto it = j.find("scopes"); it != j.end() && !it->is_null()) {
         value.scopes = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("shared_callback_url"); it != j.end() && !it->is_null()) {
+        value.shared_callback_url = it->get<bool>();
     }
     if (auto it = j.find("token_endpoint"); it != j.end()) {
         if (it->is_null()) value.token_endpoint.emplace(std::nullopt);
@@ -7173,6 +7482,9 @@ void to_json(nlohmann::json& j, const UpdateOAuth2ClientRequest& value) {
     if (value.grant_types) {
         j["grant_types"] = *value.grant_types;
     }
+    if (value.id_token_signed_response_alg) {
+        j["id_token_signed_response_alg"] = *value.id_token_signed_response_alg;
+    }
     if (value.jwks) {
         j["jwks"] = *value.jwks;
     }
@@ -7253,6 +7565,9 @@ void from_json(const nlohmann::json& j, UpdateOAuth2ClientRequest& value) {
     }
     if (auto it = j.find("grant_types"); it != j.end() && !it->is_null()) {
         value.grant_types = it->get<std::vector<std::string>>();
+    }
+    if (auto it = j.find("id_token_signed_response_alg"); it != j.end() && !it->is_null()) {
+        value.id_token_signed_response_alg = it->get<std::string>();
     }
     if (auto it = j.find("jwks"); it != j.end() && !it->is_null()) {
         value.jwks = it->get<std::string>();

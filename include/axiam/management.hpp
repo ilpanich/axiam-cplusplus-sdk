@@ -2840,6 +2840,24 @@ public:
     /// @param to The optional `to` query parameter.
     Page<AuditLogEntry> list_system(const PageRequest& page = {}, const std::optional<std::string>& actor_id = std::nullopt, const std::optional<std::string>& action = std::nullopt, const std::optional<std::string>& outcome = std::nullopt, const std::optional<std::string>& resource_id = std::nullopt, const std::optional<std::string>& from = std::nullopt, const std::optional<std::string>& to = std::nullopt);
 
+    /// `GET /api/v1/audit-logs/verify`
+    ///
+    /// `GET /api/v1/audit-logs/verify`.
+    ///
+    /// @param from The optional `from` query parameter.
+    /// @param to The optional `to` query parameter.
+    /// @param cursor The optional `cursor` query parameter.
+    AuditVerification verify(const std::optional<std::string>& from = std::nullopt, const std::optional<std::string>& to = std::nullopt, const std::optional<std::string>& cursor = std::nullopt);
+
+    /// `GET /api/v1/audit-logs/system/verify`
+    ///
+    /// `GET /api/v1/audit-logs/system/verify`.
+    ///
+    /// @param from The optional `from` query parameter.
+    /// @param to The optional `to` query parameter.
+    /// @param cursor The optional `cursor` query parameter.
+    AuditVerification verify_system(const std::optional<std::string>& from = std::nullopt, const std::optional<std::string>& to = std::nullopt, const std::optional<std::string>& cursor = std::nullopt);
+
 private:
     std::shared_ptr<Transport> transport_;
     CallScope scope_;
@@ -2997,7 +3015,7 @@ private:
     CallScope scope_;
 };
 
-/// The CONTRACT.md §27 management surface: 216 operations across 30 namespaces.
+/// The CONTRACT.md §27 management surface: 218 operations across 30 namespaces.
 ///
 /// Reached as `client.management()`. Each accessor hands back a namespace handle (§27.2) that
 /// can be re-scoped per call with `in_org()` / `for_tenant()`.

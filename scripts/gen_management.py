@@ -111,6 +111,13 @@ ABSENT_DEFAULTS: dict[tuple[str, str], str] = {
     ("FederationConfigResponse", "manages_accounts"): "false",
     ("TokenExchangeTrustResponse", "allowed_client_ids"): "{}",
     ("TokenExchangeTrustResponse", "single_use"): "false",
+    # Contract 1.77 (§27.19): every new response member is optional to a decoder.
+    ("FederationConfigResponse", "enforce_idp_issuer"): "false",
+    ("FederationConfigResponse", "extra_acs_urls"): "{}",
+    ("FederationConfigResponse", "shared_callback_url"): "false",
+    ("FederationConfigResponse", "shared_callback_url_available"): "false",
+    ("FederationCallbackUrlsResponse", "provider_spa_callback_urls"): "{}",
+    ("RequestAuditHealth", "anonymous_dropped"): "0",
 }
 
 # Call-site documentation the contract makes an SDK repeat (§29.3, §30.3, §31.3,

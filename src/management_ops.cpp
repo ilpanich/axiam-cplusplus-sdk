@@ -2523,6 +2523,26 @@ Page<AuditLogEntry> AuditApi::list_system(const PageRequest& page, const std::op
     return Transport::to_page<AuditLogEntry>(response, page, "audit.list_system");
 }
 
+AuditVerification AuditApi::verify(const std::optional<std::string>& from, const std::optional<std::string>& to, const std::optional<std::string>& cursor) {
+    const std::vector<PathValue> values{};
+    const std::vector<QueryValue> query{{"from", from}, {"to", to}, {"cursor", cursor}};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("audit.verify", "GET", "/api/v1/audit-logs/verify",
+                                            values, query, payload);
+
+    return Transport::decode<AuditVerification>(response, "audit.verify");
+}
+
+AuditVerification AuditApi::verify_system(const std::optional<std::string>& from, const std::optional<std::string>& to, const std::optional<std::string>& cursor) {
+    const std::vector<PathValue> values{};
+    const std::vector<QueryValue> query{{"from", from}, {"to", to}, {"cursor", cursor}};
+    const std::optional<nlohmann::json> payload = std::nullopt;
+    const auto response = transport_->send("audit.verify_system", "GET", "/api/v1/audit-logs/system/verify",
+                                            values, query, payload);
+
+    return Transport::decode<AuditVerification>(response, "audit.verify_system");
+}
+
 PrivacyApi::PrivacyApi(std::shared_ptr<Transport> transport, CallScope scope)
     : transport_(std::move(transport)), scope_(std::move(scope)) {}
 
@@ -2796,7 +2816,7 @@ PlatformApi ManagementApi::platform() const {
 namespace axiam {
 
 // The one place the §27 surface is attached to a Client. Defined here rather than in client.cpp
-// so that translation unit keeps knowing nothing about the 216 generated operations.
+// so that translation unit keeps knowing nothing about the 218 generated operations.
 management::ManagementApi Client::management() {
     p_->ensure_open();
     management::CallScope scope;
