@@ -13,6 +13,7 @@
 // cannot verify.
 #include "numeric_date.hpp"
 #include "axiam/webauthn.hpp"
+#include "json_safe.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -158,8 +159,9 @@ std::string finish_body(const std::string& state_token,
     while (b < response.size() && std::isspace(static_cast<unsigned char>(response[b]))) ++b;
     const std::string trimmed = response.substr(b);
 
+    // The parser accepts text after a NUL, and `trimmed` is spliced into the body whole.
     const json parsed = json::parse(trimmed, nullptr, false);
-    if (parsed.is_discarded()) {
+    if (parsed.is_discarded() || trimmed.find('\0') != std::string::npos) {
         throw AuthError(std::string(operation) +
                         ": the authenticator response string is not valid JSON. Pass the "
                         "platform's response JSON verbatim (CONTRACT.md §24.6a)");
@@ -177,21 +179,21 @@ std::string finish_body(const std::string& state_token,
     // accepts.
     if (setup_token) {
         body += "\"setup_token\":";
-        body += json(*setup_token).dump();
+        body += detail::to_body(*setup_token);
         body += ",";
     }
     body += "\"state_token\":";
-    body += json(state_token).dump();
+    body += detail::to_body(state_token);
     if (credential_name) {
         body += ",\"credential_name\":";
-        body += json(*credential_name).dump();
+        body += detail::to_body(*credential_name);
     }
     body += ",\"response\":";
     body += trimmed;  // VERBATIM — the whole point of this function.
     if (current_password) {
         // §5.2 rule 4 (contract 1.74): trails the spliced response, only when given.
         body += ",\"current_password\":";
-        body += json(current_password->expose()).dump();
+        body += detail::to_body(current_password->expose());
     }
     body += "}";
     return body;
@@ -263,9 +265,9 @@ WebauthnLoginResult finish_login(Client::Impl& impl, const char* path,
     }
 
     WebauthnLoginResult out;
-    out.access_token = Sensitive<std::string>(j.value("access_token", std::string{}));
-    out.refresh_token = Sensitive<std::string>(j.value("refresh_token", std::string{}));
-    out.session_id = j.value("session_id", std::string{});
+    out.access_token = Sensitive<std::string>(detail::str_or(j, "access_token"));
+    out.refresh_token = Sensitive<std::string>(detail::str_or(j, "refresh_token"));
+    out.session_id = detail::str_or(j, "session_id");
     out.expires_in = detail::wire_int_or(j, "expires_in", 0);
 
     // §24.3: the cookie triple arrived on this response and the transport stored
@@ -323,7 +325,7 @@ std::string workspace_body(const Client::Impl& impl,
         // ORGANIZATION guard above is different, and stays: an org is optional.
         body["tenant_slug"] = *impl.tenant_slug;
     }
-    return body.dump();
+    return detail::to_body(body);
 }
 
 }  // namespace
@@ -440,11 +442,11 @@ WebauthnCredential Client::webauthn_register_finish(const Sensitive<std::string>
     }
 
     WebauthnCredential cred;
-    cred.id = j.value("id", std::string{});
-    cred.credential_id = j.value("credential_id", std::string{});
-    cred.name = j.value("name", std::string{});
-    cred.credential_type = j.value("credential_type", std::string{});
-    cred.created_at = j.value("created_at", std::string{});
+    cred.id = detail::str_or(j, "id");
+    cred.credential_id = detail::str_or(j, "credential_id");
+    cred.name = detail::str_or(j, "name");
+    cred.credential_type = detail::str_or(j, "credential_type");
+    cred.created_at = detail::str_or(j, "created_at");
     if (j.contains("last_used_at") && j["last_used_at"].is_string()) {
         cred.last_used_at = j["last_used_at"].get<std::string>();
     }
@@ -467,7 +469,7 @@ WebauthnChallenge Client::webauthn_authenticate_start(
     }
     json body = json::object();
     body["challenge_token"] = detail::reveal(challenge_token);
-    return start(*p_, kAuthStart, body.dump());
+    return start(*p_, kAuthStart, detail::to_body(body));
 }
 
 WebauthnLoginResult Client::webauthn_authenticate_finish(
@@ -507,7 +509,7 @@ WebauthnChallenge Client::webauthn_setup_register_start(
     // token is the credential.
     json body = json::object();
     body["setup_token"] = detail::reveal(setup_token);
-    return start(*p_, kSetupRegisterStart, body.dump(), /*no_stored_cookies=*/true);
+    return start(*p_, kSetupRegisterStart, detail::to_body(body), /*no_stored_cookies=*/true);
 }
 
 LoginResult Client::webauthn_setup_register_finish(const Sensitive<std::string>& setup_token,

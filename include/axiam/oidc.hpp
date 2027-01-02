@@ -53,6 +53,7 @@
 
 #include "axiam/errors.hpp"
 #include "axiam/sensitive.hpp"
+#include "axiam/uma.hpp"
 
 namespace axiam {
 
@@ -445,6 +446,14 @@ struct OidcTokenSet {
     std::optional<IdTokenClaims> id_claims;
 };
 
+/// The `cnf` member of an introspection answer (RFC 8705 §3.3, RFC 9449 §6.1): the token is
+/// sender-constrained. Present with neither member set means a constraint this SDK cannot
+/// name: refuse the token.
+struct IntrospectionConfirmation {
+    std::optional<std::string> x5t_s256;  ///< `x5t#S256`
+    std::optional<std::string> jkt;
+};
+
 /// RFC 7662 introspection result (§12.1).
 ///
 /// `active` is the only field guaranteed present — an inactive token answers
@@ -461,6 +470,12 @@ struct IntrospectionResult {
     std::optional<std::string> jwt_id;
     std::optional<std::int64_t> expires_at;
     std::optional<std::int64_t> issued_at;
+    /// Contract 1.77. Engaged when the token is bound, and then it is **not** a bearer token:
+    /// apply §10.1 rule 9 before you accept it (require `x5t_s256` to equal the thumbprint of
+    /// the certificate presented to you, and refuse any other shape).
+    std::optional<IntrospectionConfirmation> cnf;
+    /// Contract 1.77. The entries of a permission token. Empty is not absent.
+    std::optional<std::vector<UmaRptPermission>> permissions;
 };
 
 /// `POST /api/v1/auth/federation/oidc/start` (§12.1) — where to send the user

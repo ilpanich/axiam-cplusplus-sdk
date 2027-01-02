@@ -71,6 +71,9 @@ std::shared_ptr<FakeState> router_for(bool org_level, const std::vector<std::str
         if (req.url.find("/auth/logout") != std::string::npos) {
             return json_response(204, "");
         }
+        if (req.url.find("/check/batch") != std::string::npos) {
+            return json_response(200, R"({"results":[{"allowed":true}]})");
+        }
         return json_response(status, resp_body);
     };
     return st;

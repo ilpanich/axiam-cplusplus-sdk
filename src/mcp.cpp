@@ -341,7 +341,14 @@ bool is_metadata_document_request(const std::optional<McpChallenges>& challenges
     if (method != "GET" && method != "HEAD") return false;
     const auto end = path.find_first_of("?#");
     const std::string bare_path = (end == std::string::npos) ? path : path.substr(0, end);
-    return bare_path == challenges->metadata_path;
+    // Only a well-known path is ever exempted from authentication: a configured URL that
+    // points anywhere else is announced, and its path stays protected (§28.3 rule 2).
+    const std::string well_known = "/.well-known/oauth-protected-resource";
+    const std::string& path_of_document = challenges->metadata_path;
+    if (path_of_document != well_known && path_of_document.rfind(well_known + "/", 0) != 0) {
+        return false;
+    }
+    return bare_path == path_of_document;
 }
 
 void check_mcp_configuration_matches(const std::optional<McpChallenges>& challenges,

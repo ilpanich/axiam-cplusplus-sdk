@@ -270,7 +270,7 @@ AXIAM_TEST("§34.2 P11 / A6: only a request the SDK itself repeats is marked rep
         if (req.url.find("/auth/logout") != std::string::npos) {
             return axtest::json_response(204, "");
         }
-        return axtest::json_response(200, R"({"allowed":true,"results":[]})");
+        return axtest::json_response(200, R"({"allowed":true,"results":[{"allowed":true}]})");
     };
     Client c = Client::builder()
                    .base_url("https://iam.example.com")

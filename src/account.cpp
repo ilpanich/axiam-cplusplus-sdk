@@ -6,6 +6,7 @@
 // both unreachable.
 #include "numeric_date.hpp"
 #include "axiam/account.hpp"
+#include "json_safe.hpp"
 
 #include <cstdio>
 #include <mutex>
@@ -63,12 +64,12 @@ MfaEnrollment read_enrollment(const HttpResponse& resp) {
                            "malformed_body");
     }
     MfaEnrollment enrollment;
-    enrollment.secret_base32 = Sensitive<std::string>(j.value("secret_base32", std::string{}));
+    enrollment.secret_base32 = Sensitive<std::string>(detail::str_or(j, "secret_base32"));
     // §25.3: the URI CONTAINS the secret, so it is wrapped too. Wrapping the
     // bare secret and leaving this one a plain string wraps nothing — the URI is
     // the field that actually gets logged, because it is the one the caller
     // passes to a QR renderer.
-    enrollment.totp_uri = Sensitive<std::string>(j.value("totp_uri", std::string{}));
+    enrollment.totp_uri = Sensitive<std::string>(detail::str_or(j, "totp_uri"));
     return enrollment;
 }
 
@@ -83,7 +84,7 @@ void adopt_completed_session(Client::Impl& impl, const Client::Impl::SignIn& sig
         // §9 rule 10: an answer that cannot be read yields no session.
         throw NetworkError("sign-in: the response body is not a JSON object", "malformed_body");
     }
-    result.session_id = j.value("session_id", std::string{});
+    result.session_id = detail::str_or(j, "session_id");
     result.expires_in = detail::wire_int_or(j, "expires_in", 0);
     // §5.2 / §5.2.2 / §5.2.3: one reader for every completion, so the
     // principal it establishes carries the same flag and the same scope, and
@@ -138,12 +139,12 @@ bool Client::mfa_confirm(const std::string& totp_code,
     body["totp_code"] = totp_code;
     // §5.2 rule 4: present only when the caller gave one.
     if (current_password) body["current_password"] = current_password->expose();
-    const HttpResponse resp = post(*p_, kMfaConfirm, body.dump());
+    const HttpResponse resp = post(*p_, kMfaConfirm, detail::to_body(body));
     const json j = json::parse(resp.body, nullptr, false);
     // The SERVER's answer, not the status code: a 200 that says
     // `mfa_enabled: false` is a successful call reporting a factor that did not
     // turn on, and collapsing the two loses that.
-    return !j.is_discarded() && j.value("mfa_enabled", false);
+    return !j.is_discarded() && detail::bool_or(j, "mfa_enabled");
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +158,7 @@ MfaEnrollment Client::mfa_setup_enroll(const Sensitive<std::string>& setup_token
     // unreachable.
     json body = json::object();
     body["setup_token"] = detail::reveal(setup_token);
-    return read_enrollment(post(*p_, kMfaSetupEnroll, body.dump()));
+    return read_enrollment(post(*p_, kMfaSetupEnroll, detail::to_body(body)));
 }
 
 LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
@@ -172,7 +173,7 @@ LoginResult Client::mfa_setup_confirm(const Sensitive<std::string>& setup_token,
     json body = json::object();
     body["setup_token"] = detail::reveal(setup_token);
     body["totp_code"] = totp_code;
-    const HttpResponse resp = p_->send_in(sign_in.session, "POST", kMfaSetupConfirm, body.dump());
+    const HttpResponse resp = p_->send_in(sign_in.session, "POST", kMfaSetupConfirm, detail::to_body(body));
     p_->ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
 
@@ -191,7 +192,7 @@ void Client::verify_email(const Sensitive<std::string>& token, const std::string
     // query-parameter convention does not reach it, and putting it in the query
     // earns a 400 that reads like a bad token.
     body["tenant_id"] = tenant_id;
-    post(*p_, kVerifyEmail, body.dump());
+    post(*p_, kVerifyEmail, detail::to_body(body));
 }
 
 void Client::resend_verification(const std::string& email, const std::string& tenant_id) {
@@ -199,7 +200,7 @@ void Client::resend_verification(const std::string& email, const std::string& te
     json body = json::object();
     body["email"] = email;
     body["tenant_id"] = tenant_id;
-    post(*p_, kResendVerification, body.dump());
+    post(*p_, kResendVerification, detail::to_body(body));
 }
 
 void Client::resend_own_verification() {
@@ -253,7 +254,7 @@ void Client::request_password_reset(const PasswordResetRequest& request) {
     }
     // §25.4: the server answers identically whether or not the address exists,
     // and nothing here tells the two apart.
-    post(*p_, kReset, body.dump());
+    post(*p_, kReset, detail::to_body(body));
 }
 
 PasswordResetContext Client::password_reset_context(const Sensitive<std::string>& token) {
@@ -315,7 +316,7 @@ void Client::confirm_password_reset(const PasswordResetConfirmation& confirmatio
         }
         body["opaque"] = opaque;
     }
-    post(*p_, kResetConfirm, body.dump());
+    post(*p_, kResetConfirm, detail::to_body(body));
 }
 
 }  // namespace axiam

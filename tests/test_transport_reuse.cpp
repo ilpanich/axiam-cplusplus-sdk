@@ -150,7 +150,12 @@ struct KeepAliveServer {
                 }
                 requests.fetch_add(1);
 
-                const std::string body = R"({"allowed":true})";
+                std::string body = R"({"allowed":true})";
+                if (head.find("/check/batch") != std::string::npos) {
+                    body = R"({"results":[{"allowed":true})";  // one per check sent
+                    for (int i = 1; i < 100; ++i) body += R"(,{"allowed":true})";
+                    body += "]}";
+                }
                 std::string resp = "HTTP/1.1 200 OK\r\n";
                 resp += "Content-Type: application/json\r\n";
                 resp += "Content-Length: " + std::to_string(body.size()) + "\r\n";
@@ -238,8 +243,8 @@ AXIAM_TEST("I11: a large POST body carries no Expect: 100-continue header") {
     // suppression in the transport this request goes out with
     // `Expect: 100-continue` and stalls waiting for an interim response.
     std::vector<AccessCheck> checks;
-    const std::string long_id(1100, 'r');
-    for (int i = 0; i < 1024; ++i) {
+    const std::string long_id(11000, 'r');
+    for (int i = 0; i < 100; ++i) {
         AccessCheck chk;
         chk.action = "read";
         chk.resource_id = long_id + std::to_string(i);

@@ -38,6 +38,7 @@
 #include "decision_memo.hpp"
 #include "refresh_guard.hpp"
 #include "retry.hpp"
+#include "json_safe.hpp"
 
 namespace axiam {
 
@@ -568,7 +569,7 @@ struct Client::Impl {
             json j = parse();
             std::optional<std::string> action;
             std::optional<std::string> resource;
-            std::string msg = j.value("message", std::string("authorization denied"));
+            std::string msg = detail::str_or(j, "message", "authorization denied");
             if (j.contains("action") && j["action"].is_string()) action = j["action"].get<std::string>();
             if (j.contains("resource_id") && j["resource_id"].is_string())
                 resource = j["resource_id"].get<std::string>();
@@ -851,7 +852,7 @@ struct Client::Impl {
         // slug-only-configured client still sends a valid UUID; fall back
         // to a UUID-form construction option.
         body["org_id"] = org.value_or(org_id.value_or(""));
-        return build_request_locked(s, "POST", "/api/v1/auth/refresh", body.dump());
+        return build_request_locked(s, "POST", "/api/v1/auth/refresh", detail::to_body(body));
     }
 };
 

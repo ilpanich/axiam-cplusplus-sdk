@@ -20,6 +20,16 @@ Contract 1.77.
   the handler: one with a `timeout_ms` runs on its own thread and is no longer waited for after
   it. What it captures must stay alive until it ends. New `ReactorConfig::on_warning`.
 - The sample reactor denies a `grant.pre_assign` whose `grantee_kind` it does not know.
+- The vendored JSON library's exception no longer leaves the SDK. A caller string that is not
+  valid UTF-8 is a `NetworkError` before any request, and an answer of the wrong shape reads
+  as absent members (a decision: a denial).
+- `batch_check` throws `NetworkError` when the answer does not hold one result per check,
+  where it returned an empty or short vector.
+- A `*_register_finish` response with text after a NUL is refused.
+- Only a `resource_metadata_url` path that is `/.well-known/oauth-protected-resource`, or lies
+  under it, is exempted by `is_metadata_document_request`; any other path stays protected.
+- `IntrospectionResult` has `cnf` and `permissions` (§12.1). A token whose `cnf` is set is not a
+  bearer token.
 - **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
   `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
   endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and

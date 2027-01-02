@@ -103,7 +103,7 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed", "jws", "url_policy",
+        "reactor_events", "revocation_feed", "jws", "url_policy", "introspection",
         "manifest_grants", "dpop_algorithms",
         // pending
         "authz_limits", "management_ids", "second_factor", "introspection",
@@ -396,6 +396,56 @@ AXIAM_TEST("conformance url_policy: every endpoint a discovery document names") 
         AXIAM_REQUIRE_THROWS_AS(client.uma_discover(), axiam::AuthError);
         for (const std::string& url : asked) {
             AXIAM_CHECK(url.find("https://iam.example.test/.well-known/") == 0);
+        }
+    }
+}
+
+AXIAM_TEST("conformance introspection: cnf, aud and permissions, absent and empty") {
+    for (const json& c : group("introspection").at("cases")) {
+        const std::string name = c.at("name").get<std::string>();
+        const std::string answer = c.at("body").dump();
+        auto client =
+            axiam::Client::builder()
+                .base_url("https://iam.example.test")
+                .tenant_id("11111111-1111-1111-1111-111111111111")
+                .oidc_client_id("portal")
+                .oidc_client_secret("s")
+                .transport([&answer](const axiam::HttpRequest& req) {
+                    axiam::HttpResponse r;
+                    r.status = 200;
+                    r.body = req.url.find("/.well-known/") == std::string::npos
+                                 ? answer
+                                 : json{{"issuer", "https://iam.example.test"},
+                                        {"authorization_endpoint", "https://iam.example.test/a"},
+                                        {"token_endpoint", "https://iam.example.test/t"},
+                                        {"introspection_endpoint", "https://iam.example.test/i"},
+                                        {"jwks_uri", "https://iam.example.test/jwks"}}
+                                       .dump();
+                    return r;
+                })
+                .build();
+        const axiam::IntrospectionResult result =
+            client.introspect(axiam::Sensitive<std::string>("t"));
+
+        // What the typed result says, written back in the wire's words.
+        json seen = json::object();
+        if (result.cnf) {
+            seen["cnf"] = json::object();
+            if (result.cnf->x5t_s256) seen["cnf"]["x5t#S256"] = *result.cnf->x5t_s256;
+            if (result.cnf->jkt) seen["cnf"]["jkt"] = *result.cnf->jkt;
+        }
+        if (result.audience) seen["aud"] = *result.audience;
+        if (result.permissions) {
+            seen["permissions"] = json::array();
+            for (const auto& p : *result.permissions) {
+                seen["permissions"].push_back({{"resource_id", p.resource_id},
+                                               {"resource_scopes", p.resource_scopes},
+                                               {"exp", p.exp}});
+            }
+        }
+        AXIAM_CHECK_IMPL(seen == c.at("present"), false, name + ": " + seen.dump());
+        for (const json& absent : c.at("absent")) {
+            AXIAM_CHECK_IMPL(!seen.contains(absent.get<std::string>()), false, name);
         }
     }
 }

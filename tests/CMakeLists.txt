@@ -168,6 +168,7 @@ add_executable(axiam_cpp_tests
   test_reactor.cpp
   # CONTRACT.md §34.21 (contract 1.77): the shared conformance vectors.
   test_conformance_vectors.cpp
+  test_contract_177.cpp
   test_integration_curl.cpp
   test_transport_concurrency.cpp
   test_transport_reuse.cpp

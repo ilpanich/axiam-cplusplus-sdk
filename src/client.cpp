@@ -1,6 +1,7 @@
 #include <openssl/crypto.h>
 
 #include "axiam/client.hpp"
+#include "json_safe.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -371,10 +372,10 @@ void read_principal_scope(const json& u, UserInfo& info) {
 
 UserInfo parse_user(const json& u) {
     UserInfo info;
-    info.id = u.value("id", "");
-    info.username = u.value("username", "");
-    info.email = u.value("email", "");
-    info.tenant_id = u.value("tenant_id", "");
+    info.id = detail::str_or(u, "id");
+    info.username = detail::str_or(u, "username");
+    info.email = detail::str_or(u, "email");
+    info.tenant_id = detail::str_or(u, "tenant_id");
     if (u.contains("org_slug") && u["org_slug"].is_string())
         info.org_slug = u["org_slug"].get<std::string>();
     if (u.contains("tenant_slug") && u["tenant_slug"].is_string())
@@ -396,7 +397,7 @@ using detail::parse_user;
 
 AccessDecision parse_decision(const json& d) {
     AccessDecision dec;
-    dec.allowed = d.value("allowed", false);
+    dec.allowed = detail::bool_or(d, "allowed");  // anything else denies
     if (d.contains("reason") && d["reason"].is_string()) dec.reason = d["reason"].get<std::string>();
     // §11 rule 9. Copied verbatim, with no validation against the three known
     // codes: an unrecognised code must reach the caller, and a server that omits
@@ -410,10 +411,10 @@ AccessDecision parse_decision(const json& d) {
 // `mfa_required`, stops short of a session and carries the challenge instead.
 // Returns false, leaving `result` untouched, when the answer is not that branch.
 bool read_mfa_challenge(const HttpResponse& resp, const json& j, LoginResult& result) {
-    if (resp.status != 202 && (j.is_discarded() || !j.value("mfa_required", false))) return false;
+    if (resp.status != 202 && (j.is_discarded() || !detail::bool_or(j, "mfa_required"))) return false;
     result.mfa_required = true;
     if (!j.is_discarded()) {
-        result.challenge_token = Sensitive<std::string>(j.value("challenge_token", std::string{}));
+        result.challenge_token = Sensitive<std::string>(detail::str_or(j, "challenge_token"));
         if (j.contains("available_methods") && j["available_methods"].is_array()) {
             for (const auto& m : j["available_methods"]) {
                 if (m.is_string()) result.available_methods.push_back(m.get<std::string>());
@@ -428,11 +429,11 @@ bool read_mfa_challenge(const HttpResponse& resp, const json& j, LoginResult& re
 /// mfa_setup_confirm.
 bool read_mfa_setup(const HttpResponse& resp, const json& j, LoginResult& result) {
     if (resp.status != 403 || j.is_discarded() || !j.is_object() ||
-        !j.value("mfa_setup_required", false)) {
+        !detail::bool_or(j, "mfa_setup_required")) {
         return false;
     }
     result.mfa_setup_required = true;
-    result.setup_token = Sensitive<std::string>(j.value("setup_token", std::string{}));
+    result.setup_token = Sensitive<std::string>(detail::str_or(j, "setup_token"));
     return true;
 }
 
@@ -458,7 +459,7 @@ LoginResult password_login(Client::Impl& impl, const Client::Impl::SignIn& sign_
     // into an AuthzError with the body discarded — leaving the caller with a
     // generic denial and no setup token to act on. Every other status still goes
     // through the same mapping, below.
-    HttpResponse resp = impl.send_in(sign_in.session, "POST", "/api/v1/auth/login", body.dump());
+    HttpResponse resp = impl.send_in(sign_in.session, "POST", "/api/v1/auth/login", detail::to_body(body));
     impl.ensure_still_wanted(sign_in);
     auto j = json::parse(resp.body, nullptr, false);
 
@@ -569,7 +570,7 @@ json opaque_start(Client::Impl& impl, const std::shared_ptr<detail::Session>& se
     // meaning on these endpoints ("this tenant has OPAQUE disabled"), and
     // execute()'s raise_for_status would collapse it into the same NetworkError
     // every other 4xx produces.
-    const Sensitive<std::string> wire(body.dump());
+    const Sensitive<std::string> wire(detail::to_body(body));
     for (const char* name : {"ke1", "registration_request"}) {
         if (body.contains(name)) wipe_member(body, name);
     }
@@ -678,7 +679,7 @@ LoginResult Client::login_opaque(const std::string& username_or_email,
     json finish_body;
     finish_body["opaque_session"] = started.opaque_session;
     finish_body["ke3"] = std::move(ke3);
-    const Sensitive<std::string> wire(finish_body.dump());
+    const Sensitive<std::string> wire(detail::to_body(finish_body));
     wipe_member(finish_body, "ke3");
 
     HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/opaque/login/finish",
@@ -776,7 +777,7 @@ LoginResult Client::verify_mfa(const std::string& challenge_token, const std::st
     body["challenge_token"] = challenge_token;
     body["totp_code"] = totp_code;
     HttpResponse resp = p_->send_in(sign_in.session, "POST", "/api/v1/auth/mfa/verify",
-                                    body.dump());
+                                    detail::to_body(body));
     p_->ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     LoginResult result;
@@ -1023,7 +1024,7 @@ AccessDecision Client::check_access(const std::string& action, const std::string
     body["resource_id"] = resource_id;
     if (scope) body["scope"] = *scope;
     if (subject_id) body["subject_id"] = *subject_id;
-    HttpResponse resp = p_->execute_retrying("check_access", "/api/v1/authz/check", body.dump());
+    HttpResponse resp = p_->execute_retrying("check_access", "/api/v1/authz/check", detail::to_body(body));
     auto j = json::parse(resp.body, nullptr, false);
     if (j.is_discarded()) return AccessDecision{};
     AccessDecision decision = parse_decision(j);
@@ -1066,12 +1067,16 @@ std::vector<AccessDecision> Client::batch_check(const std::vector<AccessCheck>& 
     // composite result). §17 says nothing about batch, so this SDK does the
     // conservative thing rather than inventing semantics.
     HttpResponse resp =
-        p_->execute_retrying("batch_check", "/api/v1/authz/check/batch", body.dump());
-    std::vector<AccessDecision> out;
-    auto j = json::parse(resp.body, nullptr, false);
-    if (!j.is_discarded() && j.contains("results") && j["results"].is_array()) {
-        for (const auto& r : j["results"]) out.push_back(parse_decision(r));
+        p_->execute_retrying("batch_check", "/api/v1/authz/check/batch", detail::to_body(body));
+    const auto j = json::parse(resp.body, nullptr, false);
+    const auto results = j.find("results");
+    // One decision per check, or none at all: a caller reads them by position.
+    if (results == j.end() || !results->is_array() || results->size() != checks.size()) {
+        throw NetworkError("batch_check: the answer does not hold one result per check",
+                           "malformed_body");
     }
+    std::vector<AccessDecision> out;
+    for (const auto& r : *results) out.push_back(parse_decision(r));
     return out;
 }
 
@@ -1172,8 +1177,8 @@ DeviceAuth Client::authenticate_device() {
             "malformed_body");
     }
     DeviceAuth da;
-    da.access_token = Sensitive<std::string>(j.value("access_token", ""));
-    da.token_type = j.value("token_type", "");
+    da.access_token = Sensitive<std::string>(detail::str_or(j, "access_token"));
+    da.token_type = detail::str_or(j, "token_type");
     da.expires_in = detail::wire_int_or(j, "expires_in", 0);
     // Rule 6: adopted as this client's credential, exactly as login() adopts
     // a session -- subsequent calls present it as `Authorization: Bearer`
@@ -1401,7 +1406,7 @@ UmaConfiguration Client::uma_discover() {
     }
 
     UmaConfiguration cfg;
-    cfg.issuer = j.value("issuer", std::string{});
+    cfg.issuer = detail::str_or(j, "issuer");
     cfg.token_endpoint = j["token_endpoint"].get<std::string>();
     cfg.permission_endpoint = j["permission_endpoint"].get<std::string>();
     cfg.resource_registration_endpoint = j["resource_registration_endpoint"].get<std::string>();
@@ -1437,7 +1442,7 @@ UmaResourceSet Client::uma_register_resource(const Sensitive<std::string>& pat,
     const UmaConfiguration cfg = uma_discover();
     HttpResponse resp = p_->uma_protection_request(
         "POST", cfg.resource_registration_endpoint, pat,
-        resource_set_to_wire(name, type, resource_scopes).dump());
+        detail::to_body(resource_set_to_wire(name, type, resource_scopes)));
     return resource_set_from_wire(parse_or_object(resp.body));
 }
 
@@ -1459,7 +1464,7 @@ UmaResourceSet Client::uma_update_resource(const Sensitive<std::string>& pat,
     // §20.2 rule 8: exactly the scopes given, with no read first.
     HttpResponse resp = p_->uma_protection_request(
         "PUT", cfg.resource_registration_endpoint + "/" + percent_encode(id), pat,
-        resource_set_to_wire(name, type, resource_scopes).dump());
+        detail::to_body(resource_set_to_wire(name, type, resource_scopes)));
     return resource_set_from_wire(parse_or_object(resp.body));
 }
 
@@ -1496,7 +1501,7 @@ Sensitive<std::string> Client::uma_request_ticket(
     }
 
     HttpResponse resp =
-        p_->uma_protection_request("POST", cfg.permission_endpoint, pat, body.dump());
+        p_->uma_protection_request("POST", cfg.permission_endpoint, pat, detail::to_body(body));
     const json j = parse_or_object(resp.body);
     if (!j.contains("ticket") || !j["ticket"].is_string() ||
         j["ticket"].get<std::string>().empty()) {
@@ -1608,7 +1613,7 @@ RequestingPartyToken Client::uma_exchange_ticket(const UmaExchangeTicketParams& 
     }
     RequestingPartyToken rpt;
     rpt.access_token = Sensitive<std::string>(j["access_token"].get<std::string>());
-    rpt.token_type = j.value("token_type", std::string("Bearer"));
+    rpt.token_type = detail::str_or(j, "token_type", "Bearer");
     rpt.expires_in = static_cast<long>(detail::wire_int_or(j, "expires_in", 0));
     // §20.2 rule 5: any refresh_token the server sent is ignored — there is no
     // member for it, and synthesising one would let an RPT outlive its ticket.

@@ -1,6 +1,7 @@
 // The one §27 wire path -- see management_transport.hpp.
 
 #include "management_transport.hpp"
+#include "json_safe.hpp"
 
 #include <cctype>
 #include <chrono>
@@ -222,7 +223,7 @@ HttpResponse Transport::exchange(const std::string& operation,
     }
 
     const std::string path = with_query(substitute(path_template, values), query);
-    const std::string payload = body ? body->dump() : std::string{};
+    const std::string payload = body ? detail::to_body(*body) : std::string{};
 
     // Rule 8: a GET is the only method §16 may replay. Everything else may already have
     // been applied server-side, and no client can tell from a transport failure. A 4xx

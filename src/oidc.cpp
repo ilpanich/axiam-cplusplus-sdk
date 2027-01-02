@@ -30,6 +30,7 @@
 #include "numeric_date.hpp"
 #include "uri_text.hpp"
 #include "url_origin.hpp"
+#include "json_safe.hpp"
 
 namespace axiam {
 namespace {
@@ -625,10 +626,10 @@ OidcConfiguration Client::oidc_discover() {
     const json j = parse_or_object(resp.body);
 
     OidcConfiguration cfg;
-    cfg.issuer = j.value("issuer", "");
-    cfg.authorization_endpoint = j.value("authorization_endpoint", "");
-    cfg.token_endpoint = j.value("token_endpoint", "");
-    cfg.jwks_uri = j.value("jwks_uri", "");
+    cfg.issuer = detail::str_or(j, "issuer");
+    cfg.authorization_endpoint = detail::str_or(j, "authorization_endpoint");
+    cfg.token_endpoint = detail::str_or(j, "token_endpoint");
+    cfg.jwks_uri = detail::str_or(j, "jwks_uri");
     // The four §12 cannot work without. The optional endpoints stay unset and
     // the operations that need them say so by name — a server without an
     // `end_session_endpoint` should fail at logout_url(), not at discovery,
@@ -1433,6 +1434,25 @@ IntrospectionResult Client::introspect(const Sensitive<std::string>& token,
     r.jwt_id = opt_string(j, "jti");
     r.expires_at = opt_time(j, "exp");
     r.issued_at = opt_time(j, "iat");
+    // Present and not null engages the member, whatever it holds: a `cnf` that cannot be
+    // read still means "not a bearer token", and an empty list is not "no permissions".
+    if (const auto cnf = j.find("cnf"); cnf != j.end() && !cnf->is_null()) {
+        r.cnf.emplace();
+        r.cnf->x5t_s256 = opt_string(*cnf, "x5t#S256");
+        r.cnf->jkt = opt_string(*cnf, "jkt");
+    }
+    if (const auto list = j.find("permissions"); list != j.end() && !list->is_null()) {
+        r.permissions.emplace();
+        for (const auto& entry : *list) {
+            const auto exp = opt_time(entry, "exp");
+            if (!entry.is_object() || !exp) continue;
+            UmaRptPermission permission;
+            permission.resource_id = detail::str_or(entry, "resource_id");
+            permission.resource_scopes = string_array(entry, "resource_scopes");
+            permission.exp = static_cast<long>(*exp);
+            r.permissions->push_back(std::move(permission));
+        }
+    }
     return r;
 }
 
@@ -1486,7 +1506,7 @@ SsoStartResult federation_start(Client::Impl& impl, const char* path,
     // redirect_uri's ORIGIN. execute() puts that on §2's NetworkError row — the
     // configuration error — as distinct from the AuthError a 401 gets, and with
     // allow_refresh false it is issued exactly once.
-    const HttpResponse resp = impl.execute("POST", path, body.dump(), /*allow_refresh=*/false);
+    const HttpResponse resp = impl.execute("POST", path, detail::to_body(body), /*allow_refresh=*/false);
     const json j = parse_or_object(resp.body);
     SsoStartResult r;
     const auto url = opt_string(j, "authorize_url");
@@ -1544,7 +1564,7 @@ SsoCompleteResult Client::sso_complete(const std::string& code, const std::strin
     body["state"] = state;
 
     const HttpResponse resp = p_->send_in(sign_in.session, "POST",
-                                          "/api/v1/auth/federation/oidc/callback", body.dump());
+                                          "/api/v1/auth/federation/oidc/callback", detail::to_body(body));
     p_->ensure_still_wanted(sign_in);
     if (resp.status < 200 || resp.status >= 300) Client::Impl::raise_for_status(resp);
     const json j = parse_or_object(resp.body);
@@ -1691,7 +1711,7 @@ SsoCompleteResult Client::sso_complete_oauth2(const std::string& code, const std
     body["state"] = state;
     body["code"] = code;
 
-    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/oauth2/callback", body.dump(),
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/oauth2/callback", detail::to_body(body),
                                "sso complete oauth2");
 }
 
@@ -1708,7 +1728,7 @@ SsoCompleteResult Client::sso_complete_handoff(const std::string& code) {
     // §12.1 note 12: a 401 is TERMINAL — unknown, expired and already-redeemed
     // answer alike and the code is spent either way — so this is issued exactly
     // once and never retried.
-    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/handoff", body.dump(),
+    return complete_federation(*p_, sign_in, "/api/v1/auth/federation/handoff", detail::to_body(body),
                                "sso complete handoff");
 }
 
@@ -2471,7 +2491,7 @@ std::string ClientRegistration::update_body() const {
         if (!jwks.is_discarded()) body["jwks"] = std::move(jwks);
     }
     if (jwks_uri) body["jwks_uri"] = *jwks_uri;
-    return body.dump();
+    return detail::to_body(body);
 }
 
 ClientRegistration Client::read_client_registration(
@@ -2593,8 +2613,8 @@ Sensitive<std::string> signed_ciba_request(const CibaInitiateParams& params,
     json header{{"alg", detail::jose::alg_name(key.alg())}};
     if (signer.kid()) header["kid"] = *signer.kid();
 
-    std::string jws = detail::jose::b64url_encode(header.dump()) + "." +
-                      detail::jose::b64url_encode(claims.dump());
+    std::string jws = detail::jose::b64url_encode(detail::to_body(header)) + "." +
+                      detail::jose::b64url_encode(detail::to_body(claims));
     const auto signature = key.sign(jws);
     if (!signature) {
         throw NetworkError("ciba_initiate: the signed request could not be signed", "sign_failure");

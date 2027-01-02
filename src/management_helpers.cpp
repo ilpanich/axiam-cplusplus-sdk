@@ -12,6 +12,7 @@
 
 #include "axiam/management_models.hpp"
 #include "management_checks.hpp"
+#include "json_safe.hpp"
 
 namespace axiam::management {
 
@@ -152,7 +153,7 @@ ScimTargetInput ScimTargetResponse::to_input() const {
 ScimTargetAuth ScimTargetAuth::bearer() {
     ScimTargetAuth out;
     out.type = "bearer";
-    out.raw = nlohmann::json{{"type", out.type}}.dump();
+    out.raw = detail::to_body(nlohmann::json{{"type", out.type}});
     return out;
 }
 
@@ -164,21 +165,21 @@ ScimTargetAuth ScimTargetAuth::oauth2_client_credentials(std::string token_url,
     nlohmann::json j{{"type", out.type}, {"token_url", std::move(token_url)},
                      {"client_id", std::move(client_id)}};
     if (scope) j["scope"] = std::move(*scope);
-    out.raw = j.dump();
+    out.raw = detail::to_body(j);
     return out;
 }
 
 ScimTargetScope ScimTargetScope::all_users() {
     ScimTargetScope out;
     out.type = "all_users";
-    out.raw = nlohmann::json{{"type", out.type}}.dump();
+    out.raw = detail::to_body(nlohmann::json{{"type", out.type}});
     return out;
 }
 
 ScimTargetScope ScimTargetScope::groups(std::vector<std::string> group_ids) {
     ScimTargetScope out;
     out.type = "groups";
-    out.raw = nlohmann::json{{"type", out.type}, {"group_ids", std::move(group_ids)}}.dump();
+    out.raw = detail::to_body(nlohmann::json{{"type", out.type}, {"group_ids", std::move(group_ids)}});
     return out;
 }
 
