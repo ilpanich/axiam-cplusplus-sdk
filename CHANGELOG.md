@@ -20,6 +20,12 @@ Contract 1.77.
   the handler: one with a `timeout_ms` runs on its own thread and is no longer waited for after
   it. What it captures must stay alive until it ends. New `ReactorConfig::on_warning`.
 - The sample reactor denies a `grant.pre_assign` whose `grantee_kind` it does not know.
+- **Breaking.** `https` only, for every address a request is sent to (§6): the base URL of
+  `Client`, `JwksVerifier` and `RevocationFeed`, the SSF receiver's key source, and the
+  endpoints OIDC and UMA discovery name. `http` remains for `localhost`, `127.0.0.0/8` and
+  `[::1]`. An address that does not parse or has no host, such as `https://`, is refused too.
+  `JwksVerifier` and `RevocationFeed` now throw `std::invalid_argument` where they took any
+  string.
 - ES384 (ECDSA P-384) is accepted beside EdDSA for access, ID, logout and security event
   tokens. The key's type decides the algorithm and the token's header must agree; a JWKS key of
   another type, curve or length, a point off the curve, or a contradicting `alg` is skipped.

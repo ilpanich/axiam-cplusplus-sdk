@@ -103,10 +103,10 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events", "revocation_feed", "jws",
+        "reactor_events", "revocation_feed", "jws", "url_policy",
         "manifest_grants", "dpop_algorithms",
         // pending
-        "url_policy", "authz_limits", "management_ids", "second_factor", "introspection",
+        "authz_limits", "management_ids", "second_factor", "introspection",
         "possession", "guard_input", "mailed_links",
     };
     for (const auto& item : document().at("groups").items()) {
@@ -310,5 +310,92 @@ AXIAM_TEST("conformance jws: access, ID, logout and security event tokens") {
         const std::string name = c.at("name").get<std::string>();
         AXIAM_CHECK_IMPL(accepts_token(g, c, server) == accept, false,
                          name + (accept ? " was refused" : " was accepted"));
+    }
+}
+
+AXIAM_TEST("conformance url_policy: every option that takes an address") {
+    const axiam::Transport silent = [](const axiam::HttpRequest&) {
+        AXIAM_CHECK(false);  // a refused address is refused before any request
+        return axiam::HttpResponse{};
+    };
+    const auto built = [](const std::function<void()>& build) {
+        try {
+            build();
+            return true;
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+    };
+    const auto client = axiam::Client::builder()
+                            .base_url("https://iam.example.test")
+                            .tenant_slug("acme")
+                            .transport(silent)
+                            .build();
+    for (const json& c : group("url_policy").at("cases")) {
+        const bool accept = expects(c, "accept", "refuse");
+        const std::string url = c.at("url").get<std::string>();
+        const auto check = [&](const char* option, const std::function<void()>& build) {
+            AXIAM_CHECK_IMPL(built(build) == accept, false,
+                             std::string(option) + " " + url +
+                                 (accept ? " was refused" : " was accepted"));
+        };
+        check("Client base_url", [&] {
+            (void)axiam::Client::builder().base_url(url).tenant_slug("acme").transport(silent).build();
+        });
+        check("JwksVerifier base_url", [&] { axiam::JwksVerifier verifier(silent, url); });
+        check("RevocationFeed base_url", [&] { axiam::RevocationFeed feed(silent, url); });
+        for (const bool discovery : {false, true}) {
+            check(discovery ? "SSF discovery_url" : "SSF jwks_uri", [&] {
+                axiam::ssf::SsfReceiverConfig config;
+                config.issuer = "https://iam.example.test";
+                config.audience = "a";
+                config.keys = discovery ? axiam::ssf::SsfKeySource::discovery_url(url)
+                                        : axiam::ssf::SsfKeySource::jwks_uri(url);
+                axiam::ssf::SsfReceiver receiver(client, config);
+            });
+        }
+    }
+}
+
+AXIAM_TEST("conformance url_policy: every endpoint a discovery document names") {
+    // An operation whose endpoint is refused fails before any request to it; the issuer's
+    // scheme is no part of the check.
+    for (const char* refused : {"http://iam.example.test/token", "iam.example.test/token"}) {
+        std::vector<std::string> asked;
+        const axiam::Transport transport = [&asked, refused](const axiam::HttpRequest& req) {
+            asked.push_back(req.url);
+            axiam::HttpResponse r;
+            r.status = 200;
+            r.body = json{{"issuer", "http://iam.example.test"},
+                          {"authorization_endpoint", "https://iam.example.test/authorize"},
+                          {"token_endpoint", refused},
+                          {"permission_endpoint", refused},
+                          {"resource_registration_endpoint", refused},
+                          {"introspection_endpoint", refused},
+                          {"revocation_endpoint", refused},
+                          {"jwks_uri", "https://iam.example.test/jwks"}}
+                         .dump();
+            return r;
+        };
+        auto client = axiam::Client::builder()
+                          .base_url("https://iam.example.test")
+                          .tenant_id("11111111-1111-1111-1111-111111111111")
+                          .oidc_client_id("portal")
+                          .oidc_client_secret("s")
+                          .transport(transport)
+                          .build();
+        axiam::OidcExchangeParams params;
+        params.code = "c";
+        params.code_verifier = axiam::Sensitive<std::string>("v");
+        params.redirect_uri = "https://app.example.test/cb";
+        params.nonce = "n";
+        const axiam::Sensitive<std::string> token("t");
+        AXIAM_REQUIRE_THROWS_AS(client.oidc_exchange(params), axiam::AuthError);
+        AXIAM_REQUIRE_THROWS_AS(client.introspect(token), axiam::AuthError);
+        AXIAM_REQUIRE_THROWS_AS(client.revoke(token), axiam::AuthError);
+        AXIAM_REQUIRE_THROWS_AS(client.uma_discover(), axiam::AuthError);
+        for (const std::string& url : asked) {
+            AXIAM_CHECK(url.find("https://iam.example.test/.well-known/") == 0);
+        }
     }
 }

@@ -158,7 +158,15 @@ void assert_usable_mtls_alias(const std::string& alias, std::string_view replace
 std::optional<std::string> preferred_endpoint(
     const Client::Impl& impl, const OidcConfiguration& config,
     const std::optional<std::string>& (*pick)(const MtlsEndpointAliases&),
-    const std::optional<std::string>& top_level) {
+    const std::optional<std::string>& top_level, const char* member) {
+    // §6: every discovered endpoint is judged by itself, before the first request to it.
+    const auto judged = [member](const std::string& url) {
+        if (!detail::is_secure_or_loopback(url)) {
+            throw AuthError(std::string("oidc discovery: ") + member +
+                            " is not an https URL (CONTRACT.md §6)");
+        }
+        return url;
+    };
     if (impl.presents_client_certificate && config.mtls_endpoint_aliases) {
         const std::optional<std::string>& alias = pick(*config.mtls_endpoint_aliases);
         if (alias && !alias->empty()) {
@@ -167,22 +175,17 @@ std::optional<std::string> preferred_endpoint(
             return alias;
         }
     }
+    if (top_level && !top_level->empty()) return judged(*top_level);
     return top_level;
 }
 
-/// preferred_endpoint() for an always-advertised endpoint.
-std::string preferred_endpoint(const Client::Impl& impl, const OidcConfiguration& config,
-                               const std::optional<std::string>& (*pick)(
-                                   const MtlsEndpointAliases&),
-                               const std::string& top_level) {
-    if (impl.presents_client_certificate && config.mtls_endpoint_aliases) {
-        const std::optional<std::string>& alias = pick(*config.mtls_endpoint_aliases);
-        if (alias && !alias->empty()) {
-            assert_usable_mtls_alias(*alias, top_level);
-            return *alias;
-        }
-    }
-    return top_level;
+/// preferred_endpoint() for the token endpoint, the one a document must always advertise.
+std::string preferred_token_endpoint(const Client::Impl& impl, const OidcConfiguration& config,
+                                     const std::optional<std::string>& (*pick)(
+                                         const MtlsEndpointAliases&)) {
+    const std::optional<std::string> chosen =
+        preferred_endpoint(impl, config, pick, config.token_endpoint, "token_endpoint");
+    return chosen ? *chosen : std::string();
 }
 
 /// The seven aliasable endpoints, as selectors. Naming them as a closed set is
@@ -938,7 +941,7 @@ std::string token_grant(Client::Impl& impl, const OidcConfiguration& config,
                         const std::string& context,
                         std::optional<std::int64_t> deadline = std::nullopt) {
     const std::string url = with_tenant(
-        preferred_endpoint(impl, config, alias_of::token, config.token_endpoint), tenant);
+        preferred_token_endpoint(impl, config, alias_of::token), tenant);
 
     // §12.1 rule 1: form-encoded, not JSON. An SDK that posts JSON here is
     // non-conformant. §12.1 note 8: /oauth2 is unauthenticated, so no
@@ -1410,7 +1413,8 @@ IntrospectionResult Client::introspect(const Sensitive<std::string>& token,
     const std::string body =
         token_admin_call(*p_, config,
                          preferred_endpoint(*p_, config, alias_of::introspection,
-                                            config.introspection_endpoint),
+                                            config.introspection_endpoint,
+                                            "introspection_endpoint"),
                          "/oauth2/introspect", token,
                          token_type_hint, tenant, "introspect", /*retryable=*/true);
 
@@ -1449,7 +1453,8 @@ void Client::revoke(const Sensitive<std::string>& token,
     // throws on one.
     (void)token_admin_call(*p_, config,
                            preferred_endpoint(*p_, config, alias_of::revocation,
-                                              config.revocation_endpoint),
+                                              config.revocation_endpoint,
+                                              "revocation_endpoint"),
                            "/oauth2/revoke", token,
                            token_type_hint, tenant, "revoke", /*retryable=*/false);
 }
@@ -1819,7 +1824,8 @@ DeviceAuthorization Client::device_authorize(std::optional<std::string> scope,
     // certificate. Disengaged at BOTH levels still means "unsupported" — never a
     // cue to build the URL by concatenation (§14.1).
     const std::optional<std::string> device_endpoint = preferred_endpoint(
-        *p_, config, alias_of::device_authorization, config.device_authorization_endpoint);
+        *p_, config, alias_of::device_authorization, config.device_authorization_endpoint,
+        "device_authorization_endpoint");
     if (!device_endpoint) {
         throw NetworkError("the discovery document advertises no device_authorization_endpoint",
                            "missing_endpoint");
@@ -2194,7 +2200,8 @@ PushedAuthorizationRequest Client::oidc_par(const OidcConfiguration& config,
     // certificate. Disengaged at BOTH levels still means "unsupported".
     const std::optional<std::string> par_endpoint =
         preferred_endpoint(*p_, config, alias_of::pushed_authorization_request,
-                           config.pushed_authorization_request_endpoint);
+                           config.pushed_authorization_request_endpoint,
+                           "pushed_authorization_request_endpoint");
     if (!par_endpoint || par_endpoint->empty()) {
         // §12.7.2 rule 1's discipline: never synthesise the URL from the issuer.
         // Client-side, with no wire call — a server that does not advertise the
@@ -2621,7 +2628,7 @@ CibaPollOutcome ciba_poll_once(Client::Impl& impl, const OidcConfiguration& conf
 
     HttpRequest req = oauth_form_request(
         impl,
-        with_tenant(preferred_endpoint(impl, config, alias_of::token, config.token_endpoint),
+        with_tenant(preferred_token_endpoint(impl, config, alias_of::token),
                     tenant),
         form);
 
@@ -2724,7 +2731,8 @@ CibaInitiateResponse Client::ciba_initiate(const CibaInitiateParams& params) {
     // "this server does not support CIBA" — never a path built by concatenation.
     const std::optional<std::string> endpoint =
         preferred_endpoint(*p_, config, alias_of::backchannel_authentication,
-                           config.backchannel_authentication_endpoint);
+                           config.backchannel_authentication_endpoint,
+                           "backchannel_authentication_endpoint");
     if (!endpoint) {
         throw AuthError(
             "the discovery document advertises no backchannel_authentication_endpoint: this "

@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "jose.hpp"
+#include "url_origin.hpp"
 
 namespace axiam {
 namespace {
@@ -50,7 +51,9 @@ RevocationFeed::RevocationFeed(Transport transport, std::string base_url,
     : transport_(std::move(transport)),
       feed_url_(strip_trailing_slash(std::move(base_url)) + kRevocationFeedPath),
       poll_interval_(poll_interval < kMinRevocationPollInterval ? kMinRevocationPollInterval
-                                                                : poll_interval) {}
+                                                                : poll_interval) {
+    detail::require_https(feed_url_, "RevocationFeed: base_url");
+}
 
 RevocationFeed::~RevocationFeed() {
     if (flight_.joinable()) flight_.join();

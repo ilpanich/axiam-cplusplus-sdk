@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "jose.hpp"
+#include "url_origin.hpp"
 
 namespace axiam {
 
@@ -114,6 +115,7 @@ JwksVerifier::JwksVerifier(Transport transport, std::string base_url,
                            std::optional<std::chrono::seconds> cache_ttl, TelemetryHook telemetry)
     : transport_(std::move(transport)), base_url_(std::move(base_url)) {
     while (!base_url_.empty() && base_url_.back() == '/') base_url_.pop_back();
+    detail::require_https(base_url_, "JwksVerifier: base_url");
     if (cache_ttl) {
         configured_ttl_ = clamp_ttl(*cache_ttl);
         effective_ttl_ = *configured_ttl_;

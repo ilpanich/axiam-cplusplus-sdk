@@ -723,11 +723,24 @@ Strict server verification is **always on** (`CURLOPT_SSL_VERIFYPEER=1`,
 `CURLOPT_SSL_VERIFYHOST=2`). There is **no** API to disable it — the only trust
 escape hatch is adding a custom CA.
 
-The base URL must be `https://`: `Client::Builder::build()` throws
-`std::invalid_argument` for a plaintext `http://` base, so a misconfiguration
-cannot silently send credentials, cookies, the CSRF token and the tenant header
-in cleartext. `http://` is accepted only for the loopback development hosts
-`localhost`, `127.0.0.1` and `::1`.
+**`https` only** (§6, contract 1.77, no opt-out). Every address this SDK sends a
+request to must be `https://`; `http://` is accepted only when the host, as
+libcurl's parser reads it, is `localhost`, an address in `127.0.0.0/8` or `[::1]`.
+`Client::Builder::build()`, `JwksVerifier`, `RevocationFeed` and `SsfReceiver`
+throw `std::invalid_argument` naming the option, so a misconfiguration cannot
+send credentials, cookies, the CSRF token or the tenant header in cleartext. An
+endpoint an OIDC, UMA or SSF discovery document names is judged the same way,
+each by itself, and the operation that needs a refused one throws `AuthError` (the
+SSF receiver: `NetworkError`) before any request to it. The browser addresses
+(`authorization_endpoint`, `end_session_endpoint`) are handed to your
+application as the server names them.
+
+**What a custom CA does.** The bundle goes to libcurl as `CURLOPT_CAINFO_BLOB`, in
+place of its default bundle file. Whether the system roots stay trusted beside it
+depends on your libcurl build: one with a built-in CA **directory** (Debian,
+Ubuntu) still reads it, so the bundle is added; one configured with a bundle file
+only trusts **your bundle and nothing else**. If you must reach both public and
+private hosts, put every root you need into the bundle.
 
 ```cpp
 auto client = axiam::Client::builder()

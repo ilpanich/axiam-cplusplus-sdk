@@ -1,19 +1,23 @@
 // The (scheme, host, port) of an absolute URL — what "the same origin" compares.
 //
-// Internal; not installed. Shared by the §28.12 registration helpers (rule 1:
-// the registration URI must be at the configured AXIAM) and the §32.7 receiver
-// (a JWKS or discovery URL must be https unless it is a loopback development
-// host — the same carve-out §6 gives the base URL).
+// Internal; not installed. origin_of() is what the §28.12 registration helpers
+// compare (rule 1: the registration URI must be at the configured AXIAM), and
+// is_secure_or_loopback() is §6's `https` only rule for every address this SDK
+// sends a request to.
 //
-// Deliberately a split, not a parser: nothing here decodes, normalises a path or
-// resolves a relative reference. A URL this cannot split is refused by its
-// caller, which is the right answer for a value about to receive a bearer.
+// origin_of() is deliberately a split, not a parser: nothing in it decodes,
+// normalises a path or resolves a relative reference. A URL it cannot split is
+// refused by its caller.
 
 #ifndef AXIAM_URL_ORIGIN_HPP
 #define AXIAM_URL_ORIGIN_HPP
 
 #include <optional>
+#include <stdexcept>
 #include <string>
+
+#include <arpa/inet.h>
+#include <curl/curl.h>
 
 #include "axiam/transport.hpp"
 
@@ -76,15 +80,56 @@ inline std::optional<Origin> origin_of(const std::string& url) {
     return out;
 }
 
-/// The loopback development hosts §6 lets a base URL use over plain http.
+/// §6's loopback hosts: `localhost` (any case), an IPv4 address in 127.0.0.0/8, `[::1]`.
+/// Nothing that merely looks like one: no name under or containing them, no `0.0.0.0`.
 inline bool is_loopback_host(const std::string& host) {
-    return host == "localhost" || host == "127.0.0.1" || host == "::1";
+    const std::string name = CaseInsensitiveLess::lower(host);
+    if (name == "localhost" || name == "::1" || name == "[::1]") return true;
+    in_addr address{};
+    return ::inet_pton(AF_INET, name.c_str(), &address) == 1 &&
+           (ntohl(address.s_addr) >> 24) == 127;
 }
 
-/// `https`, or `http` on a loopback host — §6's rule for anything this SDK sends
-/// a credential to or trusts a key from.
+/// The same rule over an origin already split out.
 inline bool is_secure_or_loopback(const Origin& o) {
     return o.scheme == "https" || (o.scheme == "http" && is_loopback_host(o.host));
+}
+
+/// CONTRACT.md §6 (contract 1.77): `https`, or `http` on a loopback host, with no opt-out. The
+/// host is the one libcurl's own parser reads, so userinfo never counts as it; a value that
+/// does not parse, or has no host, is refused.
+inline bool is_secure_or_loopback(const std::string& url) {
+    // curl forgives a missing or extra slash; require the authority to be where it is written.
+    const auto sep = url.find("://");
+    if (sep == std::string::npos || sep == 0 || url.find('\0') != std::string::npos) return false;
+    if (url.size() <= sep + 3 || url[sep + 3] == '/') return false;
+
+    CURLU* parsed = ::curl_url();
+    if (parsed == nullptr) return false;
+    const auto part = [parsed](CURLUPart which) {
+        char* value = nullptr;
+        std::string out;
+        if (::curl_url_get(parsed, which, &value, 0) == CURLUE_OK && value != nullptr) out = value;
+        ::curl_free(value);
+        return out;
+    };
+    bool ok = false;
+    if (::curl_url_set(parsed, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK) {
+        const std::string scheme = CaseInsensitiveLess::lower(part(CURLUPART_SCHEME));
+        const std::string host = part(CURLUPART_HOST);
+        ok = !host.empty() && (scheme == "https" || (scheme == "http" && is_loopback_host(host)));
+    }
+    ::curl_url_cleanup(parsed);
+    return ok;
+}
+
+/// The refusal of an address the application configured; `option` names it.
+inline void require_https(const std::string& url, const char* option) {
+    if (!is_secure_or_loopback(url)) {
+        throw std::invalid_argument(std::string(option) +
+                                    " must be an https URL (http only for a loopback host: "
+                                    "localhost, 127.0.0.0/8 or [::1]) (CONTRACT.md §6)");
+    }
 }
 
 }  // namespace axiam::detail

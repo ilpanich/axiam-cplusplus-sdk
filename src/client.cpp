@@ -17,6 +17,7 @@
 #include "axiam/http_curl.hpp"
 #include "axiam/jwks.hpp"
 #include "client_impl.hpp"
+#include "url_origin.hpp"
 #include "jose.hpp"
 #include "decision_memo.hpp"
 #include "refresh_guard.hpp"
@@ -78,53 +79,6 @@ void require_resource_id(const char* operation, const std::string& id) {
         throw std::invalid_argument(std::string(operation) +
                                     ": the resource id must not be empty, \".\" or \"..\"");
     }
-}
-
-/// §6 / SEC-073: refuse a plaintext base URL at construction.
-///
-/// The base URL is concatenated verbatim into every request, so an `http://`
-/// base silently downgrades the whole session — login credentials, the httpOnly
-/// cookie jar, the CSRF token and the tenant header all go out in cleartext,
-/// with strict TLS never getting a chance to apply. Only `https` is accepted,
-/// with the usual loopback carve-out (`localhost`, `127.0.0.1`, `::1`) so local
-/// development against a plaintext dev server still works. Mirrors the Rust
-/// SDK's `ensure_secure_scheme`.
-void ensure_secure_scheme(const std::string& base_url) {
-    const auto scheme_end = base_url.find("://");
-    if (scheme_end == std::string::npos) {
-        throw std::invalid_argument(
-            "AxiamClient: base_url must be an absolute https:// URL");
-    }
-    const std::string scheme = CaseInsensitiveLess::lower(base_url.substr(0, scheme_end));
-    if (scheme == "https") return;
-    if (scheme != "http") {
-        throw std::invalid_argument("AxiamClient: base_url scheme '" + scheme +
-                                    "' is not supported; https:// is required");
-    }
-
-    // http:// — permitted only for loopback development hosts.
-    std::string authority = base_url.substr(scheme_end + 3);
-    const auto path_start = authority.find_first_of("/?#");
-    if (path_start != std::string::npos) authority.erase(path_start);
-    const auto userinfo = authority.rfind('@');
-    if (userinfo != std::string::npos) authority.erase(0, userinfo + 1);
-
-    std::string host;
-    if (!authority.empty() && authority.front() == '[') {  // [::1]:8080
-        const auto close = authority.find(']');
-        if (close != std::string::npos) host = authority.substr(1, close - 1);
-    } else {
-        const auto colon = authority.find(':');
-        host = (colon == std::string::npos) ? authority : authority.substr(0, colon);
-    }
-    host = CaseInsensitiveLess::lower(host);
-
-    if (host == "localhost" || host == "127.0.0.1" || host == "::1") return;
-
-    throw std::invalid_argument(
-        "AxiamClient: refusing a plaintext http:// base_url for host '" + host +
-        "' (CONTRACT §6 requires https; http is allowed only for localhost, "
-        "127.0.0.1 and ::1)");
 }
 
 }  // namespace
@@ -273,7 +227,7 @@ Client Client::Builder::build() {
         throw std::invalid_argument("AxiamClient: base_url is required");
     }
     // §6 / SEC-073: no plaintext transport (loopback dev exception).
-    ensure_secure_scheme(base_url_);
+    detail::require_https(base_url_, "AxiamClient: base_url");
     // §5: tenant context is non-optional. No default tenant.
     if (!tenant_slug_.has_value() && !tenant_id_.has_value()) {
         throw AuthError("AxiamClient: tenant_slug or tenant_id is required (no default tenant)");
@@ -1451,6 +1405,17 @@ UmaConfiguration Client::uma_discover() {
     cfg.token_endpoint = j["token_endpoint"].get<std::string>();
     cfg.permission_endpoint = j["permission_endpoint"].get<std::string>();
     cfg.resource_registration_endpoint = j["resource_registration_endpoint"].get<std::string>();
+    // §6: a discovered address is judged before the first request to it.
+    const std::pair<const char*, const std::string*> endpoints[] = {
+        {"token_endpoint", &cfg.token_endpoint},
+        {"permission_endpoint", &cfg.permission_endpoint},
+        {"resource_registration_endpoint", &cfg.resource_registration_endpoint}};
+    for (const auto& [member, url] : endpoints) {
+        if (!detail::is_secure_or_loopback(*url)) {
+            throw AuthError(std::string("uma discovery: ") + member +
+                            " is not an https URL (CONTRACT.md §6)");
+        }
+    }
     if (const auto lifetime = j.find("permission_ticket_lifetime"); lifetime != j.end()) {
         if (const auto seconds = detail::numeric_date(*lifetime, detail::Round::kDown)) {
             cfg.permission_ticket_lifetime = static_cast<long>(*seconds);

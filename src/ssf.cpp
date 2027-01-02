@@ -165,8 +165,7 @@ struct SsfReceiver::State {
                     "ssf_configuration");
             }
             uri = found->get<std::string>();
-            const auto origin = detail::origin_of(uri);
-            if (!origin || !detail::is_secure_or_loopback(*origin)) {
+            if (!detail::is_secure_or_loopback(uri)) {
                 throw NetworkError("ssf: the SSF configuration's jwks_uri is not an https URL",
                                    "ssf_configuration");
             }
@@ -399,9 +398,8 @@ SsfReceiver::SsfReceiver(const Client& client, SsfReceiverConfig config)
             "SsfReceiver: replay_window must be at least seven days, the transmitter's buffer "
             "retention (CONTRACT.md §32.7)");
     }
-    const auto origin = detail::origin_of(config.keys.url);
-    if (config.issuer.empty() || config.audience.empty() || !origin ||
-        !detail::is_secure_or_loopback(*origin)) {
+    if (config.issuer.empty() || config.audience.empty() ||
+        !detail::is_secure_or_loopback(config.keys.url)) {
         throw std::invalid_argument(
             "SsfReceiver: issuer, audience and an https jwks_uri or discovery_url are required "
             "(CONTRACT.md §32.7)");
