@@ -72,6 +72,8 @@ add_executable(axiam_cpp_tests
   test_session_rules.cpp
   # The session matrix, one test per row.
   test_session_matrix.cpp
+  # Management calls beside sign-in and sign-out on a client configured with slugs (TA-44).
+  test_scope_id_threads.cpp
   test_session_recheck.cpp
   test_curl_callbacks.cpp
   # CONTRACT.md §5.2 rule 1 (contract 1.51): the acting-tenant helper -- sent when

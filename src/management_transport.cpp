@@ -131,12 +131,15 @@ std::vector<QueryValue> Transport::paging(const PageRequest& page) {
     return query;
 }
 
+// Under the lock, and as a copy: a sign-in or logout on another thread replaces the resolved ids.
 std::string Transport::org_id(const CallScope& scope) const {
+    std::lock_guard<std::mutex> lock(impl_->state_mtx);
     return first_nonempty(scope.org_id, impl_->org_id, impl_->resolved_org_id,
                           "an organization id");
 }
 
 std::string Transport::tenant_id(const CallScope& scope) const {
+    std::lock_guard<std::mutex> lock(impl_->state_mtx);
     return first_nonempty(scope.tenant_id, impl_->tenant_id, impl_->resolved_tenant_id,
                           "a tenant id");
 }
