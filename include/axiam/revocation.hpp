@@ -18,7 +18,9 @@
 ///
 ///  - **Default off.** Nothing polls unless a caller attaches a feed to an
 ///    AuthenticatorOptions.
-///  - **Never on the request path.** is_revoked() answers from the cached set.
+///  - **Never on the request path.** Polls run in the background, one at a time,
+///    and is_revoked() answers from the set that is held. Only the checks made
+///    before a first poll has ended wait for it.
 ///  - **Never fail closed.** An unreachable feed, a non-200, a body that does
 ///    not parse, an `alg` this build does not know — every one of them behaves
 ///    exactly as no feed at all. Not as an empty list: an empty list asserts
@@ -32,9 +34,12 @@
 #define AXIAM_REVOCATION_HPP
 
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_set>
 
 #include "axiam/transport.hpp"
@@ -54,6 +59,10 @@ inline constexpr std::chrono::seconds kMinRevocationPollInterval{15};
 
 /// The default interval, and the one §10.4 recommends.
 inline constexpr std::chrono::seconds kDefaultRevocationPollInterval{30};
+
+/// How long one poll may take (§10.4 rule 2). It is set on the request, which the
+/// bundled transport honours, and it is the longest a check waits for the first poll.
+inline constexpr std::chrono::seconds kRevocationFetchTimeout{5};
 
 /// The largest number of entries kept in the cache (§10.4 rule 2).
 ///
@@ -77,6 +86,9 @@ std::string revocation_entry_for(const std::string& sid);
 /// Thread-safe, and meant to be shared: several authenticators built from one
 /// feed poll once between them rather than once each. Hold it by reference in
 /// AuthenticatorOptions; it must outlive the authenticators that name it.
+///
+/// The poll runs on a thread of the feed's own, so the transport is called from a
+/// thread other than the caller's. The destructor waits for a poll in flight.
 class RevocationFeed {
 public:
     /// @param transport     shared transport seam (same as the client's).
@@ -90,6 +102,11 @@ public:
     /// on.
     RevocationFeed(Transport transport, std::string base_url,
                    std::chrono::seconds poll_interval = kDefaultRevocationPollInterval);
+    ~RevocationFeed();
+
+    /// Receives one line when three polls in a row have failed, and one at the next
+    /// success: the reason, never a token. Unset: the line goes to std::clog.
+    void set_report(std::function<void(const std::string&)> report);
 
     /// Has this session been revoked, as far as this poller knows?
     ///
@@ -97,6 +114,9 @@ public:
     /// fetched, unreachable, malformed, or simply not listing this session. The
     /// caller admits the request in all of those cases, which is §10.4 rule 3
     /// and is the whole reason the feature is safe to turn on.
+    ///
+    /// A set that is older than its document's `ttl`, counted from the last good
+    /// poll, is no longer used.
     ///
     /// An empty `sid` is never matched: there is no session behind one.
     bool is_revoked(const std::string& sid);
@@ -118,11 +138,20 @@ public:
     void set_clock_for_testing(ClockFn clock);
 
 private:
-    void refresh_if_stale();
-    /// One fetch. Disengaged for every kind of failure, which the caller treats
-    /// identically — see the file header on why "unusable" must not collapse
-    /// into "empty".
-    std::optional<std::unordered_set<std::string>> fetch_once();
+    /// What one poll brought. `failure` set means there is nothing usable — see the
+    /// file header on why "unusable" must not collapse into "empty".
+    struct Poll {
+        std::string failure;
+        std::optional<std::unordered_set<std::string>> entries;  ///< unset on a 304
+        std::string etag;
+        std::chrono::seconds ttl{900};
+        std::chrono::seconds wait{0};  ///< `Retry-After` or `max-age`, if longer
+    };
+
+    /// Start a poll on its own thread. Call with `mtx_` held and none in flight.
+    void start_poll_locked();
+    void run_poll(const std::string& etag);
+    Poll fetch_once(const std::string& etag);
     std::chrono::steady_clock::time_point now() const;
 
     Transport transport_;
@@ -130,13 +159,21 @@ private:
     std::chrono::seconds poll_interval_;
     ClockFn clock_;
 
-    std::mutex fetch_mtx_;  ///< collapses a concurrent burst into one fetch
     mutable std::mutex mtx_;
+    std::condition_variable poll_ended_;
+    std::thread flight_;
+    bool in_flight_ = false;
+    bool attempted_ = false;  ///< a first poll has ended
+    int failures_ = 0;        ///< in a row
+    std::string etag_;
+    std::chrono::seconds ttl_{900};
+    std::function<void(const std::string&)> report_;
     /// Disengaged means "never successfully fetched", which is NOT the same as
     /// a fetched-but-empty document, and is why this is an optional rather than
     /// a bare set.
     std::optional<std::unordered_set<std::string>> entries_;
-    std::optional<std::chrono::steady_clock::time_point> last_attempt_;
+    std::optional<std::chrono::steady_clock::time_point> next_poll_;
+    std::chrono::steady_clock::time_point expires_at_{};
 };
 
 }  // namespace axiam

@@ -16,6 +16,10 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
+#include <atomic>
+#include <future>
 
 #include "assert.hpp"
 #include "axiam/authenticator.hpp"
@@ -219,6 +223,10 @@ AXIAM_TEST("§10.4 rule 2 an elapsed interval refetches") {
     clock += kDefaultRevocationPollInterval + std::chrono::seconds(1);
     feed.is_revoked(kLiveSid);
 
+    // The second poll runs in the background: the check did not wait for it.
+    for (int i = 0; i < 500 && f.feed_fetches() < 2; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     AXIAM_CHECK(f.feed_fetches() == 2);
 }
 
@@ -382,4 +390,111 @@ AXIAM_TEST("§10.4 rule 3 an unreachable feed denies nothing at the authenticato
 
     const AxiamUser user = auth.authenticate(key.make_jwt("EdDSA", claims_with_sid(kRevokedSid)));
     AXIAM_CHECK(user.user_id == "user-1");
+}
+
+// ── Contract 1.77: in the background, in one flight ────────────────────────
+
+namespace {
+
+/// A feed endpoint that answers only once it is released.
+struct GatedFeed {
+    std::promise<void> release;
+    std::shared_future<void> released = release.get_future().share();
+    std::atomic<int> requests{0};
+    std::atomic<bool> gated{true};
+    std::atomic<long> timeout_ms{0};
+
+    axiam::Transport transport() {
+        return [this](const axiam::HttpRequest& req) {
+            ++requests;
+            timeout_ms = req.timeout_ms;
+            if (gated) released.wait();
+            axiam::HttpResponse r;
+            r.status = 200;
+            r.body = feed_document("SHA-256", revocation_entry_for(kRevokedSid));
+            return r;
+        };
+    }
+};
+
+}  // namespace
+
+AXIAM_TEST("§10.4 twenty guards before the first answer share one request (F-26)") {
+    GatedFeed g;
+    RevocationFeed feed(g.transport(), kBase);
+    std::vector<std::future<bool>> guards;
+    for (int i = 0; i < 20; ++i) {
+        guards.push_back(
+            std::async(std::launch::async, [&feed] { return feed.is_revoked(kRevokedSid); }));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    g.release.set_value();
+    for (auto& guard : guards) AXIAM_CHECK(guard.get());
+    AXIAM_CHECK(g.requests == 1);
+    AXIAM_CHECK(g.timeout_ms == 5000);
+}
+
+AXIAM_TEST("§10.4 guards on a stale set are answered without waiting, by one request") {
+    GatedFeed g;
+    g.gated = false;
+    auto clock = std::chrono::steady_clock::now();
+    RevocationFeed feed(g.transport(), kBase);
+    feed.set_clock_for_testing([&clock] { return clock; });
+    AXIAM_REQUIRE(feed.is_revoked(kRevokedSid));
+
+    g.gated = true;
+    clock += kDefaultRevocationPollInterval + std::chrono::seconds(1);
+    // The poll hangs; every one of these still returns, from the held set.
+    for (int i = 0; i < 20; ++i) AXIAM_CHECK(feed.is_revoked(kRevokedSid));
+    // And the held set is gone once the document's ttl (900 s by default) has passed.
+    clock += std::chrono::seconds(901);
+    AXIAM_CHECK_FALSE(feed.is_revoked(kRevokedSid));
+    g.release.set_value();
+    feed.refresh();
+    AXIAM_CHECK(g.requests <= 3);
+}
+
+AXIAM_TEST("§10.4 three failed polls are reported once, and so is the next success") {
+    FeedFixture f;
+    f.feed_status = 503;
+    RevocationFeed feed(f.transport(), kBase);
+    std::vector<std::string> lines;
+    feed.set_report([&lines](const std::string& line) { lines.push_back(line); });
+    for (int i = 0; i < 5; ++i) feed.refresh();
+    AXIAM_REQUIRE(lines.size() == 1);
+    AXIAM_CHECK(lines[0].find("503") != std::string::npos);
+    f.feed_status = 200;
+    f.feed_body = feed_document("SHA-256", "");
+    feed.refresh();
+    feed.refresh();
+    AXIAM_CHECK(lines.size() == 2);
+}
+
+AXIAM_TEST("§10.4 rule 5 Retry-After and the ETag are honoured") {
+    std::atomic<int> requests{0};
+    std::string presented;
+    auto transport = [&](const axiam::HttpRequest& req) {
+        axiam::HttpResponse r;
+        const auto it = req.headers.find("If-None-Match");
+        if (it != req.headers.end()) presented = it->second;
+        if (++requests == 1) {
+            r.status = 200;
+            r.headers["ETag"] = "\"v1\"";
+            r.headers["Retry-After"] = "120";
+            r.body = feed_document("SHA-256", revocation_entry_for(kRevokedSid));
+        } else {
+            r.status = 304;
+        }
+        return r;
+    };
+    auto clock = std::chrono::steady_clock::now();
+    RevocationFeed feed(transport, kBase);
+    feed.set_clock_for_testing([&clock] { return clock; });
+    AXIAM_REQUIRE(feed.is_revoked(kRevokedSid));
+    clock += std::chrono::seconds(100);
+    AXIAM_CHECK(feed.is_revoked(kRevokedSid));
+    AXIAM_CHECK(requests == 1);
+    feed.refresh();
+    AXIAM_CHECK(presented == "\"v1\"");
+    AXIAM_CHECK(feed.is_revoked(kRevokedSid));
 }

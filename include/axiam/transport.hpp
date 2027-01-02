@@ -81,6 +81,10 @@ struct HttpRequest {
     /// link works once): the bundled CurlTransport sends it on a fresh connection, as it does
     /// a write (see `replayable`). Appended last.
     bool single_use = false;
+
+    /// Upper bound for this request in milliseconds, connect to last byte; 0 keeps
+    /// TlsConfig::request_timeout_ms.
+    long timeout_ms = 0;
 };
 
 /// An HTTP response, or a transport failure. When `transport_error` is non-empty

@@ -17,6 +17,7 @@
 #include "assert.hpp"
 #include "axiam/errors.hpp"
 #include "axiam/reactor.hpp"
+#include "axiam/revocation.hpp"
 
 namespace {
 
@@ -57,11 +58,15 @@ std::string hex_decode(const std::string& hex) {
     return out;
 }
 
-/// True when the case says `yes`, false when it says `no`; anything else fails the test.
+/// True when the member says `yes`, false when it says `no`; anything else fails the test.
+bool expects_member(const json& c, const char* member, const char* yes, const char* no) {
+    const std::string value = c.at(member).get<std::string>();
+    AXIAM_REQUIRE(value == yes || value == no);
+    return value == yes;
+}
+
 bool expects(const json& c, const char* yes, const char* no) {
-    const std::string expect = c.at("expect").get<std::string>();
-    AXIAM_REQUIRE(expect == yes || expect == no);
-    return expect == yes;
+    return expects_member(c, "expect", yes, no);
 }
 
 std::string body_of(const json& c) {
@@ -94,11 +99,11 @@ AXIAM_TEST("conformance: every group of the vectors is known") {
     // Run here, or (manifest_grants: §27.6; dpop_algorithms: this SDK verifies no DPoP proof)
     // one that does not bind this SDK.
     const std::set<std::string> known = {
-        "reactor_events",
+        "reactor_events", "revocation_feed",
         "manifest_grants", "dpop_algorithms",
         // pending
         "jws", "url_policy", "authz_limits", "management_ids", "second_factor", "introspection",
-        "possession", "revocation_feed", "guard_input", "mailed_links",
+        "possession", "guard_input", "mailed_links",
     };
     for (const auto& item : document().at("groups").items()) {
         AXIAM_CHECK(known.count(item.key()) == 1);
@@ -156,4 +161,37 @@ AXIAM_TEST("conformance reactor_events: the runtime answers the genuine events a
     AXIAM_CHECK(called == handled);
     AXIAM_CHECK(script.published == handled);
     AXIAM_CHECK(warnings == script.bodies.size() - handled);
+}
+
+AXIAM_TEST("conformance revocation_feed: matching, and the documents that keep the held set") {
+    const json& g = group("revocation_feed");
+    const std::string held = g.at("held_sid").get<std::string>();
+    const std::string held_document = json{{"alg", "SHA-256"},
+                                           {"ttl", 900},
+                                           {"revoked", {axiam::revocation_entry_for(held)}}}
+                                          .dump();
+    for (const json& c : g.at("cases")) {
+        axiam::HttpResponse next;
+        next.status = 200;
+        next.body = held_document;
+        axiam::RevocationFeed feed([&next](const axiam::HttpRequest&) { return next; },
+                                   "https://iam.example.test");
+        feed.set_report([](const std::string&) {});
+        AXIAM_REQUIRE(feed.is_revoked(held));
+
+        next.status = c.at("status").get<long>();
+        next.body = c.at("body").get<std::string>();
+        feed.refresh();
+        const bool replaced = expects_member(c, "set", "replaced", "kept");
+        AXIAM_CHECK_IMPL(feed.is_revoked(held) == !replaced, false,
+                         c.at("name").get<std::string>() + ": the held set");
+        for (const json& sid : c.at("revoked")) {
+            AXIAM_CHECK_IMPL(feed.is_revoked(sid.get<std::string>()), false,
+                             c.at("name").get<std::string>() + ": a revoked sid was admitted");
+        }
+        for (const json& sid : c.at("admitted")) {
+            AXIAM_CHECK_IMPL(!feed.is_revoked(sid.get<std::string>()), false,
+                             c.at("name").get<std::string>() + ": an admitted sid was refused");
+        }
+    }
 }

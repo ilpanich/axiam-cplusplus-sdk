@@ -20,6 +20,11 @@ Contract 1.77.
   the handler: one with a `timeout_ms` runs on its own thread and is no longer waited for after
   it. What it captures must stay alive until it ends. New `ReactorConfig::on_warning`.
 - The sample reactor denies a `grant.pre_assign` whose `grantee_kind` it does not know.
+- The revocation feed polls in the background in one flight, so a slow feed no longer holds
+  guarded requests one after another (F-26). Only checks made before the first poll ends wait,
+  at most 5 s (`HttpRequest::timeout_ms`, new). The held set ages out after the document's
+  `ttl`; `Retry-After`, `ETag` and `max-age` are honoured; `set_report()` is new. The transport
+  is now called from the feed's thread.
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - CI: the SonarQube job, which holds an OIDC token, no longer runs `cmake` on the checkout;

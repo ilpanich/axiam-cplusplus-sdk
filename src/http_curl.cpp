@@ -827,7 +827,8 @@ HttpResponse CurlTransport::transfer(void* curl_handle, const HttpRequest& req) 
     curl_easy_setopt(h, CURLOPT_FORBID_REUSE, never_resent ? 1L : 0L);
 
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, impl_->cfg.connect_timeout_ms);
-    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, impl_->cfg.request_timeout_ms);
+    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS,
+                     req.timeout_ms > 0 ? req.timeout_ms : impl_->cfg.request_timeout_ms);
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
 
     // libcurl's detail for a failed transfer -- for a refused TLS 1.2 peer (§6.3 rule 3), the

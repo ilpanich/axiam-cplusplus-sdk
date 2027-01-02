@@ -468,10 +468,17 @@ axiam::TokenAuthenticator auth(client.jwks(), tenant_id, options);
 ```
 
 **It is not a control, and every property follows from that.** It is null unless
-you set it, and left null the authenticator is exactly the one it was. It is
-never fetched on the request path once warm, and a feed that is *down* is not
-retried on every request either, because the interval is measured from the last
-*attempt*. And it **never fails closed**: an unreachable feed, a non-`200`, a
+you set it, and left null the authenticator is exactly the one it was. Polls run
+in the background, on a thread of the feed's own, one at a time: a check that
+finds a poll due starts it and is answered from the held set, and only checks made
+before the first poll has ended wait for it, at most 5 s. A feed that is *down* is
+not retried on every request either, because the interval is measured from the last
+*attempt*. The held set is dropped once the document's `ttl` has passed since the
+last good poll; `Retry-After`, `ETag` and `Cache-Control: max-age` are honoured;
+and three failed polls in a row are reported once, to `set_report()` or to
+`std::clog`, as is the next success. Give the feed a transport built with your
+custom CA: it is the only TLS configuration the poll has. The transport is called
+from the feed's thread, and the destructor waits for a poll in flight. And it **never fails closed**: an unreachable feed, a non-`200`, a
 body that does not parse, or an `alg` this build does not know all behave exactly
 as no feed at all — and specifically not as an empty list, which would assert
 that nothing has been revoked and is a guard silently honouring no revocations
@@ -3052,7 +3059,11 @@ cfg.access_token_provider = [&] {   // poll only: a client-credentials token wit
 };
 axiam::ssf::SsfReceiver receiver(client, cfg);   // replay window: 7 days, the floor
 
-// Push (RFC 8935): verify, then answer 202 — or 400 {"err": e.push_error_code()}.
+// Push (RFC 8935): first check the Authorization header the stream was given
+// (`authorization_header`), in constant time, and answer 401 to anything else: an
+// anonymous caller then never reaches the verifier. Then verify, and answer 202 —
+// or 400 {"err": e.push_error_code()}.
+if (!push_authorization_matches(request_authorization)) return respond(401, "");
 try {
     const auto event = receiver.verify_set(request_body);
     if (event.event_type == axiam::ssf::event_types::kSessionRevoked) end_session(event);
